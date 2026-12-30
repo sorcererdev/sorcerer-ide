@@ -102,8 +102,9 @@ impl Taken {
     }
 
     /// The lines of its place that lay in no hunk before it. One that stood in a hunk as well is not among them, as nobody
-    /// could tell which of the two an undo brings back.
-    pub fn lines_reviewed_before(&self) -> BTreeSet<String> {
+    /// could tell which of the two an undo brings back. Nor is an old line of a hunk that it left, as the undo of a reject
+    /// makes them: that line went from the live text alone.
+    pub fn lines_gone_from_both_texts(&self) -> BTreeSet<String> {
         let is_to_review = |line: &usize| {
             let mut had = self.had.iter();
             had.any(|hunk| (hunk.first_line..hunk.end()).contains(line))
@@ -111,9 +112,14 @@ impl Taken {
         let place = self.place.first..self.place.end();
         let (to_review, reviewed): (Vec<usize>, Vec<usize>) = place.partition(is_to_review);
         let text = |line| text_of_lines(&self.before, line, 1);
-        let to_review: BTreeSet<String> = to_review.into_iter().map(text).collect();
+        let still_reviewed = self.left.iter().flat_map(|hunk| hunk.old.iter().cloned());
+        let others: BTreeSet<String> = to_review
+            .into_iter()
+            .map(text)
+            .chain(still_reviewed)
+            .collect();
         let reviewed = reviewed.into_iter().map(text);
-        reviewed.filter(|line| !to_review.contains(line)).collect()
+        reviewed.filter(|line| !others.contains(line)).collect()
     }
 }
 

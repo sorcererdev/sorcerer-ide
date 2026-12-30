@@ -202,7 +202,7 @@ impl FileHunks {
         numbers: &mut HunkNumbers,
     ) -> Vec<HeldHunk> {
         let to_review = Whose::Agents(taken.agents());
-        let reviewed = taken.lines_reviewed_before();
+        let reviewed = taken.lines_gone_from_both_texts();
         let steps = steps_of(&change.before, &change.edits).into_iter();
         let runs = steps.flat_map(|step| step.in_runs(|line| reviewed.contains(line)));
         runs.fold(self.hunks.clone(), |hunks, (step, is_reviewed)| {

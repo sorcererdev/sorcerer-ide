@@ -307,6 +307,22 @@ fn a_reject_leaves_a_persons_line_that_an_undo_brought_back() {
     assert_eq!(core.text(A_PATH), "1\nmine\n2\n");
 }
 
+/// A reject of two hunks is made, undone and made again, and an agent puts a line beside one of them before the last.
+#[test]
+fn a_reject_made_again_beside_a_new_line_has_the_old_line_once() {
+    let core = ReviewCore::over(A_PATH, "1\n2\n3\n4\n5\n");
+    core.types(FIRST, A_PATH, 2..2, "x\n");
+    core.replaces(FIRST, A_PATH, "4\n", "");
+    core.reject(&read_all(&core));
+    core.undo();
+    core.types(FIRST, A_PATH, 2..2, "y\n");
+
+    core.redo();
+    core.reject(&read_all(&core));
+
+    assert_eq!(core.text(A_PATH), "1\n2\n3\n4\n5\n");
+}
+
 /// An agent has put a line below the last one, which had no line end. The person rejects it all, and then only the first
 /// of two lines, with a line of their own below it.
 #[test]

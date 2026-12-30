@@ -439,6 +439,11 @@ enum Step {
     },
     Undo,
     Redo,
+    /// The disk takes one line out and puts it in elsewhere, as a formatter does when it sorts.
+    Moves {
+        from: usize,
+        to: usize,
+    },
     /// The person accepts the hunks whose bits are set: the first hunk has the lowest bit.
     Accept {
         which: u32,
@@ -504,10 +509,17 @@ fn a_decision() -> impl Strategy<Value = Step> {
     prop_oneof![1 => accept, 2 => a_reject()]
 }
 
+fn a_move() -> impl Strategy<Value = Step> {
+    let places = (any::<usize>(), any::<usize>());
+    places.prop_map(|(from, to)| Step::Moves { from, to })
+}
+
 /// A run over one file whose lines are all different. What an agent puts in has a word of its own, `a7.`, and what the
 /// others put in another.
 struct Run {
     core: ReviewCore,
+    /// What every new line gets: `\n`, or `\r\n` as in a file of Windows.
+    line_end: &'static str,
     words: usize,
     /// The words of agents that each step of the history of the document made reviewed, with whether it is made or
     /// undone now.
@@ -519,11 +531,28 @@ struct Run {
     accepted: BTreeSet<String>,
 }
 
+impl std::fmt::Debug for Run {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(to, "{:?}", self.core.text(PATH))
+    }
+}
+
+/// A file of up to 8 lines, with either line end, where the last line may have none.
+fn a_file() -> impl Strategy<Value = Run> {
+    let line_end = prop_oneof![3 => Just("\n"), 1 => Just("\r\n")];
+    let parts = (0..9usize, any::<bool>(), line_end);
+    parts.prop_map(|(count, last_has_an_end, line_end)| {
+        Run::of_lines(count, last_has_an_end, line_end)
+    })
+}
+
 const PATH: &str = "notes.txt";
 
 impl Run {
-    fn of_lines(count: usize, last_has_an_end: bool) -> Run {
-        let text: String = (0..count).map(|line| format!("line {line}\n")).collect();
+    fn of_lines(count: usize, last_has_an_end: bool, line_end: &'static str) -> Run {
+        let text: String = (0..count)
+            .map(|line| format!("line {line}{line_end}"))
+            .collect();
         let text = if last_has_an_end {
             text
         } else {
@@ -531,6 +560,7 @@ impl Run {
         };
         Run {
             core: ReviewCore::over(PATH, &text),
+            line_end,
             words: 0,
             looked_at: Vec::new(),
             left_alone: BTreeSet::new(),
@@ -551,12 +581,13 @@ impl Run {
     /// The bytes that `step` replaces, and what it puts there. Nothing for an undo and a redo.
     fn edit(&mut self, step: &Step) -> Option<(Who, std::ops::Range<usize>, String)> {
         let text = self.core.text(PATH);
+        let line_end = self.line_end;
         match *step {
             Step::Lines { by, at, taken, put } => {
                 let starts = starts_of_lines(&text);
                 let first = at % starts.len();
                 let end = (first + taken).min(starts.len() - 1);
-                let new: String = (0..put).map(|_| self.word(by) + "\n").collect();
+                let new: String = (0..put).map(|_| self.word(by) + line_end).collect();
                 Some((by, starts[first]..starts[end], new))
             }
             Step::Bytes {
@@ -567,10 +598,14 @@ impl Run {
             } => {
                 let start = at % (text.len() + 1);
                 let end = (start + taken).min(text.len());
-                let new = self.word(by) + if with_a_line_end { "\n" } else { "" };
+                let new = self.word(by) + if with_a_line_end { line_end } else { "" };
                 Some((by, start..end, new))
             }
-            Step::Undo | Step::Redo | Step::Accept { .. } | Step::Reject { .. } => None,
+            Step::Undo
+            | Step::Redo
+            | Step::Accept { .. }
+            | Step::Reject { .. }
+            | Step::Moves { .. } => None,
         }
     }
 
@@ -579,6 +614,7 @@ impl Run {
             Step::Undo | Step::Redo => return self.turn(matches!(step, Step::Undo)),
             Step::Accept { which } => return self.accepts(*which),
             Step::Reject { which } => return self.rejects(*which),
+            Step::Moves { from, to } => return self.moves_a_line(*from, *to),
             Step::Lines { .. } | Step::Bytes { .. } => {}
         }
         let Some((by, range, new)) = self.edit(step) else {
@@ -599,15 +635,44 @@ impl Run {
         assert_eq!(self.core.text(PATH), after);
     }
 
+    /// The disk puts one line elsewhere. A last line with no line end stays without one, whichever line it is then.
+    fn moves_a_line(&mut self, from: usize, to: usize) {
+        let text = self.core.text(PATH);
+        let mut lines: Vec<&str> = text
+            .split_inclusive('\n')
+            .map(|line| line.trim_end_matches(['\r', '\n']))
+            .collect();
+        if lines.is_empty() {
+            return;
+        }
+        let moved = lines.remove(from % lines.len());
+        lines.insert(to % (lines.len() + 1), moved);
+        let last_end = if text.ends_with('\n') {
+            self.line_end
+        } else {
+            ""
+        };
+        let after = lines.join(self.line_end) + last_end;
+        self.core.takes_the_disks(DISK, PATH, &after);
+    }
+
     /// A person's edit, its undo and its redo: the hunks are what they were, each time.
     fn types_and_goes_back_and_forth(&mut self, range: std::ops::Range<usize>, new: &str) {
         let (before, after) = self.does_undoes_and_redoes(|core| {
             core.types(PERSON, PATH, range, new);
         });
-        let touched = agents_words(&before.0)
-            .difference(&words_to_review(&after.1))
+        let to_review = words_to_review(&after.1);
+        let touched: BTreeSet<String> = agents_words(&before.0)
+            .difference(&to_review)
             .cloned()
             .collect();
+        let left_as_they_were = words_in_whole_lines_of_both(&before.0, &after.0);
+        let was_to_review = words_to_review(&before.1);
+        let hidden: Vec<&String> = was_to_review
+            .intersection(&left_as_they_were)
+            .filter(|word| touched.contains(*word))
+            .collect();
+        assert_eq!(hidden, [""; 0], "the person typed in none of them");
         self.note(touched);
     }
 
@@ -679,8 +744,9 @@ impl Run {
         let numbers =
             |hunks: &[Hunk]| -> Vec<HunkNumber> { hunks.iter().map(|hunk| hunk.number).collect() };
         assert_eq!(numbers(&after.1), numbers(&others));
-        let reviewed =
-            |(text, hunks): &(String, Vec<Hunk>)| turned_back(text, hunks).replace('\n', "");
+        let reviewed = |(text, hunks): &(String, Vec<Hunk>)| {
+            turned_back(text, hunks).replace(['\r', '\n'], "")
+        };
         assert_eq!(reviewed(&after), reviewed(&before));
         self.note(BTreeSet::new());
         // An old line is a reviewed one, and may have the word of an agent: a person typed in it.
@@ -764,6 +830,18 @@ fn words_to_review(hunks: &[sorcerer_ide::review::Hunk]) -> BTreeSet<String> {
     new.flat_map(|line| agents_words(line)).collect()
 }
 
+/// The words of agents in the lines of `before` that are in `after` as well, whatever their line end.
+fn words_in_whole_lines_of_both(before: &str, after: &str) -> BTreeSet<String> {
+    let bare = |text: &str| -> BTreeSet<String> {
+        let lines = text.split('\n');
+        lines
+            .map(|line| line.trim_end_matches('\r').to_string())
+            .collect()
+    };
+    let in_both = &bare(before) & &bare(after);
+    in_both.iter().flat_map(|line| agents_words(line)).collect()
+}
+
 fn config() -> Config {
     Config {
         rng_seed: RngSeed::Fixed(20_261_229),
@@ -778,11 +856,12 @@ proptest! {
     /// Two agents, a person and the disk change a file in any way, and the person undoes, redoes, accepts and rejects.
     #[test]
     fn no_change_by_an_agent_goes_unshown(
-        count in 0..9usize,
-        last_has_an_end in any::<bool>(),
-        steps in prop::collection::vec(prop_oneof![5 => a_step(anybody()), 1 => a_decision()], 1..25),
+        mut run in a_file(),
+        steps in prop::collection::vec(
+            prop_oneof![9 => a_step(anybody()), 2 => a_decision(), 1 => a_move()],
+            1..25,
+        ),
     ) {
-        let mut run = Run::of_lines(count, last_has_an_end);
         for step in &steps {
             run.play(step);
             run.check();
@@ -792,11 +871,9 @@ proptest! {
     /// With agents alone, the reviewed text is the text from before them, byte for byte, and a reject of all gives it.
     #[test]
     fn what_agents_do_leaves_the_reviewed_text_as_it_was(
-        count in 0..9usize,
-        last_has_an_end in any::<bool>(),
+        mut run in a_file(),
         steps in prop::collection::vec(a_step(agents()), 1..25),
     ) {
-        let mut run = Run::of_lines(count, last_has_an_end);
         let before = run.core.text(PATH);
         for step in &steps {
             run.play(step);
@@ -813,7 +890,7 @@ proptest! {
     fn the_reviewed_text_is_the_text_without_the_agents(
         steps in prop::collection::vec(prop_oneof![5 => a_step(anybody()), 1 => a_reject()], 1..25),
     ) {
-        let mut run = Run::of_lines(8, true);
+        let mut run = Run::of_lines(8, true, "\n");
         let mut alone = Alone::of(&run.core.text(PATH));
         for step in steps.iter().chain([&Step::Reject { which: ALL }]) {
             match step {
