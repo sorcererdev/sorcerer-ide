@@ -1,6 +1,7 @@
 //! The view: a value that takes input and says what to send to the core. It has no thread and does
 //! no I/O; the link carries what it asks.
 // spellbook:region view-files-of-a-folder (from view/src/view/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod browsing;
 pub mod composing;
 pub mod deleting;
 pub mod finding;
@@ -11,6 +12,7 @@ pub mod giving_a_task;
 pub mod listing_lines;
 pub mod making_a_file;
 pub mod operators;
+pub mod panels;
 pub mod pasting;
 pub mod reviewing;
 pub mod searching;

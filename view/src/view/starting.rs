@@ -9,11 +9,11 @@ use crate::view::View;
 
 impl View {
     /// Whether the start page is what the window shows: the document has been read and has no block, and no panel is
-    /// open. It stays while the core is gone.
+    /// over it. It stays while the core is gone, and beside the tree.
     pub fn shows_the_start_page(&self) -> bool {
         let copy = self.document.copy();
         let has_been_read = !copy.name().is_empty();
-        has_been_read && copy.blocks().is_empty() && !self.has_the_panel_open()
+        has_been_read && copy.blocks().is_empty() && !self.has_the_review_open()
     }
 
     /// The start page, while it shows.

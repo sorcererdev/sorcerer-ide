@@ -162,25 +162,38 @@ pub enum Place {
     Before,
 }
 
-/// What a key does about the panel of what agents changed. All but `Review` can run only while it is open.
+/// What a key does about a panel: that of what agents changed, over the document, or the tree of the files, beside it.
+/// `Review` and `Tree` open one while none is open. Each of the others can run only while the panel is open that it is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelAction {
-    /// Opens it, over the whole window.
+    /// Opens the panel of what agents changed, over the whole window.
     Review,
-    /// Goes to another row.
+    /// Opens the tree of the files at the left of the text, as it was when it closed.
+    Tree,
+    /// Goes to another row, in either panel.
     Row(RowStep),
-    /// Shows the lines of the row with the cursor below it, or hides them. On a header it is the rows below that.
+    /// Shows what is below the row with the cursor, or hides it, in either panel: the lines of a change, the rows below a
+    /// header, or what is in a folder or a file.
     OpenRow,
-    /// Accepts the row as it was read: its lines are reviewed. On a header it is asked first, for all rows below.
+    /// In the review, accepts the row as it was read: its lines are reviewed. On a header it is asked first, for all rows
+    /// below.
     Accept,
     /// Puts back what was there before the agents changed it, in the same way. It is asked first where a file goes.
     Reject,
-    /// Closes the panel and goes to the row's first line, in a block that is added if no other shows it.
+    /// Closes the review and goes to the row's first line, in a block that is added if no other shows it.
     GoToCode,
-    /// Shows what is to review now.
+    /// Shows what is to review now, or has what is open in the tree read again.
     ReadAgain,
     /// Has the core stop the agent of the task at the cursor. What it changed stays. Elsewhere it does nothing.
     StopTask,
+    /// In the tree, opens the folder or the file with the cursor. Where that is open it goes to the first row in it.
+    GoIn,
+    /// In the tree, closes the folder or the file with the cursor. Elsewhere it goes to the row that this one is in.
+    GoOut,
+    /// In the tree, has the document show the definition or the whole file with the cursor, below the block that the text's
+    /// cursor is in, and puts that cursor there. A folder it opens or closes, and no more of its row of actions runs.
+    TakeRow,
+    /// Closes the panel that is open.
     Close,
 }
 
@@ -192,6 +205,8 @@ pub enum RowStep {
     /// Moves the window by half of it, and the cursor only where it would be left behind.
     HalfWindowDown,
     HalfWindowUp,
+    First,
+    Last,
 }
 
 /// One thing the editor can be asked to do.
@@ -347,12 +362,16 @@ static PLAIN: &[(&str, Action)] = &[
     ("drag_selection", Action::DragSelection),
     ("scroll_with_wheel", Action::ScrollWithWheel),
     ("review", Action::Panel(PanelAction::Review)),
+    ("tree", Action::Panel(PanelAction::Tree)),
     ("open_row", Action::Panel(PanelAction::OpenRow)),
     ("accept", Action::Panel(PanelAction::Accept)),
     ("reject", Action::Panel(PanelAction::Reject)),
     ("go_to_code", Action::Panel(PanelAction::GoToCode)),
     ("read_again", Action::Panel(PanelAction::ReadAgain)),
     ("stop_task", Action::Panel(PanelAction::StopTask)),
+    ("go_in", Action::Panel(PanelAction::GoIn)),
+    ("go_out", Action::Panel(PanelAction::GoOut)),
+    ("take_row", Action::Panel(PanelAction::TakeRow)),
     ("close_panel", Action::Panel(PanelAction::Close)),
     ("quit", Action::Quit),
 ];
@@ -480,6 +499,8 @@ const ROW_STEPS: &[(&str, RowStep)] = &[
     ("up", RowStep::Up),
     ("half_window_down", RowStep::HalfWindowDown),
     ("half_window_up", RowStep::HalfWindowUp),
+    ("first", RowStep::First),
+    ("last", RowStep::Last),
 ];
 
 /// The operators, each by its word, which is also the value of the context `waiting` while it waits.

@@ -20,6 +20,7 @@ use crate::review_step::ReviewStep;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::through_the_list::ThroughTheList;
+use crate::tree::PathsDue;
 use crate::view::giving_a_task::{AboutATask, AskedAboutATask};
 
 /// What the answer awaited is to.
@@ -45,7 +46,9 @@ pub(crate) enum Asked {
     /// A new file at the path `file`, to be added as a block then.
     Created { file: String },
     /// A block, to be added.
-    Added,
+    Added { file: String },
+    /// What is in the folders and files that are open in the tree.
+    Inside,
     /// A block, to be taken out.
     Removed,
     /// The definition at the cursor, for the question whether to delete it. It is look number `look`.
@@ -259,6 +262,20 @@ impl Exchange {
         Some(Request::Find { what, typed })
     }
 
+    /// The request for what is in the folders and files that are `due`, when no answer is awaited. It goes behind all else as
+    /// well, and what is due is taken only then. Taking it means it is sent.
+    pub(crate) fn next_look_inside(
+        &mut self,
+        due: impl FnOnce() -> Option<PathsDue>,
+    ) -> Option<Request> {
+        if self.awaited.is_some() {
+            return None;
+        }
+        let PathsDue { folders, files } = due()?;
+        self.awaited = Some(Asked::Inside);
+        Some(Request::Inside { folders, files })
+    }
+
     /// Edits can be sent from a text that is out of step, as the core follows them to where they belong.
     /// The rest waits for a reading that is due: only a copy in step tells which changes of an undo are
     /// new to it. A reading that is refused stops none of them. Where the core still answers, the next
@@ -302,8 +319,8 @@ impl Exchange {
                 at,
                 place,
             }) => {
-                let request = request_to_add(document, file, node, at, place);
-                Some((request, Asked::Added))
+                let asked = Asked::Added { file: file.clone() };
+                Some((request_to_add(document, file, node, at, place), asked))
             }
             Some(Wanted::Remove(block)) => {
                 Some((request_to_remove(document, block), Asked::Removed))
@@ -422,7 +439,7 @@ impl Exchange {
             Some(Wanted::Add { .. } | Wanted::Review(ReviewStep::Add { .. }))
         ) || matches!(
             self.awaited,
-            Some(Asked::Added | Asked::Review(ReviewStep::Add { .. }))
+            Some(Asked::Added { .. } | Asked::Review(ReviewStep::Add { .. }))
         )
     }
 

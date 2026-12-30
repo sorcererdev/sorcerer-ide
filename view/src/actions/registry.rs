@@ -245,14 +245,19 @@ static REGISTRY: &[Entry] = &[
         "Opens the panel of what agents changed and no person has reviewed.",
     ),
     entry(
+        "tree",
+        "",
+        "Opens the tree of the files and their definitions beside the text.",
+    ),
+    entry(
         "row",
         "<step>",
-        "Goes a row down or up in the panel, or moves it by half a window.",
+        "Goes a row down or up in the panel, to the first or the last one, or moves it by half a window.",
     ),
     entry(
         "open_row",
         "",
-        "Shows or hides the lines of the change, or the changes of the agents.",
+        "Shows or hides what is below the row: the lines of a change, or what is in a folder or a file.",
     ),
     entry(
         "accept",
@@ -269,11 +274,30 @@ static REGISTRY: &[Entry] = &[
         "",
         "Closes the panel and goes to the change in the document.",
     ),
-    entry("read_again", "", "Shows what is to review now."),
+    entry(
+        "read_again",
+        "",
+        "Shows what is to review now, or reads again what is open in the tree.",
+    ),
     entry(
         "stop_task",
         "",
         "Stops the agent of the task at the cursor. What it changed stays, to review.",
+    ),
+    entry(
+        "go_in",
+        "",
+        "Opens the folder or the file in the tree, or goes to the first row in one that is open.",
+    ),
+    entry(
+        "go_out",
+        "",
+        "Closes the folder or the file in the tree, or goes to the one that the row is in.",
+    ),
+    entry(
+        "take_row",
+        "",
+        "Shows the definition or the file of the row in the document, or opens or closes a folder.",
     ),
     entry("close_panel", "", "Closes the panel."),
     entry("quit", "", "Closes the window."),

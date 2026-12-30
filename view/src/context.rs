@@ -1,10 +1,9 @@
 //! The context: the named values the conditions of a mapping's layers test.
 
-use crate::keys::built_in::{NO_PANEL, PANEL, REVIEW_PANEL, editor_contexts};
+use crate::keys::built_in::{NO_PANEL, PANEL, editor_contexts};
 use crate::keys::mapping::{DeclaredContext, Mapping};
 use crate::prompt::Prompt;
 use crate::question::Question;
-use crate::review_panel::ReviewPanel;
 use crate::waiting::Waiting;
 
 /// The value each context has now: those the mapping declared, and the editor's own (`waiting`,
@@ -93,17 +92,12 @@ impl Context {
         self.with_the_editors(&[("prompt", value)])
     }
 
-    /// This context with `panel` at `review` while the panel of what agents changed is open, and else at `closed`.
-    pub(crate) fn with_the_panel(&self, panel: Option<&ReviewPanel>) -> Context {
-        let value = if panel.is_some() {
-            REVIEW_PANEL
-        } else {
-            NO_PANEL
-        };
+    /// This context with `panel` at `value`: `review` or `tree` while that panel is open, and else `closed`.
+    pub(crate) fn with_the_panel(&self, value: &str) -> Context {
         self.with_the_editors(&[(PANEL, value)])
     }
 
-    /// Whether a panel is open over the document.
+    /// Whether a panel is open, over the document or beside it.
     pub(crate) fn has_a_panel(&self) -> bool {
         self.value(PANEL) != Some(NO_PANEL)
     }

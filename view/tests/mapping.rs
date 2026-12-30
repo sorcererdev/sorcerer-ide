@@ -458,36 +458,15 @@ fn the_editor_has_six_contexts_of_its_own() {
             ("register", "none named".to_string()),
             ("prompt", "closed open question".to_string()),
             ("list", "closed open".to_string()),
-            ("panel", "closed review".to_string()),
+            ("panel", "closed review tree".to_string()),
         ]
     );
 }
 
 /// The keys of the design, and no other than these: while the panel is open only its own layers are in force.
 #[test]
-fn the_panel_has_its_own_keys() {
-    let mapping = built_in("vim").unwrap();
-    let context = Context::at_the_start(&mapping);
-    let is_for_the_panel = |layer: &&Layer| {
-        let mut tests = layer.when.tests().iter();
-        tests.any(|test| test.context == "panel")
-    };
-    assert!(
-        active_layers(&mapping, &context)
-            .iter()
-            .all(|layer| !is_for_the_panel(layer))
-    );
-
-    let layers = mapping.layers().iter().filter(is_for_the_panel);
-    let actions = |binding: &Binding| match &binding.bound {
-        Bound::Actions(actions) => actions.iter().map(Action::text).collect(),
-        Bound::Nothing => Vec::new(),
-    };
-    let bound: Vec<Vec<String>> = layers
-        .flat_map(|layer| &layer.bindings)
-        .map(actions)
-        .collect();
-    let expected = [
+fn each_panel_has_its_own_keys() {
+    let of_the_review = [
         "row down",
         "row up",
         "open_row",
@@ -501,26 +480,73 @@ fn the_panel_has_its_own_keys() {
         "redo",
         "row half_window_down",
         "row half_window_up",
-        "close_panel",
-        "give_task",
-        "close_panel",
-        "find_definition",
-        "close_panel",
-        "find_file",
-        "close_panel",
-        "new_file",
-        "set mode normal",
-        "close_panel",
-        "search_lines",
-        "close_panel",
-        "find_text",
-        "close_panel",
-        "search",
-        "close_panel",
-        "ask_action",
+        "close_panel give_task",
+        "close_panel find_definition",
+        "close_panel find_file",
+        "close_panel new_file set mode normal",
+        "close_panel search_lines",
+        "close_panel find_text",
+        "close_panel search",
+        "close_panel ask_action",
         "cancel",
         "scroll_with_wheel",
         "answer_yes",
     ];
-    assert_eq!(bound.concat(), expected);
+    assert_eq!(actions_in_the_panel("review"), of_the_review);
+
+    let of_the_tree = [
+        "row down",
+        "row up",
+        "go_in",
+        "go_out",
+        "open_row",
+        "take_row",
+        "take_row close_panel",
+        "row first",
+        "row last",
+        "row half_window_down",
+        "row half_window_up",
+        "read_again",
+        "close_panel",
+        "close_panel",
+        "close_panel",
+        "close_panel review",
+        "close_panel give_task",
+        "close_panel find_definition",
+        "close_panel find_file",
+        "close_panel new_file set mode normal",
+        "close_panel search_lines",
+        "close_panel find_text",
+        "close_panel search",
+        "close_panel ask_action",
+        "scroll_with_wheel",
+    ];
+    assert_eq!(actions_in_the_panel("tree"), of_the_tree);
+}
+
+/// What each key and the wheel do in the layers that name the panel `value`, the actions of a row behind each other.
+/// None of these layers is in force while no panel is open.
+fn actions_in_the_panel(value: &str) -> Vec<String> {
+    let mapping = built_in("vim").unwrap();
+    let context = Context::at_the_start(&mapping);
+    let is_for_the_panel = |layer: &&Layer| {
+        let mut tests = layer.when.tests().iter();
+        tests.any(|test| test.context == "panel" && test.value == value)
+    };
+    let at_the_start = active_layers(&mapping, &context);
+    assert!(!at_the_start.iter().any(is_for_the_panel));
+
+    let texts = |binding: &Binding| match &binding.bound {
+        Bound::Actions(actions) => actions
+            .iter()
+            .map(Action::text)
+            .collect::<Vec<_>>()
+            .join(" "),
+        Bound::Nothing => String::new(),
+    };
+    let layers = mapping.layers().iter().filter(is_for_the_panel);
+    layers
+        .flat_map(|layer| &layer.bindings)
+        .map(texts)
+        .collect()
 }

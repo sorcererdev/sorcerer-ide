@@ -77,7 +77,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --no-fail-fast
 cargo bench -p sorcerer-ide        # the time budgets of the kernel, of a key, of a search and of folders (CI only reports them)
-cargo bench -p sorcerer-ide-view   # that of breaking long lines into rows (the same)
+cargo bench -p sorcerer-ide-view   # those of breaking long lines into rows and of the tree of files (the same)
 ```
 
 and these on Linux:

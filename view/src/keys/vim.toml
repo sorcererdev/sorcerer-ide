@@ -339,3 +339,33 @@ wheel = "scroll_with_wheel"
 [[layer]]
 when = "panel == review and prompt == question"
 keys."y" = "answer_yes"
+
+# The tree of the files, beside the code. It has all the keys while it is seen: to go back to the code is to close it.
+[[layer]]
+when = "panel == tree"
+keys."j" = { do = "row down", name = "next row" }
+keys."k" = { do = "row up", name = "row before" }
+keys."l" = { do = "go_in", name = "open, or go in" }
+keys."h" = { do = "go_out", name = "close, or go out" }
+keys."tab" = { do = "open_row", name = "open or close" }
+keys."enter" = { do = "take_row", name = "put it in the buffer" }
+keys."o" = { do = ["take_row", "close_panel"], name = "put it in the buffer, and go there" }
+keys."g g" = { do = "row first", name = "first row" }
+keys."G" = { do = "row last", name = "last row" }
+keys."ctrl-d" = { do = "row half_window_down", name = "half a window down" }
+keys."ctrl-u" = { do = "row half_window_up", name = "half a window up" }
+keys."r" = { do = "read_again", name = "read the disk again" }
+keys."q" = { do = "close_panel", name = "close" }
+keys."escape" = { do = "close_panel", name = "close" }
+keys."space e" = { do = "close_panel", name = "close" }
+keys."space r" = { do = ["close_panel", "review"], name = "close, and review" }
+# What begins a line to type closes the tree first, as in the other panel.
+keys."space t" = { do = ["close_panel", "give_task"], name = "close, and give an agent a task" }
+keys."space a" = { do = ["close_panel", "find_definition"], name = "close, and find a definition" }
+keys."space f" = { do = ["close_panel", "find_file"], name = "close, and open a file" }
+keys."space n" = { do = ["close_panel", "new_file", "set mode normal"], name = "close, and make a new file" }
+keys."space s s" = { do = ["close_panel", "search_lines"], name = "close, and search: lines" }
+keys."space s p" = { do = ["close_panel", "find_text"], name = "close, and search: all files" }
+keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
+keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }
+wheel = "scroll_with_wheel"

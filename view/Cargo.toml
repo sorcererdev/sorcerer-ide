@@ -29,3 +29,7 @@ tempfile = "3"
 [[bench]]
 name = "row_starts"
 harness = false
+
+[[bench]]
+name = "tree"
+harness = false

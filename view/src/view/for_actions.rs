@@ -87,10 +87,12 @@ impl View {
         }
     }
 
-    /// Moves the window by the rows the wheel turned, and no head.
+    /// Moves the window by the rows the wheel turned, and no head. While a panel is open it is the panel that moves.
     pub(crate) fn scroll_with_the_wheel(&mut self) {
         let rows = self.rows_turned().unwrap_or(0);
-        if self.has_the_panel_open() {
+        if self.has_the_tree_open() {
+            self.tree.scrolled(rows);
+        } else if self.has_the_review_open() {
             self.in_the_panel(|panel| panel.scrolled(rows));
         } else {
             self.document.move_the_window(rows);

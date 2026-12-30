@@ -41,6 +41,7 @@ use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
 use crate::start_page::StartKey;
 use crate::tasks::Tasks;
+use crate::tree::Tree;
 use crate::view::given_indents::DoneWith;
 use crate::view::reviewing::Rejects;
 use crate::view::starting::start_keys;
@@ -107,6 +108,10 @@ pub struct View {
     pub(super) local_time: LocalTime,
     /// The tasks of agents, as the core told of them on this connection.
     pub(super) tasks: Tasks,
+    /// The tree of the files, which is kept while it is closed.
+    pub(super) tree: Tree,
+    /// The columns that the window has room for, those of the tree among them. `None` until the window has told.
+    pub(super) columns: Option<usize>,
 }
 
 /// What the keys so far ask for.
@@ -161,6 +166,8 @@ impl View {
             rejects: Vec::new(),
             local_time: LocalTime::default(),
             tasks: Tasks::default(),
+            tree: Tree::default(),
+            columns: None,
         }
     }
 
@@ -191,7 +198,7 @@ impl View {
     /// in the text that a click or a drag was at is followed through what changes before its turn. A paste
     /// waits for the window, which reads the clipboard, in the same way.
     ///
-    /// The wheel over the text is taken at once, as it changes only what is shown. Over the panel it takes the cursor
+    /// The wheel over the text is taken at once, as it changes only what is shown. While a panel is open it takes the cursor
     /// along, which says what the next key is for: so it has its turn like a key.
     ///
     /// When the core closes the connection, all that waits for it is given up, and nothing is sent again. A
@@ -205,8 +212,8 @@ impl View {
             Input::FromCore(Message::Push(push)) => self.take_push(&push),
             Input::Key(_) if self.composition.is_some() => {}
             Input::Key(press) => self.take_in_turn(InLine::Pressed(Press::of(&press))),
-            // The panel covers the text that they would be in.
-            Input::Click(_) | Input::Drag(_) if self.has_the_panel_open() => {
+            // The panel covers the text that they would be in, or has the keys in its place.
+            Input::Click(_) | Input::Drag(_) if self.has_a_panel_open() => {
                 self.take_in_turn(InLine::Action(Action::Cancel));
             }
             Input::Click(pointer) => {
@@ -219,7 +226,7 @@ impl View {
                 let place = self.document.position_nearest_to(pointer);
                 self.take_in_turn(InLine::Pointed(Pointed::Drag(place)));
             }
-            Input::Wheel { rows } if self.has_the_panel_open() => {
+            Input::Wheel { rows } if self.has_a_panel_open() => {
                 self.take_in_turn(InLine::Pointed(Pointed::Wheel { rows }));
             }
             Input::Wheel { rows } => self.take_pointed(Pointed::Wheel { rows }),
@@ -237,12 +244,6 @@ impl View {
             Input::Colored(colored) => self.document.take_colors(colored),
         }
         self.go_on_after_an_input();
-    }
-
-    /// Shows the document in rows of so many `columns`. The next `j` goes by the column that the cursor is drawn at now.
-    fn take_the_width(&mut self, columns: usize) {
-        self.document.take_the_width(columns, self.first_head());
-        self.selections = self.selections.wanting_no_column_of_before();
     }
 
     /// Does what is to be done after each input and each action run by name: what the view refuses by
@@ -333,20 +334,23 @@ impl View {
 
     /// The next request to send, when none is waiting for its reply. Taking it means it is sent:
     /// until its reply has been taken, this gives `None`. What the repository has of the prompt's line is asked for behind all
-    /// else, and by the line as it is then.
+    /// else, and by the line as it is then. So is what is in the folders and files that are open in the tree.
     pub fn next_request(&mut self) -> Option<Request> {
         if !self.has_opened() {
             return self.opening.next_request();
         }
         let request = self.exchange.next_request(self.document.copy().name());
-        request.or_else(|| self.next_search())
+        request
+            .or_else(|| self.next_search())
+            .or_else(|| self.next_look_inside())
     }
 
     /// Whether the view has nothing to send and awaits no reply. It may still wait for the window to read
     /// the clipboard. It is so too while the core is gone, as nothing is asked of it then.
     pub fn settled(&self) -> bool {
+        let has_something_due = self.has_rows_due() || self.has_paths_due();
         self.core_is_gone()
-            || (self.has_opened() && self.exchange.is_settled() && !self.has_rows_due())
+            || (self.has_opened() && self.exchange.is_settled() && !has_something_due)
     }
 
     /// Whether [`Input::AMomentPassed`] is to be given in a moment, as a person's change elsewhere has
@@ -367,7 +371,8 @@ impl View {
     /// number of blocks, such as `main  2 blocks`. Empty until the document has come. An action
     /// that could not run is named in its place until the next key, and while the core is gone it says so.
     /// After a key that went to a match it is the number of that, `3 of 17`, if there is nothing else to say.
-    /// While a question is open it is that, whatever else there is to say.
+    /// While the tree is open it is the whole path of the row with the tree's cursor, unless a notice is to be read. While a
+    /// question is open it is that, whatever else there is to say.
     ///
     /// Where the close of a connection left what was typed in doubt, that is said behind it:
     /// `main  1 block. Look at the last thing you typed`.
@@ -376,7 +381,8 @@ impl View {
         let said = match first.or(self.notice.as_deref()) {
             Some(text) => Cow::Borrowed(text),
             None => self
-                .which_match_text()
+                .status_of_the_tree()
+                .or_else(|| self.which_match_text())
                 .map_or(Cow::Borrowed(self.status.as_str()), Cow::Owned),
         };
         match self.last_typed {
@@ -451,7 +457,8 @@ impl View {
     /// status. A window of 20 rows over 39 gives the header and lines 1 to 19; a window of no rows
     /// gives none. While a list is open, of keys or to add from, its rows are not the text's: with 12 of the
     /// 20 taken the frame has the header and lines 1 to 7. [`Frame::key_rows`] says how many the keys have. The panel is
-    /// over the whole window: nothing of the document is shown while it is open, and no cursor.
+    /// over the whole window: nothing of the document is shown while it is open, and no cursor. The tree is beside the rows,
+    /// and there is no cursor in them either while it is open.
     pub fn frame(&self) -> Frame {
         match self.frame_of_the_panel() {
             Some(panel) => Frame {
@@ -472,7 +479,7 @@ impl View {
                 .document
                 .rows_in_the_window(&self.covered(), self.first_head()),
             scrolled: self.document.scrolled(),
-            cursor: self.cursor(),
+            cursor: self.cursor().filter(|_| !self.has_the_tree_open()),
             status: self.status_with_what_is_to_review(),
             keys: self.listed_keys.clone(),
             key_rows: self.key_rows(),
@@ -482,6 +489,7 @@ impl View {
             composition: self.composition.clone(),
             typed_so_far: self.typed_so_far(),
             panel: None,
+            side: self.frame_of_the_tree(),
             start_page: self.start_page(),
         }
     }
@@ -771,6 +779,7 @@ impl View {
         self.document
             .give_up_rows(keys.max(choices), self.first_head());
         self.in_the_panel(|panel| panel.fit(height, keys));
+        self.tree.fit(height, keys);
     }
 
     /// The rows that the list of keys takes: as many as it has lines, up to what [`KeyListState::most_rows`]

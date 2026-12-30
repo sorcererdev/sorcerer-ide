@@ -116,7 +116,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
     if view.question().is_some() && !may_run_beside_a_question(action) {
         return false;
     }
-    if view.has_the_panel_open() && !may_run_over_the_text(action) {
+    if view.has_a_panel_open() && !may_run_over_the_text(action) {
         return false;
     }
     let has_a_cursor = !view.selections().is_empty();
@@ -153,8 +153,10 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::HideKeys => view.has_the_key_list_open(),
         Action::HideMatches => view.marks_the_matches(),
         Action::AnswerYes => view.question().is_some(),
-        Action::Panel(PanelAction::Review) => view.prompt().is_none() && !view.has_the_panel_open(),
-        Action::Panel(_) => view.has_the_panel_open(),
+        Action::Panel(PanelAction::Review | PanelAction::Tree) => {
+            view.prompt().is_none() && !view.has_a_panel_open()
+        }
+        Action::Panel(action) => view.has_the_panel_open_for(*action),
         Action::AskAction
         | Action::Search
         | Action::SearchLines
@@ -182,9 +184,9 @@ fn may_run_beside_a_question(action: &Action) -> bool {
     )
 }
 
-/// Whether `action` can run while the panel is open, which covers the text: it is of the panel, or takes a change back
+/// Whether `action` can run while a panel is open, which has the keys: it is of the panel, or takes a change back
 /// or makes it again, or changes nothing but what is shown and what is on the disk. Whatever else a mapping binds then,
-/// nothing of it is done to the code that nobody sees.
+/// nothing of it is done to the code, which nobody sees or which has no cursor.
 fn may_run_over_the_text(action: &Action) -> bool {
     matches!(
         action,
@@ -235,12 +237,18 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         }
         Action::Panel(action) => match action {
             PanelAction::Review
+            | PanelAction::Tree
             | PanelAction::Accept
             | PanelAction::Reject
             | PanelAction::GoToCode
             | PanelAction::ReadAgain
-            | PanelAction::StopTask => true,
-            PanelAction::Row(_) | PanelAction::OpenRow | PanelAction::Close => false,
+            | PanelAction::StopTask
+            | PanelAction::TakeRow => true,
+            PanelAction::Row(_)
+            | PanelAction::OpenRow
+            | PanelAction::GoIn
+            | PanelAction::GoOut
+            | PanelAction::Close => false,
         },
         Action::Collapse(_)
         | Action::Copy

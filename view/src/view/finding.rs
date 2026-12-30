@@ -166,7 +166,7 @@ impl View {
 }
 
 /// The core's own text says nothing of the list, where the row is of a text that is not there any more.
-fn why_it_is_not_shown(refusal: &WireRefusal) -> String {
+pub(super) fn why_it_is_not_shown(refusal: &WireRefusal) -> String {
     let changed = matches!(
         refusal.reason.as_str(),
         "node_changed"

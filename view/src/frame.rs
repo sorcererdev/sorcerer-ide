@@ -90,6 +90,9 @@ pub struct Frame {
     /// The panel that is open over the document. There are no `rows` and no `cursor` then: it has the whole window,
     /// but for the list of keys and the status row.
     pub panel: Option<Panel>,
+    /// The tree of the files, while it is open beside the document. The `rows` are as ever then, broken for the columns that
+    /// it leaves, and there is no `cursor`: the keys are for the tree.
+    pub side: Option<Side>,
     /// The page that an empty document shows. There are no `rows` and no `cursor` then. It is `None` behind a panel.
     pub start_page: Option<StartPage>,
 }
@@ -127,6 +130,34 @@ pub enum PanelRowIs {
     NewLine,
     /// A line of what a task was given for, or of what its agent said.
     OfATask,
+}
+
+/// The panel beside the document. Its rows stand at the left of the text's rows, each as far down as its own place in
+/// `rows` says, and the text's rows are `columns` narrower for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Side {
+    /// 32, or a third of a window with fewer than 96.
+    pub columns: usize,
+    /// As many as the window has room for above an open list of keys, or fewer.
+    pub rows: Vec<SideRow>,
+    /// The row that a key acts on, counted from 0. `None` where there is none.
+    pub cursor: Option<usize>,
+}
+
+/// One row beside the document as it is drawn, `columns` wide: its indentation, `▸` or `▾` where it is closed or open,
+/// its name, and in the column before the last `●` or `◦` where all of it or a part of it is in the document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SideRow {
+    pub text: String,
+    pub is: SideRowIs,
+}
+
+/// What a row beside the document is, for the window to color it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SideRowIs {
+    Plain,
+    /// It is drawn fainter than the others: a file that Git ignores, a link, or a row that says something.
+    StandsBack,
 }
 
 /// A list that the prompt's line narrows, as the window shows it: the files to add from, the nodes of one of them,

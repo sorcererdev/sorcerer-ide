@@ -34,6 +34,23 @@ pub(crate) fn cut_at_the_end(text: &str, most: usize) -> Cut {
     }
 }
 
+/// `text`, or where it takes more than `most` columns its beginning with a `…`, which take no more than that together:
+/// `impl Clock for F…` with 17 at most.
+pub(crate) fn cut_to_fit(text: &str, most: usize) -> String {
+    if text.width() <= most {
+        return text.to_string();
+    }
+    let within = length_within(text, most.saturating_sub(1));
+    let mark = if most == 0 { "" } else { "…" };
+    format!("{}{mark}", &text[..within])
+}
+
+/// `text` with blanks behind it, so that it takes `columns` columns. One that takes more is given as it is.
+pub(crate) fn filled_up_to(text: &str, columns: usize) -> String {
+    let blanks = columns.saturating_sub(text.width());
+    format!("{text}{}", " ".repeat(blanks))
+}
+
 /// A text whose end may be cut out: `one...` of `one two`, of which 3 bytes are kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Cut {

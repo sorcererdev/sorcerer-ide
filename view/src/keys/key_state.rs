@@ -2,6 +2,7 @@
 
 use crate::actions::action::Action;
 use crate::context::Context;
+use crate::keys::built_in::{NO_PANEL, REVIEW_PANEL, TREE_PANEL};
 use crate::keys::lookup::{KeysWait, PendingKeys, Press, default_action, layers_that_hold};
 use crate::keys::mapping::{Mapping, Typed};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
@@ -27,8 +28,26 @@ pub struct KeyState {
     prompt: Option<Prompt>,
     /// The question that waits for an answer. The prompt and it are never open together.
     question: Option<Question>,
-    /// The panel of what agents changed, while it is open over the document. A question may be open beside it.
-    panel: Option<ReviewPanel>,
+    /// The panel that is open, over the document or beside it. A question may be open with the first.
+    panel: Option<OpenPanel>,
+}
+
+/// A panel that is open. It has all the keys.
+pub(crate) enum OpenPanel {
+    /// What agents changed, over the document.
+    Review(Box<ReviewPanel>),
+    /// The tree of the files, beside the document. What is in it is the view's, which keeps it while the tree is closed.
+    Tree,
+}
+
+impl OpenPanel {
+    /// The value that the context `panel` has while it is open.
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            OpenPanel::Review(_) => REVIEW_PANEL,
+            OpenPanel::Tree => TREE_PANEL,
+        }
+    }
 }
 
 impl KeyState {
@@ -71,14 +90,25 @@ impl KeyState {
         self.question.as_ref()
     }
 
-    /// The panel of what agents changed, while it is open.
-    pub(crate) fn panel(&self) -> Option<&ReviewPanel> {
+    /// The panel that is open, whichever it is.
+    pub(crate) fn panel(&self) -> Option<&OpenPanel> {
         self.panel.as_ref()
     }
 
+    /// The panel of what agents changed, while it is open.
+    pub(crate) fn review_panel(&self) -> Option<&ReviewPanel> {
+        match &self.panel {
+            Some(OpenPanel::Review(panel)) => Some(panel),
+            Some(OpenPanel::Tree) | None => None,
+        }
+    }
+
     /// The same, for what a key does in it. Whether it is open stays as it is.
-    pub(crate) fn panel_mut(&mut self) -> Option<&mut ReviewPanel> {
-        self.panel.as_mut()
+    pub(crate) fn review_panel_mut(&mut self) -> Option<&mut ReviewPanel> {
+        match &mut self.panel {
+            Some(OpenPanel::Review(panel)) => Some(panel),
+            Some(OpenPanel::Tree) | None => None,
+        }
     }
 
     /// The sequence that has begun and waits for more keys, if any.
@@ -105,8 +135,8 @@ impl KeyState {
     /// Whether a character that is typed goes somewhere: into the prompt's line, or into the text.
     pub fn accepts_text(&self) -> bool {
         let types_into_the_text = self.settings_in_force().typed == Typed::IntoTheText;
-        let is_covered = self.question.is_some() || self.panel.is_some();
-        !is_covered && (self.prompt.is_some() || types_into_the_text)
+        let is_kept_from_it = self.question.is_some() || self.panel.is_some();
+        !is_kept_from_it && (self.prompt.is_some() || types_into_the_text)
     }
 
     /// Makes `waiting` what waits, and has the contexts say so.
@@ -139,9 +169,10 @@ impl KeyState {
     }
 
     /// Opens `panel`, puts it in the place of the one that is open, or closes that, and has the context say so. The
-    /// prompt is closed then.
-    pub(crate) fn set_panel(&mut self, panel: Option<ReviewPanel>) {
-        self.context = self.context.with_the_panel(panel.as_ref());
+    /// prompt is closed then. The view closes one with `close_the_panel`, which gives the text its columns back.
+    pub(crate) fn set_panel(&mut self, panel: Option<OpenPanel>) {
+        let value = panel.as_ref().map_or(NO_PANEL, OpenPanel::name);
+        self.context = self.context.with_the_panel(value);
         self.panel = panel;
     }
 

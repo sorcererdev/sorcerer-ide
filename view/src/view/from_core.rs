@@ -82,11 +82,12 @@ impl View {
     }
 
     /// There is another connection. The document is awaited as at the start, with the same file to show, and an open list of
-    /// what the repository has gets its rows again behind it.
+    /// what the repository has gets its rows again behind it. So does an open tree.
     pub(super) fn open_again(&mut self) {
         let show = self.show.clone();
         self.opening = Opening::Awaiting(Awaited::Document { show });
         self.have_the_core_find_again();
+        self.tree.have_all_read();
     }
 
     /// Ends the row that waits, and closes the open change after it: what is typed next is another one. An
@@ -155,7 +156,7 @@ impl View {
             (Some(Asked::Nodes { file }), Reply::Ok(Answer::NodesToAdd(nodes))) => {
                 self.list_the_nodes(file, nodes);
             }
-            (Some(Asked::Added), Reply::Ok(Answer::BlockAdded { block, at, .. })) => {
+            (Some(Asked::Added { .. }), Reply::Ok(Answer::BlockAdded { block, at, .. })) => {
                 self.go_to_what_was_added(Position {
                     block: block.number,
                     byte: *at,
@@ -172,13 +173,21 @@ impl View {
             (Some(Asked::Created { .. }), Reply::Refused(refusal)) => {
                 self.stay_in_the_list_after(refusal);
             }
-            (Some(Asked::Added), Reply::Refused(refusal))
+            (Some(Asked::Added { .. }), Reply::Refused(refusal))
                 if self.is_finding() || self.is_naming_a_file() =>
             {
                 self.stay_in_the_list_after(refusal);
             }
+            (Some(Asked::Added { file }), Reply::Refused(refusal)) if self.has_the_tree_open() => {
+                self.stay_in_the_tree_after(&file, refusal);
+            }
             (
-                Some(Asked::Files | Asked::Nodes { .. } | Asked::Created { .. } | Asked::Added),
+                Some(
+                    Asked::Files
+                    | Asked::Nodes { .. }
+                    | Asked::Created { .. }
+                    | Asked::Added { .. },
+                ),
                 reply,
             ) => {
                 self.end_the_adding_saying(why_not_done(reply, NO_ANSWER_TO_ADDING));
@@ -212,6 +221,7 @@ impl View {
                 self.take_the_answer_about_the_task(asked, &sent, reply);
             }
             (Some(Asked::Deleted), reply) => self.take_what_became_of_the_deletion(reply),
+            (Some(Asked::Inside), reply) => self.show_what_is_inside(reply),
             (Some(Asked::Review(step)), reply) => {
                 self.take_the_answer_about_the_review(step, reply);
             }
@@ -792,7 +802,7 @@ impl View {
         // While the prompt is open, what waits in line was typed for its line, and with the panel for its rows. Behind
         // a task that is being given it is for the text: the prompt closes once it is.
         let is_for_the_prompt = self.prompt().is_some() && !self.exchange.is_giving_a_task();
-        if !is_for_the_prompt && !self.has_the_panel_open() {
+        if !is_for_the_prompt && !self.has_a_panel_open() {
             self.exchange.what_waits_was_typed_for_what_is_gone();
             let begun = self.keys.take_the_pending_keys();
             self.keys
@@ -969,7 +979,7 @@ fn first_byte_of(block: u64) -> Position {
 
 /// The core's text of a refusal. Any other reply that comes here is not the answer to what was asked, and
 /// `no_answer` says so.
-fn why_not_done(reply: &Reply, no_answer: &str) -> String {
+pub(super) fn why_not_done(reply: &Reply, no_answer: &str) -> String {
     match reply {
         Reply::Refused(refusal) => refusal.text.clone(),
         Reply::Ok(_) => no_answer.to_string(),

@@ -153,9 +153,10 @@ queries, only types and functions. Its design is in
 - **Fast.** It runs on every keystroke, so each function has a time budget that `cargo bench`
   checks (`benches/kernel.rs`). A second benchmark holds a whole key to one, from the request to
   the reply (`benches/type_in_blocks.rs`), a third a search over the repository (`benches/find.rs`), and a fourth the
-  reading of a folder and of the list of a large repository (`benches/folder.rs`). A fifth, of
-  the view, holds the breaking of a block's lines into rows to one (`view/benches/row_starts.rs`). CI runs
-  all five and reports the numbers without failing on
+  reading of a folder and of the list of a large repository (`benches/folder.rs`). Two of
+  the view hold the breaking of a block's lines into rows to one (`view/benches/row_starts.rs`), and a key in a tree of
+  5,000 rows (`view/benches/tree.rs`). CI runs
+  all six and reports the numbers without failing on
   them, because shared runners are too noisy to judge. The measurements are in
   `docs/measurements/`.
 - **Alone.** It uses nothing else in the crate, so every feature can use it.
@@ -1199,7 +1200,8 @@ for the view's tests); the core never names them.
   sequence of keys has typed, the key list and the prompt when open, the list to add from or that of the document's
   lines when one is open
   (at most 10 rows, those around the chosen one; the key list is not shown with it), the panel in place of the rows
-  when one is open, the start page of an empty document, and the status row. It
+  when one is open, the tree beside them when it is (`Frame::side`), the start page of an empty document, and the status
+  row. It
   gives the core's next request (`next_request`), and
   beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
   the system clipboard (`ToClipboard`: every copy, and what is taken out, goes there), to read it
@@ -1282,7 +1284,7 @@ for the view's tests); the core never names them.
     typed text and has no rules of its own),
     `context.rs` (the mapping's contexts and the editor's own: `waiting`, which is `nothing`, `copy`,
     `delete`, `change`, `shift_right` or `shift_left`, and `count`, `register`, `prompt`, which is `closed`, `open`
-    or `question`, `list`, and `panel`, which is `closed` or `review`), `prompt.rs`, `question.rs`,
+    or `question`, `list`, and `panel`, which is `closed`, `review` or `tree`), `prompt.rs`, `question.rs`,
     `composition.rs` (text of the input
     method that is not typed yet), `pointed.rs` (where the pointer or the wheel was, while its actions
     run), `key_target.rs` (which block the keys in line were typed for) and `effect.rs`;
@@ -1293,8 +1295,9 @@ for the view's tests); the core never names them.
     blanks is left (`view/given_indents.rs`);
   - the **view** itself (`view/`): `the_view.rs` (the value, the input it takes, the line),
     `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs`, `pasting.rs`,
-    `searching.rs`, `listing_lines.rs`, `making_a_file.rs`, `deleting.rs` and `reviewing.rs` (what the actions have it
-    do), `starting.rs` (the page of an empty document), `composing.rs` and `given_indents.rs`;
+    `searching.rs`, `listing_lines.rs`, `making_a_file.rs`, `deleting.rs`, `reviewing.rs` and `browsing.rs` (what the
+    actions have it do), `panels.rs` (which panel is open, and the columns that it leaves for the text), `starting.rs`
+    (the page of an empty document), `composing.rs` and `given_indents.rs`;
   - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
     and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
     `InProcessCoreLink` to a core built `in_memory()` in the same process (`InProcessCore` owns its
@@ -1453,9 +1456,10 @@ for the view's tests); the core never names them.
   Where no block shows it, the definition or the file is added at the bottom, or the smallest node with the line where a
   block is in the way. A header, and a new file that is rejected, are asked about first (`question.rs`).
 
-  The editor's own context `panel` is `review` while it is open and else `closed`. While it is not `closed` only the
+  The editor's own context `panel` is `review` while it is open, `tree` while the tree of the files is, and else `closed`
+  (`view/panels.rs`). While it is not `closed` only the
   layers whose condition names `panel` are in force (`lookup.rs`), so no key of the document reaches the code behind it.
-  With a mapping that has no layer for the open panel, `review` asks for nothing, and the status row says that no key
+  With a mapping that has no layer for that panel, `review` and `tree` open nothing, and the status row says that no key
   would close it.
   What the cursor and the selections are is still said by the layers of the document. A click and a drag are `cancel`.
   The wheel takes the cursor of the panel along, so it has its turn in line behind the keys pressed before it. Over the
@@ -1463,6 +1467,20 @@ for the view's tests); the core never names them.
   `undo` and `redo` run, and the status row says what they turned. The panel stays open when the connection closes, and
   says that the code changed since. The day and the time of an earlier run are those of the person's zone. The window
   gives the view the function for it (`local_time.rs`), and `link/time_zone.rs` reads the zone from the system.
+
+  **The tree of the files is a panel beside the document** (`tree.rs`, `tree_rows.rs`, `view/browsing.rs`). `tree` opens
+  it. The frame then has a `Side`, and no cursor in the text: the keys are for the tree until `close_panel` takes it off
+  the screen. `View::columns_for_the_text` takes its columns, 32 or a third of a narrow window, from those the window
+  told, and the text is broken anew for the rest in the same input. The place that a new width holds is held here too, so
+  the same rows are there once the tree closes. The value holds the open paths, what the core said is inside each, and the
+  rows, which are worked out when one of these changes and not for each key. It is kept while the tree is closed.
+  An open path is **due** when it opens, when the tree opens, at `read_again`, after a new connection, and for its file
+  after a row was refused. What is due is asked for in one request (`inside`, 256 paths at most), behind all else and only
+  while the tree is open. A path that the reply leaves out is due again. Where a reply has nothing at all, or is a
+  refusal, each path that was asked for says why, and is asked for no more. No key waits for any of this, but for
+  `take_row`, which is an `add_block` and waits for its block. On a folder it opens or closes that and ends its row of
+  actions. The mark at the right of a row, `●` for all of it and `◦` for a part, comes from the blocks of the copy each
+  time it is drawn: the tree keeps no list of what is in the document.
 
   **The tasks stand first in that panel, and only their headers go with what the core tells** (`tasks.rs`,
   `task_header.rs`). Each is a header, the newest on top, with the rows of its group behind it or with none: `starting`,

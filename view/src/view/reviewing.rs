@@ -11,7 +11,8 @@ use crate::actions::row::Ran;
 use crate::choosing::last_part;
 use crate::exchange::Way;
 use crate::frame::Panel;
-use crate::keys::lookup::has_a_layer_for_the_panel;
+use crate::keys::built_in::REVIEW_PANEL;
+use crate::keys::key_state::OpenPanel;
 use crate::review_panel::{Left, ReviewPanel, ToDecide};
 use crate::review_rows::joined_text;
 use crate::review_step::{Decision, PlaceInAFile, ReviewStep, place_of};
@@ -22,10 +23,6 @@ use crate::view::given_indents::DoneWith;
 /// Shown when the core answers with something else than was asked for, which it never does.
 const NO_ANSWER_ABOUT_THE_REVIEW: &str = "the core did not say what is to review";
 
-/// Shown in place of the panel where no key of the mapping would do anything in it.
-const NO_LAYER_FOR_THE_PANEL: &str =
-    "the mapping has no layer with `panel == review`, so no key would close the panel";
-
 /// The most files that the status row names. More are counted.
 const MOST_FILES_NAMED: usize = 3;
 
@@ -34,43 +31,42 @@ const MOST_FILES_NAMED: usize = 3;
 pub(super) type Rejects = Vec<(u64, Vec<String>)>;
 
 impl View {
-    /// Whether the panel is open. No key reaches the code behind it then.
-    pub(crate) fn has_the_panel_open(&self) -> bool {
-        self.keys.panel().is_some()
-    }
-
     /// The panel as the window shows it, while it is open.
     pub(super) fn frame_of_the_panel(&self) -> Option<Panel> {
-        self.keys.panel().map(ReviewPanel::frame)
+        self.keys.review_panel().map(ReviewPanel::frame)
     }
 
     // --- What the keys do ---
 
-    pub(crate) fn run_in_the_panel(&mut self, action: PanelAction) -> Ran {
+    pub(super) fn run_in_the_review(&mut self, action: PanelAction) -> Ran {
         match action {
-            PanelAction::Review | PanelAction::ReadAgain => return self.read_what_is_to_review(),
+            PanelAction::ReadAgain => return self.read_what_is_to_review(),
             PanelAction::Accept => return self.decide(Decision::Accept),
             PanelAction::Reject => return self.decide(Decision::Reject),
             PanelAction::GoToCode => return self.go_to_the_code_of_the_row(),
             PanelAction::Row(step) => self.in_the_panel(|panel| panel.go(step)),
             PanelAction::OpenRow => self.in_the_panel(ReviewPanel::open_or_close),
             PanelAction::StopTask => return self.stop_the_task(),
-            PanelAction::Close => self.keys.set_panel(None),
+            PanelAction::Review
+            | PanelAction::Tree
+            | PanelAction::GoIn
+            | PanelAction::GoOut
+            | PanelAction::TakeRow
+            | PanelAction::Close => {}
         }
         Ran::GoesOn
     }
 
     pub(super) fn in_the_panel(&mut self, act: impl FnOnce(&mut ReviewPanel)) {
-        if let Some(panel) = self.keys.panel_mut() {
+        if let Some(panel) = self.keys.review_panel_mut() {
             act(panel);
         }
     }
 
     /// Has the core give the list, to open the panel or to show in it anew. What is typed is one change up to here: a
     /// reject is one of its own. An indent that nobody typed after goes out first, as before an undo.
-    fn read_what_is_to_review(&mut self) -> Ran {
-        if !has_a_layer_for_the_panel(self.keys.mapping()) {
-            self.give_notice(NO_LAYER_FOR_THE_PANEL.to_string());
+    pub(super) fn read_what_is_to_review(&mut self) -> Ran {
+        if !self.has_keys_for_the_panel(REVIEW_PANEL) {
             return Ran::GivesUp;
         }
         if self.take_out_the_indents(DoneWith::All) {
@@ -83,7 +79,7 @@ impl View {
     }
 
     fn decide(&mut self, decision: Decision) -> Ran {
-        let Some(panel) = self.keys.panel() else {
+        let Some(panel) = self.keys.review_panel() else {
             return Ran::GivesUp;
         };
         match panel.to_decide(decision) {
@@ -115,7 +111,8 @@ impl View {
 
     /// Has the core stop the agent of the task at the cursor. The end comes as a push, once the program is gone.
     fn stop_the_task(&mut self) -> Ran {
-        let task = self.keys.panel().and_then(ReviewPanel::task_to_stop);
+        let panel = self.keys.review_panel();
+        let task = panel.and_then(ReviewPanel::task_to_stop);
         let Some(task) = task else {
             return Ran::GoesOn;
         };
@@ -126,7 +123,7 @@ impl View {
 
     /// Asks the core where the row at the cursor is now. The list in the panel may be old, and stays as it is.
     fn go_to_the_code_of_the_row(&mut self) -> Ran {
-        let Some(panel) = self.keys.panel() else {
+        let Some(panel) = self.keys.review_panel() else {
             return Ran::GivesUp;
         };
         match panel.row_to_go_to() {
@@ -210,11 +207,11 @@ impl View {
     fn show_the_rows(&mut self, groups: &[WireReviewGroup]) {
         self.exchange.let_go_of_all_in_line();
         let read = ReviewPanel::of(groups, self.tasks.listed(), self.local_time);
-        let panel = match self.keys.panel() {
+        let panel = match self.keys.review_panel() {
             Some(before) => read.in_the_place_of(before),
             None => read,
         };
-        self.keys.set_panel(Some(panel));
+        self.open_a_panel(OpenPanel::Review(Box::new(panel)));
     }
 
     /// The rows `done` leave the panel, and those that `changed` since they were read are marked. Then the cursor is not
@@ -225,7 +222,7 @@ impl View {
         done: &[WireRowSeen],
         changed: &[WireRowSeen],
     ) -> Vec<String> {
-        let Some(panel) = self.keys.panel_mut() else {
+        let Some(panel) = self.keys.review_panel_mut() else {
             return Vec::new();
         };
         panel.mark_as_changed(changed);
@@ -258,7 +255,7 @@ impl View {
         };
         match place.in_one_of(self.blocks()) {
             Some(position) => {
-                self.keys.set_panel(None);
+                self.close_the_panel();
                 self.exchange.the_paused_row_has_moved_a_head();
                 self.land(&[Landing::at(position)]);
             }
@@ -271,7 +268,7 @@ impl View {
     /// The core has added `block`, which shows `place`. The document is read again, as the reply does not say where the
     /// block is among the others, and the cursor then goes there.
     fn go_to_the_place_in(&mut self, place: &PlaceInAFile, block: &WireBlock) {
-        self.keys.set_panel(None);
+        self.close_the_panel();
         self.exchange.the_paused_row_has_moved_a_head();
         let landing = Landing::at(place.within(block));
         self.exchange.read_again_and_land(vec![landing]);
@@ -299,7 +296,7 @@ impl View {
     /// The core told of its tasks, all of them: `working` are at work. The headers in the panel go with it, and no row.
     pub(super) fn hear_of_the_tasks(&mut self, working: usize, tasks: &[WireTask]) {
         self.tasks.hear_of(working, tasks);
-        if let Some(panel) = self.keys.panel_mut() {
+        if let Some(panel) = self.keys.review_panel_mut() {
             panel.hear_of_the_tasks(self.tasks.listed());
         }
     }
@@ -315,7 +312,7 @@ impl View {
         let reject = self.rejects.iter().find(|(it, _)| *it == group);
         match reject {
             Some((_, files)) => Some(turned_text(way, "a reject", files)),
-            None if self.has_the_panel_open() => {
+            None if self.has_the_review_open() => {
                 Some(turned_text(way, "a change", &self.files_of(changes)))
             }
             None => None,

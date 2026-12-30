@@ -362,6 +362,8 @@ impl ReviewPanel {
             }
             RowStep::HalfWindowDown => self.go_by_a_half_window(half, self.shown().last()),
             RowStep::HalfWindowUp => self.go_by_a_half_window(-half, self.shown().next()),
+            RowStep::First => self.go_to(self.shown().next()),
+            RowStep::Last => self.go_to(self.shown().last()),
         }
     }
 
