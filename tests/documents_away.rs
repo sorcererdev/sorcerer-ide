@@ -597,6 +597,48 @@ fn a_block_whose_file_was_not_saved_is_not_forgotten() {
     assert_eq!(core.space_w(), [A_PATH]);
 }
 
+/// An agent saves the file that a person typed in and took out of the document, and then changes it again. All that the
+/// person did there is on the disk, so what the agent has half made since stays the agent's. That is so as well where
+/// the core hears of the save only after the change.
+#[test]
+fn whoever_saves_the_file_the_away_blocks_of_it_wait_for_no_save() {
+    let core = Core::with_at_and_now();
+    core.type_in(2, 51..51, "(");
+    core.take_out(1);
+    core.take_out(2);
+    save_as_an_agent(&core);
+    let saved = core.disk.read(A_PATH);
+
+    core.agent_types(A_PATH, 0..0, "// ");
+    core.follow();
+
+    assert_eq!(core.space_w(), NO_FILE);
+    assert_eq!(core.disk.read(A_PATH), saved);
+}
+
+/// The core hears of the agent's save only after the person has undone what was saved. So it is not on the disk yet.
+#[test]
+fn a_save_from_before_the_last_change_of_a_person_leaves_the_away_blocks_waiting() {
+    let core = Core::with_at_and_now();
+    core.type_in(2, 51..51, "(");
+    save_as_an_agent(&core);
+    core.undo();
+    core.take_out(1);
+    core.take_out(2);
+    core.follow();
+
+    assert_eq!(core.space_w(), [A_PATH]);
+    assert_eq!(core.disk.read(A_PATH).unwrap(), core.text(A_PATH));
+}
+
+fn save_as_an_agent(core: &Core) {
+    let request = SaveFileRequest {
+        file: Some(file(A_PATH)),
+        author: AGENT,
+    };
+    save_file(&core.workspace, &request).unwrap();
+}
+
 /// An agent changes the file and saves it, while the window shows no block of it. The window has to know which version
 /// is on the disk: the block that an undo shows again may change back to the text from before, which is not saved then.
 #[test]
@@ -608,11 +650,7 @@ fn a_save_is_told_also_while_all_blocks_of_the_file_are_away() {
     core.follow();
     told(&core.documents);
 
-    let request = SaveFileRequest {
-        file: Some(file(A_PATH)),
-        author: AGENT,
-    };
-    save_file(&core.workspace, &request).unwrap();
+    save_as_an_agent(&core);
     core.follow();
     let told = told(&core.documents);
     assert!(

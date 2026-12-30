@@ -122,11 +122,12 @@ impl Document {
         files.filter(|file| named.insert(*file)).collect()
     }
 
-    /// The document after a save. An away block whose file `is_saved`, with nothing unsaved in it, waits for a save
-    /// no more. Then it is without each away block that waits for none and that no undo and no redo can show again.
-    pub fn after_a_save(&self, is_saved: impl Fn(&FilePath) -> bool) -> Document {
+    /// The document after a save, whoever asked for it. An away block for which all that was done here to its file
+    /// is on the disk waits for a save no more. Then it is without each away block that waits for none and that no undo
+    /// and no redo can show again.
+    pub fn after_a_save(&self, is_on_the_disk: impl Fn(&Block) -> bool) -> Document {
         let saved = self.with_each_block(|block| {
-            let waits = block.waits_for_a_save() && !is_saved(block.file());
+            let waits = block.waits_for_a_save() && !is_on_the_disk(&block);
             block.waiting_for_a_save(waits)
         });
         let away = saved.blocks.iter().filter(|block| !block.is_shown());

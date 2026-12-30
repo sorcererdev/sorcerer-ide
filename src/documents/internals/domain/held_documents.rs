@@ -262,18 +262,20 @@ impl HeldDocuments {
     ///
     /// A document whose blocks of the file are all away is told too. A window remembers which version is on the
     /// disk, and marks by it a block that an undo shows again and that changes then.
+    ///
+    /// The away blocks of the file wait for a save no more, whoever saved it. One that is at another version by now
+    /// goes on waiting: a person may have changed the file since, and `save_document` finds out.
     pub fn saved(&self, file: &FilePath, version: Version, author: Author) {
-        let mut held = self.locked();
-        let Held { documents, to_tell } = &mut *held;
-        let with_a_block = documents
-            .iter()
-            .filter(|(_, document)| document.has_a_block_of(file));
-        to_tell.extend(with_a_block.map(|(name, _)| DocumentEvent::FileSaved {
-            document: name.clone(),
-            file: file.clone(),
-            version,
-            author,
-        }));
+        let is_on_the_disk = |block: &Block| block.file() == file && block.has_followed_to(version);
+        self.change_those_with(file, |name, document| {
+            let told = DocumentEvent::FileSaved {
+                document: name.clone(),
+                file: file.clone(),
+                version,
+                author,
+            };
+            Some((document.after_a_save(is_on_the_disk), vec![told]))
+        });
     }
 
     /// Hands `give` the whole line, which is empty from then on. The documents' lock is free again by the

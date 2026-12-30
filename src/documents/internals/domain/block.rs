@@ -489,6 +489,11 @@ impl Block {
         self.measured.last_change
     }
 
+    /// Whether the block has followed its file to `version` and no further. One that is nowhere follows it too.
+    pub fn has_followed_to(&self, version: Version) -> bool {
+        self.measured.version == version
+    }
+
     /// Whether the block's place is known in `version` of its file, the latest one: that of a whole
     /// file always is.
     pub fn is_at(&self, version: Version) -> bool {

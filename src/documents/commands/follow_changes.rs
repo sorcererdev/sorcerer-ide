@@ -20,7 +20,8 @@ use crate::workspace::{ChangeMade, Event};
 ///   `BlocksChanged` with those that are new, found again, elsewhere or labeled otherwise. When an edge
 ///   moved, or a block is new or went, it has every block of the file, with a new number. When finding
 ///   changes nothing, nothing is told (see `Document::told_of_the_finding`).
-/// - A `FileSaved` tells one `FileSaved` for each document with a block of the file.
+/// - A `FileSaved` tells one `FileSaved` for each document with a block of the file. Those that are away wait for
+///   a save no more, whoever saved the file.
 /// - A `FileDeleted`, whoever its author, tells one `BlockLost` for each block of the file that was not
 ///   lost, in the document's order. The groups stay, as the edits are kept until then.
 /// - A `FileUnreadable` tells one `BlocksChanged` for each document with a block of the file, with those

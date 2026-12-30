@@ -718,10 +718,11 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 - **Saving.** `save_document` saves each file of the document that has unsaved edits, and says
   for each the version saved or why it was refused. The files of the shown blocks come first, and then those that
   only away blocks are of, where one of them waits for a save. A block waits as it goes away, so what was typed in it
-  reaches the disk after `space x` too. Once its file has nothing left to save it waits no more, until an undo or a
+  reaches the disk after `space x` too. Once its file is saved, whoever saves it, it waits no more, until an undo or a
   redo in the document changes that file. So the half-made text of an agent in a file that nobody sees here is not
-  written again and again. Under the same lock each away block that waits for no save and that no group names is
-  forgotten. Nothing else forgets a block that a person took out.
+  written. `save_document` asks whether the file has anything left to save, and a `FileSaved` that is followed counts
+  for the blocks that are at the version saved. Each away block that waits for no save and that no group names is
+  forgotten then. Nothing else forgets a block that a person took out.
 - **A block has one of three states.** `shown`: its text is there. `lost`: its node is not in its file, or
   the file is not there. `unreadable`: the file's bytes are not UTF-8, and the workspace's refusal is kept as
   the reason. Only a `shown` block has text; the others keep their place, label and lines. Both are looked for

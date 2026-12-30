@@ -30,7 +30,8 @@ pub struct SavedFile {
 /// it gives version B, `769010e9`, for the first and `ChangedOnDisk` for the second.
 ///
 /// Once the file of an away block has nothing left to save, the block waits for no save any more: the file is saved
-/// again only once an undo or a redo in this document has changed the file. What an agent does there meanwhile is left
+/// again only once an undo or a redo in this document has changed the file. So it is when anybody else saves the file,
+/// once `follow_changes` hears of it. What an agent does there meanwhile is left
 /// to the agent, as nobody sees it here. An away block that waits for no save, and that no undo and no redo can show
 /// again, is forgotten. Nothing else forgets a block that a person took out.
 ///
@@ -50,7 +51,8 @@ pub fn save_document(
         match saved.first() {
             Some(first) if first.outcome == Err(Refusal::Closed) => Err(Refusal::Closed.into()),
             _ => Ok(Changed {
-                document: document.after_a_save(|file| has_nothing_to_save(documents, file)),
+                document: document
+                    .after_a_save(|block| has_nothing_to_save(documents, block.file())),
                 tells: Vec::new(),
                 outcome: saved,
             }),

@@ -189,8 +189,8 @@ list. `space x`, `space d`, `u` and `ctrl-r` change only which blocks are shown.
   that came back too.
 - `space w` saves the files of the shown blocks, and those of blocks that were set aside since the last save, so
   `space x` is not refused on unsaved edits. After that the file of an away block is left alone, until an undo or a
-  redo in this document changes it. An away block is forgotten when no group names it and its file is saved. The store
-  keeps the shown blocks, and no history.
+  redo in this document changes it. A save by an agent counts as well. An away block is forgotten when no group names
+  it and its file is saved. The store keeps the shown blocks, and no history.
 
 ### Messages
 
