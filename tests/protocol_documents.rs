@@ -587,28 +587,25 @@ fn each_new_request_is_one_line_of_json() {
 }
 
 #[test]
-fn a_block_is_removed_once_its_file_is_saved() {
+fn a_block_is_removed_with_its_edits_unsaved_and_the_next_save_names_its_file() {
     let (protocol, _disk) = protocol_with_version_a();
     let block = block_of_version_a(&protocol);
     type_in(&protocol, vec![edit_of(&block, (1037, 1037), "(")], None);
 
-    let refused = remove_from_main(&protocol, 1);
-    save_main(&protocol);
     let removed = remove_from_main(&protocol, 1);
+    let saved = save_main(&protocol);
 
-    assert_eq!(
-        refusal_of(&refused),
-        (
-            "unsaved_edits",
-            format!("{A_PATH} has unsaved edits, and this is its last block: save it first.")
-                .as_str()
-        )
-    );
     assert_eq!(
         json(&removed),
         r#"{"ok":{"block_removed":{"document":"main","block":1}}}"#
     );
     assert!(blocks_of_main(&protocol).is_empty());
+    let Reply::Ok(Answer::DocumentSaved { files }) = saved else {
+        panic!("expected what was saved, got {saved:?}");
+    };
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].file, A_PATH);
+    assert_eq!(files[0].refusal, None);
 }
 
 #[test]

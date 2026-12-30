@@ -163,7 +163,8 @@ sorcerer-ide document                                                          #
 sorcerer-ide remove 1                                                          # takes block 1 out
 ```
 
-The last block of a file with unsaved edits is not removed: save the file first. The core keeps the documents
+A block may be removed while its file has unsaved edits. The next `space w` in the window saves them all the same,
+and `u` there shows the block again. The core keeps the documents
 in `sorcerer-ide/documents.json` in the Git folder, so they are there when it serves again. Git does not track
 that file. One that the core cannot read is moved aside as `documents.json.unreadable`, and the core says so.
 

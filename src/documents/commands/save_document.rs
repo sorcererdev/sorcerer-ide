@@ -1,15 +1,13 @@
 //! The `save_document` command of the documents feature: saves each file of a document's blocks that
 //! has unsaved edits.
 
-use std::collections::BTreeSet;
-
-use crate::documents::internals::domain::block::Block;
-use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_name::DocumentName;
+use crate::documents::internals::domain::held_documents::Changed;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
 use crate::kernel::hash::Version;
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
+use crate::workspace::queries::held_unsaved::held_unsaved;
 use crate::workspace::{Author, Event, FilePath, Refusal};
 
 /// What became of one file of a document.
@@ -21,7 +19,8 @@ pub struct SavedFile {
 }
 
 /// The `save_document` command: saves each file of a document's blocks that has unsaved edits, and
-/// says what became of each, in the order the blocks are shown.
+/// says what became of each, in the order the blocks are shown. The files that only blocks which are away
+/// are of come after those: what was typed in a block and is not saved is saved after `space x` too.
 ///
 /// Each file is saved on its own, once however many blocks it has, so one that is refused does not
 /// stop the others. A file with nothing to save is not listed, unless its path has come to be another
@@ -29,6 +28,9 @@ pub struct SavedFile {
 ///
 /// With `(` typed in version A, and `notes.txt` changed on the disk under unsaved edits,
 /// it gives version B, `769010e9`, for the first and `ChangedOnDisk` for the second.
+///
+/// An away block that no undo and no redo can show again is forgotten here, once its file has nothing left to save.
+/// Until then it is what has the file saved. Nothing else forgets a block that a person took out.
 ///
 /// The blocks follow nothing here: a save changes no text, and it is announced. The whole request is
 /// refused only when there is no such document, or the workspace is closed. When it closes after some
@@ -38,23 +40,21 @@ pub fn save_document(
     document: &DocumentName,
     author: Author,
 ) -> Result<Vec<SavedFile>, DocumentsRefusal> {
-    documents.held.read(document, |document| {
-        let files = files_of(document).into_iter();
+    documents.held.change(document, |document| {
+        let files = document.files_shown_first().into_iter();
         let saved: Vec<SavedFile> = files
             .filter_map(|file| save(documents, file, author))
             .collect();
         match saved.first() {
             Some(first) if first.outcome == Err(Refusal::Closed) => Err(Refusal::Closed.into()),
-            _ => Ok(saved),
+            _ => Ok(Changed {
+                document: document
+                    .without_what_no_turn_shows(|file| has_nothing_to_save(documents, file)),
+                tells: Vec::new(),
+                outcome: saved,
+            }),
         }
     })
-}
-
-/// The files of the document's blocks, each once, in the order the blocks are shown.
-fn files_of(document: &Document) -> Vec<&FilePath> {
-    let mut named = BTreeSet::new();
-    let files = document.blocks().map(Block::file);
-    files.filter(|file| named.insert(*file)).collect()
 }
 
 /// What became of `file`, or `None` when it had nothing to save.
@@ -78,4 +78,9 @@ fn version_saved(events: &[Event]) -> Option<Version> {
         Event::FileSaved { version, .. } => Some(*version),
         _ => None,
     })
+}
+
+/// Whether nothing of `file` is unsaved. Where that cannot be asked, as the workspace is closed, it is not said.
+fn has_nothing_to_save(documents: &Documents, file: &FilePath) -> bool {
+    held_unsaved(&documents.workspace, file) == Ok(false)
 }

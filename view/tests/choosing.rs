@@ -577,35 +577,21 @@ fn space_x_takes_the_block_under_the_cursor_out() {
 }
 
 #[test]
-fn the_last_block_of_a_file_with_unsaved_edits_stays_and_the_refusal_is_said() {
-    let desk = with_an_unsaved_edit_and_space_x_pressed();
+fn the_last_block_of_a_file_goes_with_unsaved_edits_and_the_next_save_names_the_file() {
+    let mut desk = Desk::on_nodes(&[NOW]);
+    desk.press("i x escape");
 
-    assert!(desk.text().starts_with("    x"));
-    assert_eq!(desk.view.blocks().len(), 1);
-    assert_eq!(head(&desk.view), THE_LEFT_EDGE);
-    assert_eq!(
-        desk.view.status(),
-        format!("{A_PATH} has unsaved edits, and this is its last block: save it first.")
-    );
-}
-
-#[test]
-fn once_saved_it_goes() {
-    let mut desk = with_an_unsaved_edit_and_space_x_pressed();
-
-    desk.press(": w enter");
     desk.press("space x");
 
     assert_eq!(numbers(&desk.view), [0; 0]);
     assert!(desk.view.selections().is_empty());
     assert_eq!(desk.view.status(), "main  no blocks");
-}
-
-fn with_an_unsaved_edit_and_space_x_pressed() -> Desk {
-    let mut desk = Desk::on_nodes(&[NOW]);
-    desk.press("i x escape");
-    desk.press("space x");
-    desk
+    desk.press("space w");
+    assert_eq!(desk.view.status(), format!("{A_PATH} saved"));
+    let written = desk.core.disk.read(A_PATH).unwrap();
+    assert!(written.contains("    xfn now"), "{written}");
+    desk.press("space w");
+    assert_eq!(desk.view.status(), "nothing to save");
 }
 
 #[test]
@@ -748,7 +734,7 @@ fn keys_typed_behind_space_x_are_let_go_when_somebody_takes_the_next_block_too()
 fn keys_typed_behind_a_space_x_that_is_refused_edit_nothing() {
     let mut view = view_that_takes_the_first_of_three_out("d d i x");
 
-    view.take(refused("unsaved_edits"));
+    view.take(refused("no_such_block"));
 
     assert_eq!(edits_asked(&mut view), []);
     assert_eq!(view.status(), "no.");

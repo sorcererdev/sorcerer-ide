@@ -442,7 +442,6 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::GroupClosed { .. } => "group_closed",
         DocumentsRefusal::NothingToUndo => "nothing_to_undo",
         DocumentsRefusal::NothingToRedo => "nothing_to_redo",
-        DocumentsRefusal::UnsavedEdits { .. } => "unsaved_edits",
         DocumentsRefusal::Workspace(refusal) => reason_of(refusal),
     }
 }

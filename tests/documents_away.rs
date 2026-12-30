@@ -13,6 +13,7 @@ use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
+use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
 use sorcerer_ide::documents::commands::undo::{Undone, undo};
 use sorcerer_ide::documents::main::Documents;
@@ -26,7 +27,6 @@ use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
-use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
@@ -42,6 +42,9 @@ const IMPL_CLOCK: &str = "impl Clock for FixedClock {";
 
 /// A second file, for what is typed elsewhere.
 const NOTES: &str = "notes.txt";
+
+/// What `space w` writes where nothing is left to save.
+const NO_FILE: [&str; 0] = [];
 
 const AGENT: Author = Author::Session(SessionNumber::FIRST);
 
@@ -233,13 +236,12 @@ impl Core {
         self.follow();
     }
 
-    fn save(&self) {
-        let request = SaveFileRequest {
-            file: None,
-            author: Author::Person,
-        };
-        save_file(&self.workspace, &request).unwrap();
+    /// Saves the document, and gives the files that were written, in their order.
+    fn space_w(&self) -> Vec<String> {
+        let saved = save_document(&self.documents, &DocumentName::main(), Author::Person).unwrap();
         self.follow();
+        let written = saved.into_iter().filter(|saved| saved.outcome.is_ok());
+        written.map(|saved| saved.file.to_string()).collect()
     }
 
     fn follow(&self) {
@@ -529,7 +531,6 @@ fn a_block_stays_away_while_a_larger_one_shows_its_text() {
     let core = Core::with_at_and_now();
     core.type_in(2, 51..51, "(");
     core.take_out(2);
-    core.save();
     // The text does not parse with the `(`, so the whole file is added.
     core.take_out(1);
     let whole = core.add(A_PATH, "file");
@@ -634,6 +635,100 @@ fn a_turn_of_blocks_alone_tells_no_change() {
     };
     assert_eq!(*order, block_numbers(&[1, 2]));
     assert_eq!(*blocks, [core.block(2)]);
+}
+
+// --- What `space w` saves -----------------------------------------------------------------------
+
+#[test]
+fn the_last_block_goes_with_edits_unsaved_and_they_are_saved() {
+    let core = Core::with_at_and_now();
+    core.type_in(2, 51..51, "(");
+    core.take_out(1);
+    core.take_out(2);
+    assert!(core.order().is_empty());
+
+    assert_eq!(core.space_w(), [A_PATH]);
+
+    assert_eq!(core.disk.read(A_PATH).unwrap(), core.text(A_PATH));
+    assert_ne!(core.text(A_PATH), VERSION_A);
+    assert_eq!(core.space_w(), NO_FILE);
+}
+
+#[test]
+fn the_files_of_shown_blocks_are_saved_before_those_of_away_ones() {
+    let core = Core::with_at_and_now();
+    core.disk.write(NOTES, "one\n");
+    let notes = core.add(NOTES, "file");
+    core.type_in(1, 0..0, "// ");
+    core.type_in(notes, 0..0, "x");
+    core.take_out(1);
+    core.take_out(2);
+
+    assert_eq!(core.space_w(), [NOTES, A_PATH]);
+}
+
+#[test]
+fn a_block_that_was_saved_while_away_comes_back_and_is_saved_again() {
+    let core = Core::with_at_and_now();
+    core.take_out(1);
+    core.type_in(2, 51..51, "(");
+    core.take_out(2);
+    core.space_w();
+
+    assert_turned(&core.undo(), &[2], &[]);
+    core.type_in(2, 52..52, ")");
+
+    assert_eq!(core.space_w(), [A_PATH]);
+    assert_eq!(core.disk.read(A_PATH).unwrap(), core.text(A_PATH));
+}
+
+/// `now` is typed in and taken out, and 1,024 groups are typed in another file after that: no undo leads to it.
+fn with_an_away_block_that_no_undo_shows() -> Core {
+    let core = Core::over(A_PATH, VERSION_A);
+    core.disk.write(NOTES, "one\n");
+    let now = core.add(A_PATH, FN_NOW);
+    let notes = core.add(NOTES, "file");
+    core.type_in(now, 51..51, "(");
+    core.take_out(now);
+    for _ in 0..1_024 {
+        core.type_in(notes, 0..0, "x");
+    }
+    core
+}
+
+#[test]
+fn a_block_that_no_undo_shows_is_forgotten_once_its_file_is_saved() {
+    let core = with_an_away_block_that_no_undo_shows();
+
+    assert_eq!(core.space_w(), [NOTES, A_PATH]);
+
+    // No block is of the file any more, so what an agent does there is not this document's.
+    core.agent_types(A_PATH, 0..0, "// ");
+    assert_eq!(core.space_w(), NO_FILE);
+}
+
+#[test]
+fn a_block_that_an_undo_shows_is_kept_once_its_file_is_saved() {
+    let core = Core::with_at_and_now();
+    core.type_in(2, 51..51, "(");
+    core.take_out(1);
+    core.take_out(2);
+    core.space_w();
+
+    core.agent_types(A_PATH, 0..0, "// ");
+
+    assert_eq!(core.space_w(), [A_PATH]);
+}
+
+#[test]
+fn a_block_whose_file_was_not_saved_is_not_forgotten() {
+    let core = with_an_away_block_that_no_undo_shows();
+    core.disk.write(A_PATH, "// Another program's.\n");
+    assert_eq!(core.space_w(), [NOTES]);
+
+    core.disk.write(A_PATH, VERSION_A);
+
+    assert_eq!(core.space_w(), [A_PATH]);
 }
 
 /// The blocks as a window has them that read the document once and was told all since.
@@ -815,8 +910,7 @@ impl Run {
             Step::TakeOut(block) => {
                 let blocks = self.core.blocks();
                 if !blocks.is_empty() {
-                    // Refused for the last one, with unsaved edits in the file.
-                    let _ = self.core.try_to_take_out(block.get(&blocks).number.0);
+                    self.core.take_out(block.get(&blocks).number.0);
                 }
             }
             Step::Add(node, place) => self.add(node, *place),
@@ -833,7 +927,7 @@ impl Run {
             }
             Step::Undo => drop(self.turn(Core::try_to_undo)),
             Step::Redo => drop(self.turn(Core::try_to_redo)),
-            Step::Save => self.core.save(),
+            Step::Save => drop(self.core.space_w()),
             Step::Follow => self.core.follow(),
             Step::Settle => self.core.settle(A_PATH),
         }

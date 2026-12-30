@@ -113,6 +113,26 @@ impl Document {
             .collect()
     }
 
+    /// The files of the blocks, shown and away, each once: those of the shown ones first, in their order, and then the
+    /// others.
+    pub fn files_shown_first(&self) -> Vec<&FilePath> {
+        let away = self.blocks.iter().filter(|block| !block.is_shown());
+        let mut named = BTreeSet::new();
+        let files = self.blocks().chain(away).map(Block::file);
+        files.filter(|file| named.insert(*file)).collect()
+    }
+
+    /// The document without each away block that no undo and no redo can show again, where `is_saved` says of its file
+    /// that nothing there is unsaved.
+    pub fn without_what_no_turn_shows(&self, is_saved: impl Fn(&FilePath) -> bool) -> Document {
+        let away = self.blocks.iter().filter(|block| !block.is_shown());
+        let shown_by_none = away
+            .filter(|block| !self.groups.names(block.number()))
+            .filter(|block| is_saved(block.file()));
+        let forgotten: Vec<BlockNumber> = shown_by_none.map(Block::number).collect();
+        self.clone().without(&forgotten)
+    }
+
     /// The number of each block that is shown, top first.
     pub fn order(&self) -> Vec<BlockNumber> {
         self.blocks().map(Block::number).collect()

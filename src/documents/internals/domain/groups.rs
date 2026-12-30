@@ -107,6 +107,9 @@ impl BlocksAway {
     fn is_empty(&self) -> bool {
         self.once_made.is_empty() && self.once_undone.is_empty()
     }
+    fn names(&self, block: BlockNumber) -> bool {
+        self.once_made.contains(&block) || self.once_undone.contains(&block)
+    }
 }
 
 impl Groups {
@@ -190,6 +193,12 @@ impl Groups {
             Way::Undo => self.made.last(),
             Way::Redo => self.undone.last(),
         }
+    }
+
+    /// Whether a group has `block` away on one of its sides, so that an undo or a redo may show it again.
+    pub fn names(&self, block: BlockNumber) -> bool {
+        let mut groups = self.made.iter().chain(&self.undone);
+        groups.any(|group| group.away.names(block))
     }
 
     /// The groups once the newest was turned that way, by `changes`. It is now the newest the other

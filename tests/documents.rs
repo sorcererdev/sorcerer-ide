@@ -26,7 +26,6 @@ use sorcerer_ide::documents::{
 };
 use sorcerer_ide::documents::{BlockTextEdit, GroupNumber, InGroup};
 use sorcerer_ide::kernel::hex_start::HexStart;
-use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
@@ -700,12 +699,8 @@ fn blocks_of_main(documents: &Documents) -> Vec<BlockNow> {
     document_text(documents, &name("main")).unwrap().blocks
 }
 
-fn unsaved_edits(path: &str) -> Result<(), DocumentsRefusal> {
-    Err(DocumentsRefusal::UnsavedEdits { file: file(path) })
-}
-
 #[test]
-fn the_last_block_of_a_file_with_unsaved_edits_stays() {
+fn the_last_block_of_a_file_goes_with_unsaved_edits_and_the_next_save_writes_them() {
     let typed = WithNow::new();
     type_at(&typed.documents, &typed.now, 51, "(");
 
@@ -717,11 +712,11 @@ fn the_last_block_of_a_file_with_unsaved_edits_stays() {
     an_agent_takes_now_out(&lost_by_an_agent);
 
     for core in [typed, changed_by_an_agent, lost_by_an_agent] {
-        assert_eq!(remove(&core.documents, 1), unsaved_edits(A_PATH));
-        assert_eq!(blocks_of_main(&core.documents).len(), 1);
-        save(&core.documents);
         assert_eq!(remove(&core.documents, 1), Ok(()));
         assert!(blocks_of_main(&core.documents).is_empty());
+        assert!(!workspace_has_nothing_unsaved(&core.workspace));
+        save(&core.documents);
+        assert!(workspace_has_nothing_unsaved(&core.workspace));
     }
 }
 
@@ -745,24 +740,19 @@ fn an_agent_takes_now_out(core: &WithNow) {
 }
 
 #[test]
-fn the_last_block_of_a_file_gone_under_unsaved_edits_stays() {
+fn the_last_block_of_a_file_gone_under_unsaved_edits_goes_and_the_next_save_says_why_not() {
     let core = WithNow::new();
     type_at(&core.documents, &core.now, 51, "(");
     core.disk.delete(A_PATH);
     look(&core.workspace, &core.disk);
     core.follow();
 
-    let refused = remove(&core.documents, 1);
-    let request = DiscardEditsRequest {
-        file: file(A_PATH),
-        author: Author::Person,
-    };
-    // A discard of a file that is gone closes it, and says that there is no such file.
-    discard_edits(&core.workspace, &request).unwrap_err();
-    core.follow();
-
-    assert_eq!(refused, unsaved_edits(A_PATH));
     assert_eq!(remove(&core.documents, 1), Ok(()));
+    let saved = save_document(&core.documents, &name("main"), Author::Person).unwrap();
+
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].file, file(A_PATH));
+    assert!(saved[0].outcome.is_err());
 }
 
 #[test]
@@ -911,7 +901,6 @@ fn one_of_two_blocks_goes_with_edits_unsaved() {
 
     let blocks = blocks_of_main(&core.documents);
     assert_eq!(blocks[0].text, format!("({}", at.text));
-    assert_eq!(remove(&core.documents, 2), unsaved_edits(A_PATH));
 }
 
 /// `now` as block 1, `at` as block 2 and `notes.txt` as block 3. Group 1 typed in `notes.txt`, group 2 in `at`, and
@@ -1038,16 +1027,6 @@ fn a_removed_number_is_not_used_again_and_a_key_that_names_it_is_refused() {
         Err(DocumentsRefusal::NoSuchBlock {
             block: BlockNumber(1)
         })
-    );
-}
-
-#[test]
-fn the_refusal_of_unsaved_edits_names_the_file() {
-    let refusal = DocumentsRefusal::UnsavedEdits { file: file(A_PATH) };
-
-    assert_eq!(
-        refusal.text(),
-        format!("{A_PATH} has unsaved edits, and this is its last block: save it first.")
     );
 }
 

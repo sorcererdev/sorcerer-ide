@@ -1,6 +1,6 @@
 //! Why the documents feature refused a request.
 
-use crate::workspace::{FilePath, Refusal};
+use crate::workspace::Refusal;
 
 use super::block::BlockNumber;
 use super::document_name::DocumentName;
@@ -37,9 +37,6 @@ pub enum DocumentsRefusal {
     NothingToUndo,
     /// No group was undone since the last edit was typed, or all were redone.
     NothingToRedo,
-    /// The block to take out is the last one the document has of `file`, which has edits that are not
-    /// saved: nobody would see them any more.
-    UnsavedEdits { file: FilePath },
     /// The workspace refused to read the node or its file, such as `NodeChanged` for a node
     /// that changed since it was read.
     Workspace(Refusal),
@@ -75,9 +72,6 @@ impl DocumentsRefusal {
             }
             DocumentsRefusal::NothingToUndo => "nothing to undo.".to_string(),
             DocumentsRefusal::NothingToRedo => "nothing to redo.".to_string(),
-            DocumentsRefusal::UnsavedEdits { file } => {
-                format!("{file} has unsaved edits, and this is its last block: save it first.")
-            }
             DocumentsRefusal::Workspace(refusal) => refusal.text(),
         }
     }

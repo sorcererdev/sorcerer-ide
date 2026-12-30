@@ -215,7 +215,7 @@ impl Document {
         }
     }
 
-    fn without(mut self, gone: &[BlockNumber]) -> Document {
+    pub(super) fn without(mut self, gone: &[BlockNumber]) -> Document {
         self.blocks.retain(|block| !gone.contains(&block.number()));
         self.down_the_files.retain(|number| !gone.contains(number));
         self

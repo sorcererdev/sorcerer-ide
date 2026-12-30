@@ -589,9 +589,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   place. What holds between two blocks holds among the shown ones only: the order that is told, that none overlaps
   another, that a blank one joins its neighbor and that one is divided. So a block may be added over an away one,
   which keeps all its bytes, and is divided once it is shown again. Nobody is told of an away block, and the store
-  does not keep it. The removal is a step of the history, as below. The last block that the document has of a file
-  is refused as `unsaved_edits` while the file has some, whoever made them and whatever the block's state: nobody
-  would see them. The file stays held.
+  does not keep it. The removal is a step of the history, and the edits of the file may be unsaved (both below).
+  The file stays held.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
   changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
   what is to be told in one line, while it holds the documents' lock, and the line has the order in which
@@ -694,7 +693,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   function of what the first gave, which cannot ask the workspace and has no refusal. So a file
   that another author renames in between loses no key and no undo.
 - **Saving.** `save_document` saves each file of the document that has unsaved edits, and says
-  for each the version saved or why it was refused.
+  for each the version saved or why it was refused. The files of the shown blocks come first, and then those that
+  only away blocks are of. So what was typed in a block reaches the disk after `space x` too. Then, under the same
+  lock, it forgets each away block that no group names and whose file has nothing left to save. Nothing else
+  forgets a block that a person took out.
 - **A block has one of three states.** `shown`: its text is there. `lost`: its node is not in its file, or
   the file is not there. `unreadable`: the file's bytes are not UTF-8, and the workspace's refusal is kept as
   the reason. Only a `shown` block has text; the others keep their place, label and lines. Both are looked for
