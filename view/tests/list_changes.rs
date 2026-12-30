@@ -22,9 +22,8 @@ use support::by_hand::{
 };
 use support::recording_link::WAIT;
 use support::{
-    A_PATH, Clipboard, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, anchor_and_head, block,
-    but_for_the_marks, document, document_at, head, press, put_the_head_at, run,
-    view_of_blocks_with_mapping,
+    A_PATH, Clipboard, Desk, SYSTEM_CLOCK, SYSTEM_CLOCK_PATH, anchor_and_head, block, document,
+    document_at, head, press, put_the_head_at, run, view_of_blocks_with_mapping,
 };
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
@@ -420,7 +419,7 @@ fn a_function_that_an_agent_divides_is_shown_as_two_blocks_with_no_reading() {
     let two = "fn now(&self) -> SystemTime {\n        self.time\n    }\n\n    fn later(&self) {}";
 
     desk.core.agent_replaces(A_PATH, FN_NOW, two);
-    desk.take_pushes_until_blocks(3);
+    desk.take_all_that_is_told();
 
     let blocks = desk.view.blocks();
     let first_lines: Vec<&str> = blocks
@@ -428,13 +427,7 @@ fn a_function_that_an_agent_divides_is_shown_as_two_blocks_with_no_reading() {
         .map(|block| block.first_line.as_str())
         .collect();
     assert_eq!(first_lines, [FN_NOW, "fn later(&self) {}", FN_AT]);
-    assert_eq!(
-        blocks.iter().map(but_for_the_marks).collect::<Vec<_>>(),
-        blocks_of_the_core(&desk)
-            .iter()
-            .map(but_for_the_marks)
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(blocks, blocks_of_the_core(&desk));
     assert_eq!(readings(&desk), 0);
 }
 

@@ -3,7 +3,9 @@
 //! Both ways go through the shaped row, never through the width of one character, so a wide
 //! character throws neither off.
 
-use gpui::{Bounds, Hsla, Pixels, Point, ShapedLine, TextRun, UnderlineStyle, Window, font, px};
+use gpui::{
+    Bounds, Hsla, Pixels, Point, ShapedLine, TextRun, UnderlineStyle, Window, font, point, px, size,
+};
 use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::Pointer;
 
@@ -19,6 +21,16 @@ pub const FONT_SIZE: Pixels = px(13.);
 /// The height of one row: 20 pixels, so a window 400 pixels high holds 20 rows, 19 of text and the
 /// status row.
 pub const LINE_HEIGHT: Pixels = px(20.);
+
+/// The empty stretch before every row, 8 pixels wide, where the bars of the lines to review stand. No text goes there,
+/// so none moves as they come and go.
+pub const MARGIN: Pixels = px(8.);
+
+/// What is left of an element at `bounds` for the text of its rows, past the margin.
+pub(crate) fn past_the_margin(bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+    let origin = point(bounds.origin.x + MARGIN, bounds.origin.y);
+    Bounds::new(origin, size(bounds.size.width - MARGIN, bounds.size.height))
+}
 
 /// The whole rows a height holds, the status row among them: 400 pixels hold 20, and 19 pixels
 /// none.
@@ -130,7 +142,7 @@ impl ShownText {
     ) -> ShownText {
         let places = Places::of(frame, rows_that_fit(bounds.size.height));
         ShownText {
-            origin: bounds.origin,
+            origin: past_the_margin(bounds).origin,
             lines: placed_rows(frame, palette, &places)[places.text.clone()]
                 .iter()
                 .map(|placed| shaped(&placed.runs, window))

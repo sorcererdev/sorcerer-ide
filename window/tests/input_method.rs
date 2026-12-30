@@ -12,7 +12,7 @@ use gpui::{
 };
 use sorcerer_ide_view::frame::CursorShape;
 use sorcerer_ide_window::document_window::DocumentWindow;
-use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
+use sorcerer_ide_window::shaped_rows::{LINE_HEIGHT, MARGIN};
 use sorcerer_ide_window::start::view_with_the_mapping;
 use sorcerer_ide_window::text_input::{byte_range_of, utf16_range_of};
 use support::{
@@ -101,7 +101,7 @@ fn a_begun_sequence_is_painted_at_the_cursor_and_is_no_composition(cx: &mut Test
         assert_eq!(selected.range, 1..1);
         let element = Bounds::new(point(px(0.), px(0.)), size(px(800.), px(400.)));
         let words = document.bounds_for_range(1..1, element, window, cx);
-        assert!(is_near(words.unwrap().origin.x, width * 2.));
+        assert!(is_near(words.unwrap().origin.x, MARGIN + width * 2.));
     });
 
     assert!(!goes_on(cx, key_down("k->k")), "the `k` stays");
@@ -174,7 +174,7 @@ fn the_input_method_is_told_of_the_line_with_the_composition_in_it(cx: &mut Test
             let bounds = document
                 .bounds_for_range(range, element, window, cx)
                 .unwrap();
-            assert!(is_near(bounds.origin.x, x + px(10.)));
+            assert!(is_near(bounds.origin.x, MARGIN + x + px(10.)));
             assert_eq!(bounds.origin.y, LINE_HEIGHT);
         }
     });

@@ -14,6 +14,7 @@ use sorcerer_ide_view::layout::{Arrival, DocumentLayout};
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::selections::position::Position;
 use sorcerer_ide_view::selections::text::Place;
+use sorcerer_ide_view::to_review::Margin;
 use sorcerer_ide_view::view::View;
 use support::{A_PATH, SYSTEM_CLOCK_PATH, TestCore, run};
 
@@ -244,6 +245,7 @@ fn a_blank_line_in_the_middle_is_a_row_with_no_runs() {
         frame.rows[2],
         Row::Line {
             line: 2,
+            margin: Margin::Nothing,
             runs: vec![],
             selected: vec![],
             found: vec![],

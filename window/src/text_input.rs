@@ -14,7 +14,7 @@ use sorcerer_ide_view::keys::key::KeyPress;
 
 use crate::document_window::{DocumentWindow, press_of, text_typed};
 use crate::frame_element::on_row;
-use crate::shaped_rows::width_of;
+use crate::shaped_rows::{past_the_margin, width_of};
 
 /// The characters a dead key is reported with. GPUI does not say that a key is dead: Option and `e`, which
 /// waits for the letter that gets the `´`, comes as a key that types `´`. It is needed only while something
@@ -197,7 +197,12 @@ impl EntityInputHandler for DocumentWindow {
         let at = byte_range_of(&text, range).start;
         let before = &text[marked.start..at.clamp(marked.start, marked.end)];
         let width = width_of(before, window);
-        Some(on_row(row, x + width, Pixels::ZERO, element_bounds))
+        Some(on_row(
+            row,
+            x + width,
+            Pixels::ZERO,
+            past_the_margin(element_bounds),
+        ))
     }
 
     /// The system asks this to look a word up under the pointer, which the window does not offer.

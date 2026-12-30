@@ -70,6 +70,11 @@ pub enum Target {
     NextMatch,
     /// The match before, and before the first one the last.
     PreviousMatch,
+    /// The first line of the next place that agents changed and no person has reviewed, in any block. There is none
+    /// behind the last.
+    NextToReview,
+    /// The first line of the place before.
+    PreviousToReview,
 }
 
 /// A pair of marks around text, named by its opening mark (`(`, `[`, `{`) or, for quotes, `"`.
@@ -353,6 +358,8 @@ const TARGETS: &[(&str, Target)] = &[
     ("half_window_up", Target::HalfWindowUp),
     ("next_match", Target::NextMatch),
     ("previous_match", Target::PreviousMatch),
+    ("next_to_review", Target::NextToReview),
+    ("previous_to_review", Target::PreviousToReview),
 ];
 
 /// The objects that take no pair.
@@ -589,6 +596,12 @@ impl Target {
     /// Whether it is one of the matches of what was looked for last. No operator goes there.
     pub(crate) fn is_a_match(&self) -> bool {
         matches!(self, Target::NextMatch | Target::PreviousMatch)
+    }
+
+    /// Whether an operator may take the text up to it. A match and a place to review may be in another block.
+    pub(crate) fn is_for_an_operator(&self) -> bool {
+        let is_a_place_to_review = matches!(self, Target::NextToReview | Target::PreviousToReview);
+        !self.is_a_match() && !is_a_place_to_review
     }
 
     fn given(self, character: char) -> Target {

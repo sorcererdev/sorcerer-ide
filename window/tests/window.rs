@@ -16,12 +16,13 @@ use sorcerer_ide_view::frame::{CursorShape, Row};
 use sorcerer_ide_view::input::{Colored, Input};
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
 use sorcerer_ide_view::sorcerer_ide::protocol::messages::{
-    Answer, Message, Reply, WireBlock, WireDocument,
+    Answer, Message, Push, Reply, WireBlock, WireDocument,
 };
+use sorcerer_ide_view::to_review::Margin;
 use sorcerer_ide_window::built_in_themes::flatwhite;
 use sorcerer_ide_window::coloring::color_on_a_thread;
 use sorcerer_ide_window::document_window::DocumentWindow;
-use sorcerer_ide_window::frame_element::{Painted, PaintedSpan, PaintedTint};
+use sorcerer_ide_window::frame_element::{Painted, PaintedMark, PaintedSpan, PaintedTint};
 use sorcerer_ide_window::painted_rows::PaintedRun;
 use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 use sorcerer_ide_window::start::view_with_the_mapping;
@@ -195,6 +196,43 @@ fn two_blocks() -> Input {
         blocks: vec![block(101, "a\n"), block(102, "b\n")],
     };
     Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(document))))
+}
+
+/// Line 16 is on row 16, as the header is on row 0.
+#[gpui::test]
+fn the_lines_to_review_are_marked_in_the_margin_and_no_text_moves(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let settled = |marked: bool| {
+        let mut settled = core.settled_view(A_PATH);
+        if marked {
+            let said = Push::ToReview {
+                file: A_PATH.to_string(),
+                change: 0,
+                lines: vec![(16, 17)],
+                taken_out: vec![8],
+            };
+            settled.view.take(Input::FromCore(Message::Push(said)));
+        }
+        settled
+    };
+
+    let (window, cx) = window_of_20_rows(settled(false), cx);
+    let before = last_painted(&window, cx);
+    let (window, cx) = window_of_20_rows(settled(true), cx);
+    let painted = last_painted(&window, cx);
+
+    let mark = |row, margin| PaintedMark { row, margin };
+    assert_eq!(before.margin, []);
+    assert_eq!(
+        painted.margin,
+        [
+            mark(8, Margin::TakenOutAbove),
+            mark(16, Margin::ToReview),
+            mark(17, Margin::ToReview),
+        ]
+    );
+    assert_eq!(painted.rows[..19], before.rows[..19]);
+    assert_eq!(painted.cursor, before.cursor);
 }
 
 /// Line 29 of version A is `    pub fn at(time: SystemTime) -> Self {`: `at` is characters 11 and 12.

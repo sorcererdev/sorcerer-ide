@@ -101,6 +101,14 @@ pub fn position_of(target: &Target, from: &Selection, ground: &Ground) -> Option
         Target::BeforeCharacter(wanted) => before_character((*wanted)?, head, times, text),
         Target::NextMatch => text.matches().after(head, times),
         Target::PreviousMatch => text.matches().before(head, times),
+        Target::NextToReview => {
+            let below = text.places_to_review().into_iter();
+            text.first_text_of(below.filter(|place| *place > number).take(times).last()?)
+        }
+        Target::PreviousToReview => {
+            let above = text.places_to_review().into_iter().rev();
+            text.first_text_of(above.filter(|place| *place < number).take(times).last()?)
+        }
     }
 }
 
@@ -224,7 +232,9 @@ pub fn reach_of(target: &Target) -> Reach {
         | Target::FirstNonBlank
         | Target::FirstNonBlankOrLineEnd
         | Target::NextMatch
-        | Target::PreviousMatch => Reach::UpTo,
+        | Target::PreviousMatch
+        | Target::NextToReview
+        | Target::PreviousToReview => Reach::UpTo,
     }
 }
 
@@ -364,6 +374,8 @@ fn column_wanted_after(
         | Target::ToCharacter(_)
         | Target::BeforeCharacter(_)
         | Target::NextMatch
-        | Target::PreviousMatch => None,
+        | Target::PreviousMatch
+        | Target::NextToReview
+        | Target::PreviousToReview => None,
     }
 }

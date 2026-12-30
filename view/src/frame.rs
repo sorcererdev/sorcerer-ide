@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use crate::color::colors::Color;
 use crate::composition::Composition;
+use crate::to_review::Margin;
 
 /// A stretch of one line with one color. Its text has tabs already turned into spaces.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub enum Row {
     Line {
         /// Its number in the file, from 1.
         line: usize,
+        /// What stands before it, in the margin.
+        margin: Margin,
         runs: Vec<Run>,
         /// The columns that are selected, counted as the row is drawn. A selected line end is one
         /// column past the last character: the whole of a line of 17 characters is `0..18`.

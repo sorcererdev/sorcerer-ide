@@ -18,6 +18,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::through_the_list::ThroughTheList;
+use crate::to_review::{Marks, SaidToReview};
 use crate::view::View;
 use crate::view::the_view::LastTyped;
 
@@ -574,8 +575,16 @@ impl View {
                 blocks,
                 ..
             } => self.take_the_list(*list, order, blocks),
-            // The view shows nothing of what is to review yet.
-            Push::ToReview { .. } => {}
+            Push::ToReview {
+                file,
+                change,
+                lines,
+                taken_out,
+            } => self.document.take_what_is_to_review(&SaidToReview {
+                file,
+                change: *change,
+                marks: Marks { lines, taken_out },
+            }),
         }
         self.judge_the_reply_that_was_kept();
     }

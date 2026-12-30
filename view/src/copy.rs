@@ -8,6 +8,7 @@ use sorcerer_ide::protocol::messages::{
 };
 
 use crate::out_of_date::{LOST, OutOfDate, SHOWN, is_up_to_date, why_out_of_date};
+use crate::to_review::{LinesChanged, SaidToReview, marks_after};
 
 /// A document's name and its blocks, top first. A `Document` reply replaces it whole; a
 /// push about the list changes which blocks there are; a change is applied to the block it is about. A block's
@@ -346,6 +347,17 @@ impl DocumentCopy {
         self
     }
 
+    /// This copy once the core said what is to review in a file.
+    ///
+    /// A block that has another text than the one it was said of has no mark on a line of this (see
+    /// [`SaidToReview::put_in`]).
+    pub fn after_what_is_to_review(mut self, said: &SaidToReview) -> DocumentCopy {
+        for block in &mut self.blocks {
+            said.put_in(block);
+        }
+        self
+    }
+
     /// Whether `change`, which was applied, has left it in doubt if the block is saved, with its mark not
     /// changed. It is where the version on the disk is not known and a person made the change: that may
     /// have been an undo, back to the saved text. An agent has no undo.
@@ -597,26 +609,31 @@ fn block_after(block: &WireBlock, change: &WireBlockChange) -> Option<WireBlock>
     let goes_on = change.number == block.last_change + 1
         && change.old == block.version
         && change.finding == block.finding;
+    let (text, lines_changed) = goes_on.then(|| text_after(block, change))??;
     Some(WireBlock {
         state: SHOWN.to_string(),
         reason: None,
-        text: goes_on.then(|| text_after(&block.text, change))??,
+        text,
         version: change.new.clone(),
         last_change: change.number,
         lines: change.lines,
-        ..block.clone()
+        ..marks_after(block.clone(), &lines_changed, change.lines.0)
     })
 }
 
-/// `text` with the edits of `change` made in order, or `None` when one is not of this text: when it
+/// The text of `block` with the edits of `change` made in order, and what each did to its lines. `None` when an edit is
+/// not of this text: when it
 /// reaches past the end or cuts a character.
-fn text_after(text: &str, change: &WireBlockChange) -> Option<String> {
+fn text_after(block: &WireBlock, change: &WireBlockChange) -> Option<(String, Vec<LinesChanged>)> {
+    let start = (block.text.clone(), Vec::new());
     change
         .edits
         .iter()
-        .try_fold(text.to_string(), |text, edit| {
+        .try_fold(start, |(text, mut lines_changed), edit| {
             let (start, end) = edit.range;
             text.get(start..end)?;
-            Some([&text[..start], &edit.text, &text[end..]].concat())
+            let after = [&text[..start], &edit.text, &text[end..]].concat();
+            lines_changed.push(LinesChanged::by(edit, &text, &after, block.lines.0));
+            Some((after, lines_changed))
         })
 }

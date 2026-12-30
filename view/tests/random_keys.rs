@@ -11,8 +11,15 @@ use std::iter::repeat_n;
 use std::thread;
 use std::time::Instant;
 
+use sorcerer_ide::protocol::commands::answer::answer;
+use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBlock};
+use sorcerer_ide::review::queries::lines_to_review::{MarkedLines, lines_to_review};
+use sorcerer_ide::workspace::FilePath;
+use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
+use sorcerer_ide_view::to_review::Margin;
+use support::by_hand::text_of_main;
 use support::{A_PATH, Desk, press, run};
 
 /// Among these are some that leave another text without the rule for a cursor in a block that begins inside a line.
@@ -53,6 +60,8 @@ const NOTHING_HIDDEN: &str = "fn now() {\n    one two\n\n    three\n}\n";
 const SEEDS_OF_NEIGHBORS: std::ops::Range<u64> = 340..380;
 
 const SEEDS_WITH_DELETIONS: std::ops::Range<u64> = 0..40;
+
+const SEEDS_OF_MARKS: std::ops::Range<u64> = 0..40;
 
 /// Seeds that left the cursor elsewhere, or another text, while an undo or a redo put the cursor at the first edit it
 /// made and not at the topmost. In 1609 and 4421 an `O` comes after one, on a line that is in two blocks.
@@ -375,7 +384,7 @@ fn text_after_keys_at_random(desk: Desk, keys: &[String], chance: &mut Chance) -
     for key in keys {
         let is_escape = key == "escape";
         if is_escape && chance.is_one_in(2) {
-            pause(&mut desk);
+            desk.take_all_that_is_told();
         }
         press(&mut desk.view, key);
         for _ in 0..chance.below(6) {
@@ -383,7 +392,7 @@ fn text_after_keys_at_random(desk: Desk, keys: &[String], chance: &mut Chance) -
         }
         // What is pressed before the question is there is no answer to it.
         if key == "space d" || chance.is_one_in(if is_escape { 2 } else { 24 }) {
-            pause(&mut desk);
+            desk.take_all_that_is_told();
         }
     }
     text_once_saved(desk)
@@ -405,17 +414,6 @@ fn send_or_take(desk: &mut Desk, chance: &mut Chance) {
     } else if let Some(message) = desk.link.next(Some(Instant::now())).unwrap() {
         desk.view.take(Input::FromCore(message));
     }
-}
-
-/// Every key is answered, and all that the core tells of what they did is taken, however long it needs. What the
-/// view asks because of that is answered too.
-fn pause(desk: &mut Desk) {
-    desk.let_the_reply_come();
-    desk.core.wait_until_all_is_told_of(A_PATH);
-    while let Some(message) = desk.link.next(Some(Instant::now())).unwrap() {
-        desk.view.take(Input::FromCore(message));
-    }
-    desk.let_the_reply_come();
 }
 
 /// Presses `key`, and pauses after each thing that it asks of the core, before the next is asked.
@@ -444,7 +442,7 @@ fn text_after_keys_with_pauses(desk: Desk, keys: &[String]) -> Option<String> {
     let mut desk = at_the_brace_of_now(desk);
     for key in keys {
         press(&mut desk.view, key);
-        pause(&mut desk);
+        desk.take_all_that_is_told();
     }
     text_once_saved(desk)
 }
@@ -454,6 +452,173 @@ fn text_once_saved(mut desk: Desk) -> Option<String> {
     run(&mut desk.view, "save");
     desk.let_the_reply_come();
     desk.core.disk.read(A_PATH)
+}
+
+/// Whatever a person and an agent do, at rest the marks are what the core has to review, and before that no line that
+/// no agent wrote has a bar. Each line of the agent's says so.
+#[test]
+fn the_marks_are_what_the_core_has_to_review_and_never_on_a_line_of_a_person() {
+    thread::scope(|threads| {
+        for seed in SEEDS_OF_MARKS {
+            threads.spawn(move || assert_the_marks(seed));
+        }
+    });
+}
+
+fn assert_the_marks(seed: u64) {
+    let mut chance = Chance(seed);
+    let mut desk = Desk::on_nodes(&[FN_AT, FN_NOW]);
+    desk.view.take(Input::Resize { rows: 400 });
+    let mut so_far = format!("seed {seed}");
+    let mut turned_back = false;
+    for step in 0..12 {
+        let keys = match chance.below(6) {
+            0 | 1 => {
+                so_far = format!("{so_far}, {}", an_agent_acts(&desk, step, &mut chance));
+                Vec::new()
+            }
+            2 => {
+                so_far = format!("{so_far}, {}", a_row_is_accepted(&desk, &mut chance));
+                Vec::new()
+            }
+            _ => any_keys_by(&mut chance),
+        };
+        so_far = format!("{so_far}, {}", keys.join(" "));
+        for key in keys.iter().flat_map(|keys| keys.split(' ')) {
+            turned_back |= ["u", "ctrl-r"].contains(&key);
+            press(&mut desk.view, key);
+            for _ in 0..chance.below(5) {
+                send_or_take(&mut desk, &mut chance);
+                // An undo may bring a line of a person back between those of an agent. It is to review with them.
+                if !turned_back {
+                    assert_no_bar_on_a_line_of_a_person(&desk, &so_far);
+                }
+            }
+            desk.clipboard.serve(&mut desk.view);
+        }
+        if chance.is_one_in(2) {
+            desk.take_all_that_is_told();
+            assert_the_marks_are_the_cores(&desk, &so_far);
+        }
+    }
+    desk.take_all_that_is_told();
+    assert_the_marks_are_the_cores(&desk, &so_far);
+}
+
+/// An agent writes a function anew, or takes out the lines in it.
+fn an_agent_acts(desk: &Desk, step: usize, chance: &mut Chance) -> String {
+    let which = chance.below(4);
+    let texts = [
+        format!(
+            "fn by_agent_{step}(&self) {{ // agent\n        self.agent_{step}() // agent\n    }}  // agent"
+        ),
+        format!("fn by_agent_{step}(&self) {{ // agent\n    }} // agent"),
+        format!("fn by_agent_{step}(&self) {{}} // agent\n\n    fn more_{step}() {{}} // agent"),
+    ];
+    let text = &texts[chance.below(texts.len())];
+    let core = &desk.core;
+    core.agent_tries_to_replace_a_function(A_PATH, which, text);
+    format!("(an agent writes function {which}: {text:?})")
+}
+
+/// A person accepts one of the rows there are, in another window.
+fn a_row_is_accepted(desk: &Desk, chance: &mut Chance) -> String {
+    let Reply::Ok(Answer::ToReview { groups }) = answer(&desk.core.protocol, Request::ToReview)
+    else {
+        panic!("what is to review is always told");
+    };
+    let rows: Vec<_> = groups.iter().flat_map(|group| &group.rows).collect();
+    if rows.is_empty() {
+        return "(nothing to accept)".to_string();
+    }
+    let row = rows[chance.below(rows.len())].as_seen();
+    let accepted = format!("(accepted: {row:?})");
+    answer(&desk.core.protocol, Request::Accept { rows: vec![row] });
+    accepted
+}
+
+fn assert_no_bar_on_a_line_of_a_person(desk: &Desk, so_far: &str) {
+    for row in desk.view.frame().rows {
+        if let Row::Line {
+            margin: Margin::ToReview,
+            runs,
+            line,
+            ..
+        } = row
+        {
+            let text: String = runs.into_iter().map(|run| run.text).collect();
+            let is_blank = text.trim().is_empty();
+            assert!(
+                is_blank || text.contains("agent"),
+                "line {line}: {text}: {so_far}"
+            );
+        }
+    }
+}
+
+/// The frame has the marks of the core's lines, and the blocks are those that the core gives now.
+fn assert_the_marks_are_the_cores(desk: &Desk, so_far: &str) {
+    let blocks = desk.view.blocks();
+    let of_the_core = but_for_what_is_kept(&blocks_of_the_core(desk));
+    assert_eq!(but_for_what_is_kept(blocks), of_the_core, "{so_far}");
+    let marks = lines_to_review(&desk.core.review, &FilePath::new(A_PATH).unwrap());
+    let expected: Vec<(usize, Margin)> = blocks
+        .iter()
+        .flat_map(|block| {
+            let is_found = block.state == "shown";
+            let drawn = block.text.lines().count().max(1);
+            let lines = (block.lines.0..).take(drawn);
+            let marks = &marks;
+            lines.map(move |line| match is_found {
+                true => (line, margin_of(marks, line)),
+                false => (line, Margin::Nothing),
+            })
+        })
+        .collect();
+    let rows = desk.view.frame().rows.into_iter();
+    let drawn: Vec<(usize, Margin)> = rows
+        .filter_map(|row| match row {
+            Row::Line { line, margin, .. } => Some((line, margin)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(drawn, expected, "{so_far}");
+}
+
+/// What the core's lines ask for before line `line`.
+fn margin_of(marks: &MarkedLines, line: usize) -> Margin {
+    let has_it = |(first, last): &(usize, usize)| (*first..=*last).contains(&line);
+    if marks.lines.iter().any(has_it) {
+        Margin::ToReview
+    } else if marks.taken_out.contains(&line) {
+        Margin::TakenOutAbove
+    } else {
+        Margin::Nothing
+    }
+}
+
+/// The blocks as they are, but for what a window keeps of one that is not found: its last text, and when it was found.
+fn but_for_what_is_kept(blocks: &[WireBlock]) -> Vec<WireBlock> {
+    let without = |block: &WireBlock| match block.state.as_str() {
+        "shown" => block.clone(),
+        _ => WireBlock {
+            text: String::new(),
+            version: String::new(),
+            last_change: 0,
+            finding: 0,
+            to_review: Vec::new(),
+            taken_out: Vec::new(),
+            ..block.clone()
+        },
+    };
+    blocks.iter().map(without).collect()
+}
+
+fn blocks_of_the_core(desk: &Desk) -> Vec<WireBlock> {
+    match answer(&desk.core.protocol, text_of_main()) {
+        Reply::Ok(Answer::Document(document)) => document.blocks,
+        other => panic!("not a document: {other:?}"),
+    }
 }
 
 fn keys_by(chance: &mut Chance) -> Vec<String> {

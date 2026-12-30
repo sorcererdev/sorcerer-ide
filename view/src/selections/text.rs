@@ -8,6 +8,7 @@ use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
 use crate::selections::matches::{Matches, MatchesOfABlock};
 use crate::selections::position::Position;
+use crate::to_review::Marks;
 
 /// How many columns a tab stop is apart.
 pub(crate) const TAB_WIDTH: usize = 4;
@@ -333,6 +334,8 @@ pub struct BlockText<'a> {
     pub first_line_in_file: usize,
     /// The bytes that match what is looked for, in order and apart. None where nothing is.
     pub matches: &'a [Range<usize>],
+    /// What of the block's file is to review.
+    pub marks: Marks<'a>,
 }
 
 /// A stretch of the text of one block, and where it starts.
@@ -350,6 +353,7 @@ struct BlockInDocument<'a> {
     level: Level,
     first_line_in_file: usize,
     matches: &'a [Range<usize>],
+    marks: Marks<'a>,
     /// The row of its header.
     first_row: usize,
     /// How many lines the blocks above it have.
@@ -374,6 +378,7 @@ impl<'a> DocumentText<'a> {
                     level: block.level,
                     first_line_in_file: block.first_line_in_file,
                     matches: block.matches,
+                    marks: block.marks,
                     first_row,
                     first_line,
                 })
@@ -607,6 +612,25 @@ impl<'a> DocumentText<'a> {
         let last = block.line_starts.count().checked_sub(1)?;
         let index = wanted.saturating_sub(block.first_line_in_file).min(last);
         Some(block.first_line + index)
+    }
+
+    /// The first line of each place that is to review, by its number in the document, the topmost first. Lines that
+    /// agents took out are at the line below them. With line 36 of version A changed alone it is 35.
+    pub(crate) fn places_to_review(&self) -> Vec<usize> {
+        let of_a_block = |block: &BlockInDocument| {
+            let begins = block.first_line_in_file;
+            let shown = begins..begins + block.line_starts.count();
+            let places = block.marks.places_in(shown).into_iter();
+            let in_the_document = places.map(|line| block.first_line + line - begins);
+            in_the_document.collect::<Vec<_>>()
+        };
+        self.blocks.iter().flat_map(of_a_block).collect()
+    }
+
+    /// The first character of line `number` that is not blank, or the last of a line of blanks.
+    pub(crate) fn first_text_of(&self, number: usize) -> Option<Position> {
+        let line = self.line(number)?;
+        Some(line.at(line.on_a_character(line.first_non_blank())))
     }
 
     /// Where `position` is drawn. In version A of `fixed_clock.rs`, alone in the document, byte

@@ -10,6 +10,7 @@ use gpui::{
     Pixels, ShapedLine, Size, Style, TextAlign, Window, fill, point, px, size,
 };
 use sorcerer_ide_view::frame::{CursorShape, Frame, Row};
+use sorcerer_ide_view::to_review::Margin;
 
 use crate::document_window::DocumentWindow;
 use crate::listeners::{
@@ -17,12 +18,16 @@ use crate::listeners::{
 };
 use crate::painted_rows::{PaintedRun, PlacedRow, Places, placed_rows};
 use crate::shaped_rows::{
-    LINE_HEIGHT, rows_that_fit, shaped, shaped_open_text, width_of_a_space, x_of_column,
+    LINE_HEIGHT, MARGIN, past_the_margin, rows_that_fit, shaped, shaped_open_text,
+    width_of_a_space, x_of_column,
 };
 use crate::theme::Palette;
 
 /// The width of a cursor drawn as a bar.
 const BAR_WIDTH: Pixels = px(2.);
+
+/// How thick a mark in the margin is.
+const MARK_WIDTH: Pixels = px(3.);
 
 /// What the element painted in its last frame, as plain values: the frame it was given, the color
 /// behind it, what is selected, the cursor, and each row as it was painted, top first, the status
@@ -40,6 +45,9 @@ pub struct Painted {
     pub background: Hsla,
     /// The band behind each header, over the whole width. That of the block with the cursor is stronger.
     pub bands: Vec<PaintedTint>,
+    /// The marks of the lines to review. They stand in the margin; every `x` here is counted from its right edge, where
+    /// the text begins, but for those of `bands`.
+    pub margin: Vec<PaintedMark>,
     /// The colors behind code. What is selected and the cursor are painted over them.
     pub tints: Vec<PaintedTint>,
     /// The color behind each match of what is looked for, and the stronger one of the match with the cursor. They
@@ -64,8 +72,8 @@ impl Painted {
     }
 }
 
-/// The cursor as it was painted: its row from 0 at the top, how far it starts from the element's
-/// left edge, how wide it is, and its shape. It is one row high.
+/// The cursor as it was painted: its row from 0 at the top, how far it starts from the right edge of the
+/// margin, how wide it is, and its shape. It is one row high.
 ///
 /// A block is as wide as the character under it, and one space wide at a line's end. A bar is 2
 /// pixels wide, and a block at least that.
@@ -78,7 +86,7 @@ pub struct PaintedCursor {
 }
 
 /// A selected stretch of one row as it was painted: its row from 0 at the top, and how far from the
-/// element's left edge it starts and ends. It is one row high.
+/// left edge of the text it starts and ends. It is one row high.
 ///
 /// A selected line end is one space wide, so on a selected empty line the stretch goes from 0 to
 /// the width of a space.
@@ -97,9 +105,16 @@ pub struct PaintedTint {
     pub color: Hsla,
 }
 
+/// What was painted in the margin before one row, which says that a line is to review.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaintedMark {
+    pub row: usize,
+    pub margin: Margin,
+}
+
 /// Text that is not in the document yet as it was painted, underlined, over what stands after the cursor:
 /// an open composition, or what a begun sequence of keys has typed. It has its row
-/// from 0 at the top, how far it starts from the element's left edge, how wide it is, and the text.
+/// from 0 at the top, how far it starts from where the text begins, how wide it is, and the text.
 /// It is one row high.
 ///
 /// With Option and `e` pressed at the start of line 1 it is a `´` on row 1 at 0, one character wide.
@@ -196,9 +211,11 @@ impl Element for FrameElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let text = past_the_margin(bounds);
         paint_behind_the_rows(prepainted, bounds, window);
-        paint_lines(&prepainted.lines, bounds, window, cx);
-        paint_the_open_text(prepainted, bounds, window, cx);
+        paint_the_margin(prepainted, bounds, window);
+        paint_lines(&prepainted.lines, text, window, cx);
+        paint_the_open_text(prepainted, text, window, cx);
         listen_to_the_wheel(&self.window, bounds, window);
         listen_to_the_keys(&self.window, window);
         listen_to_the_pointer(&self.window, bounds, window);
@@ -239,6 +256,7 @@ fn prepainted_of(
         painted: Painted {
             background: palette.background,
             bands: painted_bands(&frame, &lines[places.text.clone()], &palette, width),
+            margin: painted_margin(&frame, &lines[places.text.clone()]),
             tints: painted_tints(&placed, &lines),
             found: painted_matches(&frame, &lines[places.text.clone()], &palette, space),
             selected: painted_spans(&frame, &lines[places.text.clone()], space),
@@ -324,6 +342,18 @@ fn band_behind(shown: &Row, palette: &Palette) -> Option<Hsla> {
         Row::Header { .. } => Some(palette.header_band),
         Row::Gap | Row::Line { .. } => None,
     }
+}
+
+/// What stands in the margin of each row of text, but for those with nothing there.
+fn painted_margin(frame: &Frame, text: &[PlacedLine]) -> Vec<PaintedMark> {
+    let mark_of = |(placed, shown): (&PlacedLine, &Row)| match shown {
+        Row::Line { margin, .. } if *margin != Margin::Nothing => Some(PaintedMark {
+            row: placed.row,
+            margin: *margin,
+        }),
+        _ => None,
+    };
+    text.iter().zip(&frame.rows).filter_map(mark_of).collect()
 }
 
 /// Where the selected columns of each row of text go, measured on its shaped row in `text`.
@@ -475,21 +505,39 @@ fn paint_behind_the_rows(prepainted: &Prepainted, bounds: Bounds<Pixels>, window
         places,
         ..
     } = prepainted;
+    let text = past_the_margin(bounds);
     window.paint_quad(fill(bounds, painted.background));
-    let behind_the_text = painted.bands.iter().chain(&painted.tints);
-    for stretch in behind_the_text.chain(&painted.found) {
-        window.paint_quad(fill(covered_by(&stretch.span, bounds), stretch.color));
+    for band in &painted.bands {
+        window.paint_quad(fill(covered_by(&band.span, bounds), band.color));
+    }
+    for stretch in painted.tints.iter().chain(&painted.found) {
+        window.paint_quad(fill(covered_by(&stretch.span, text), stretch.color));
     }
     for span in &painted.selected {
-        window.paint_quad(fill(covered_by(span, bounds), palette.selection));
+        window.paint_quad(fill(covered_by(span, text), palette.selection));
     }
     if let Some(cursor) = &painted.cursor {
-        let covered = on_row(cursor.row, cursor.x, cursor.width, bounds);
+        let covered = on_row(cursor.row, cursor.x, cursor.width, text);
         window.paint_quad(fill(covered, palette.cursor(cursor.shape)));
     }
     for row in places.keys.clone().chain(places.choices.clone()) {
         let covered = on_row(row, px(0.), bounds.size.width, bounds);
         window.paint_quad(fill(covered, palette.key_list));
+    }
+}
+
+/// Paints in the margin which lines are to review: a bar as high as the row before each line that an agent wrote, and
+/// a short stroke at the top of the row below lines that were only taken out.
+fn paint_the_margin(prepainted: &Prepainted, bounds: Bounds<Pixels>, window: &mut Window) {
+    for mark in &prepainted.painted.margin {
+        let row = on_row(mark.row, px(0.), MARGIN, bounds);
+        let covered = match mark.margin {
+            Margin::Nothing => continue,
+            Margin::ToReview => size(MARK_WIDTH, LINE_HEIGHT),
+            Margin::TakenOutAbove => size(MARGIN - px(2.), MARK_WIDTH),
+        };
+        let covered = Bounds::new(row.origin, covered);
+        window.paint_quad(fill(covered, prepainted.palette.to_review));
     }
 }
 
@@ -515,20 +563,20 @@ pub(crate) fn on_row(
 /// open text is not in the document yet.
 fn paint_the_open_text(
     prepainted: &Prepainted,
-    bounds: Bounds<Pixels>,
+    text: Bounds<Pixels>,
     window: &mut Window,
     cx: &mut App,
 ) {
     if let (Some(open), Some(line)) = (prepainted.painted.open_text(), &prepainted.open_text_line) {
-        let covered = on_row(open.row, open.x, open.width, bounds);
+        let covered = on_row(open.row, open.x, open.width, text);
         window.paint_quad(fill(covered, prepainted.painted.background));
         paint_line(line, open.row, covered, window, cx);
     }
 }
 
-fn paint_lines(lines: &[PlacedLine], bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+fn paint_lines(lines: &[PlacedLine], text: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     for placed in lines {
-        let covered = on_row(placed.row, px(0.), bounds.size.width, bounds);
+        let covered = on_row(placed.row, px(0.), text.size.width, text);
         paint_line(&placed.line, placed.row, covered, window, cx);
     }
 }

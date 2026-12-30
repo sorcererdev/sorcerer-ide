@@ -46,6 +46,18 @@ fn the_two_bands_are_told_apart_and_from_the_background() {
     }
 }
 
+/// The web's rules ask 3 of what is no text and says something.
+#[test]
+fn a_mark_in_the_margin_is_seen_on_the_background_in_every_theme() {
+    for theme in [flatwhite::theme(), github::theme()] {
+        for (name, palette) in [("light", theme.light), ("dark", theme.dark)] {
+            let contrast = contrast_of(palette.to_review, palette.background);
+
+            assert!(contrast >= 3.0, "{} {name}: {contrast}", theme.name);
+        }
+    }
+}
+
 /// The quietest code, comments and marks, has less than 4.5 on the background already, so what holds for all code
 /// is the 3 that the web's rules ask of large text. Plain code has the 4.5.
 #[test]

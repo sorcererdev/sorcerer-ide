@@ -21,6 +21,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after, rows_of_a_block};
 use crate::selections::through_the_list::first_line_of;
+use crate::to_review::Marks;
 
 /// The bytes of a block's text from which on it is not colored at once, as a key would wait for that. A
 /// shorter text costs little, and is never shown plain first.
@@ -200,6 +201,7 @@ impl DocumentLayout {
                     level: layout.level,
                     first_line_in_file: block.lines.0,
                     matches: &layout.matches,
+                    marks: Marks::of(block),
                 }),
         )
     }
@@ -395,6 +397,7 @@ impl BlockLayout {
         let here = matches.iter().position(has_the_cursor);
         Row::Line {
             line: block.lines.0 + index,
+            margin: Marks::of(block).margin_of(block.lines.0 + index),
             runs: runs_of(&block.text, line.drawn_bytes(), &self.colors.spans),
             selected: line.columns_of(&on_it.selected),
             found_here: here.and_then(|index| found.get(index).cloned()),

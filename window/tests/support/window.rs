@@ -13,7 +13,7 @@ use sorcerer_ide_window::coloring::Coloring;
 use sorcerer_ide_window::document_window::DocumentWindow;
 use sorcerer_ide_window::frame_element::{Painted, PaintedCursor};
 use sorcerer_ide_window::painted_rows::PaintedRun;
-use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
+use sorcerer_ide_window::shaped_rows::{LINE_HEIGHT, MARGIN};
 
 use super::core::{Settled, WAIT};
 
@@ -147,9 +147,9 @@ pub fn cursor_painted(
     last_painted(window, cx).cursor.expect("a cursor to see")
 }
 
-/// The point `x` from the left, half way down row `row`.
+/// The point `x` from where the text begins, half way down row `row`.
 pub fn on_row(row: usize, x: Pixels) -> Point<Pixels> {
-    point(x, LINE_HEIGHT * (row as f32 + 0.5))
+    point(MARGIN + x, LINE_HEIGHT * (row as f32 + 0.5))
 }
 
 pub fn click(cx: &mut VisualTestContext, at: Point<Pixels>) {

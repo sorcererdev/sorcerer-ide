@@ -46,6 +46,8 @@ pub struct Palette {
     pub found: Hsla,
     /// The same behind the match that the cursor is on. It is stronger, to be found at a glance.
     pub found_here: Hsla,
+    /// The bar in the margin before a line that an agent wrote and no person has reviewed.
+    pub to_review: Hsla,
     /// The cursor as a block. The text it covers is painted over it in its own color, so this is close
     /// to the background.
     pub cursor_block: Hsla,

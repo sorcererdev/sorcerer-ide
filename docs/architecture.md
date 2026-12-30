@@ -956,10 +956,12 @@ section 1 of [Work with agents](superpowers/specs/2026-12-29-work-with-agents-de
   whichever document it watches. The lines are those of the text after that change of the file. `tell_to_review` sends
   it: after each event for each of its files that has a row or just lost its last one, which `follow_changes` gives,
   and after an `accept` or a `reject` for the files of the rows, as those may have caught up with a change that then
-  has nothing more to tell. A block has the same two lists, `to_review` and `taken_out`, for the whole of its file. Where
-  they are from before the last change, a push follows. Whoever reads the lines and pushes them holds one lock of
+  has nothing more to tell. A block has the same two lists, `to_review` and `taken_out`, for the whole of its file. They
+  are empty where the review stands at another change than the block, as they would be the lines of another text, and
+  what is left to review is pushed after the change. Whoever reads the lines and pushes them holds one lock of
   `protocol` meanwhile, so the last push about a file is never an older reading. It is taken after `tell`'s own lock and
   before the review's.
+
 
 
 ## The view and the window
@@ -1119,6 +1121,18 @@ names them.
   The search also has whether the last key went to a match. While it did, the status row says `3 of 17`, worked out
   for each frame from the matches and the cursor, unless there is a message to show.
 
+  **The lines to review are marked in the margin** (`to_review.rs`): `ToReview` before a line that an agent wrote, and
+  `TakenOutAbove` on the line below a place where agents only took lines out. The marks are part of the block in the
+  copy, as the core gave them for the whole file. The core tells of each change twice, first the change and then what
+  is to review after it. In between the view takes the marks through the change by the rule for what a person types:
+  they move with the lines, and a line that was touched has none. So no mark is on another line, and one that is missing
+  comes a moment later. The push `to_review` names its change. Where a block is at that very change it has those marks.
+  Where the block is behind, as after an accept that caught up with a change nobody was told of yet, it has none until
+  the change is there. Where the block has a later change the marks stay, as the core says them again after that one;
+  but when nothing is left to review it says nothing more, and so the block then has none. A block that is out of date
+  has no marks. `move next_to_review` and `move previous_to_review` go over them (`] c` and `[ c`), and the status row
+  ends with how many places there are in the shown blocks.
+
   **The lines of the document are a list that is not kept.** `search_lines` opens a prompt whose line holds words,
   and `line_list.rs` works out after each input which lines around the chosen one have them all. It stops when the
   rows of the window are full. What the view holds is a place on the chosen line, which follows changes as a
@@ -1188,6 +1202,7 @@ names them.
   [the missed-frame finding](measurements/2026-12-26-missed-frame.md)). `frame_element.rs` is the
   one element: it asks the view for a frame of as many rows as fit (a fixed 20 px for each row),
   and paints a band behind each header over the whole width (stronger for the block with the cursor),
+  the marks of the lines to review in a margin of 8 px left of the text,
   the colors behind code, the selected columns, the cursor, the rows of text
   (`painted_rows.rs`), the open
   composition or what a begun sequence has typed (both drawn in one way), the key list or the list to add
@@ -1204,6 +1219,7 @@ names them.
   the color of its letters and, if the theme wants one, a color behind them. What paints is given the
   palette alone. The themes that come with the window have a file each in `built_in_themes/`; the window
   uses flatwhite, and there is no way to choose another yet.
+
   - **Four threads.** One reads the link for as long as the window is there (`messages.rs`,
     `read_on_a_thread`), and connects again once a second when the core has closed it. One writes what
     is asked (`AskedOnAThread`). One works out the colors of long blocks (below). The window's own thread

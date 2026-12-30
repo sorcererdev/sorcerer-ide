@@ -5,7 +5,7 @@ use sorcerer_ide_view::actions::action::{
 };
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 
-const PLAIN_TARGETS: [Target; 31] = [
+const PLAIN_TARGETS: [Target; 33] = [
     Target::Left,
     Target::Right,
     Target::LeftOrStay,
@@ -37,6 +37,8 @@ const PLAIN_TARGETS: [Target; 31] = [
     Target::HalfWindowUp,
     Target::NextMatch,
     Target::PreviousMatch,
+    Target::NextToReview,
+    Target::PreviousToReview,
 ];
 
 fn every_target() -> Vec<Target> {

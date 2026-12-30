@@ -733,7 +733,11 @@ fn wire_edit(edit: BlockEdit) -> WireEdit {
 /// A block as a reply and a push both carry it.
 pub(super) fn wire_block(protocol: &Protocol, block: BlockNow) -> WireBlock {
     let (state, reason) = wire_state(&block.state);
-    let marked = lines_to_review(&protocol.review, &block.file);
+    let marked = Some(lines_to_review(&protocol.review, &block.file))
+        .filter(|marked| marked.change == block.last_change);
+    let (to_review, taken_out) = marked
+        .map(|marked| (marked.lines, marked.taken_out))
+        .unwrap_or_default();
     WireBlock {
         number: block.number.0,
         file: block.file.as_str().to_string(),
@@ -747,8 +751,8 @@ pub(super) fn wire_block(protocol: &Protocol, block: BlockNow) -> WireBlock {
         last_change: block.last_change.number_or_zero(),
         finding: block.finding.0,
         unsaved: block.unsaved,
-        to_review: marked.lines,
-        taken_out: marked.taken_out,
+        to_review,
+        taken_out,
     }
 }
 

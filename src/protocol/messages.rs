@@ -249,7 +249,8 @@ pub struct WireBlock {
     pub finding: u64,
     pub unsaved: bool,
     /// The first and the last line of each run of lines of the whole file that agents wrote and no person has
-    /// reviewed, as in the push `to_review`. Where that has not followed the last change yet, a push comes after this.
+    /// reviewed, as in the push `to_review`. It and `taken_out` are empty where the review stands at another change
+    /// than `text`, as its lines are then those of another text. What is left to review is pushed after the change.
     #[serde(default)]
     pub to_review: Vec<(usize, usize)>,
     /// The line of the file below each place where agents only took lines out.

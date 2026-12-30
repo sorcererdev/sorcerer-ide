@@ -48,6 +48,7 @@ pub struct TestCore {
     pub core: InProcessCore,
     pub protocol: Arc<Protocol>,
     pub workspace: Arc<Workspace>,
+    pub review: Arc<Review>,
     pub disk: TestDisk,
 }
 
@@ -58,10 +59,12 @@ impl TestCore {
         let (parts, disk) = parts_over_version_a();
         let protocol = Arc::clone(&parts.protocol);
         let workspace = Arc::clone(&parts.workspace);
+        let review = Arc::clone(&parts.review);
         TestCore {
             core: InProcessCore::serving(parts).unwrap(),
             protocol,
             workspace,
+            review,
             disk,
         }
     }
@@ -160,6 +163,30 @@ impl TestCore {
             author: Author::Session(SessionNumber::FIRST),
         };
         number_of_the_change(&insert_node(&self.workspace, &request).unwrap().events)
+    }
+
+    /// Has an agent put `text` in place of the function number `which` of `file`, counted from 0 and around its end.
+    /// Nothing is done where the file does not parse or has no function, as an agent is refused there.
+    pub fn agent_tries_to_replace_a_function(&self, file: &str, which: usize, text: &str) {
+        let file = FilePath::new(file).unwrap();
+        let functions = NodesRequest {
+            file: file.clone(),
+            kind: Some("function_item".to_string()),
+            lines: None,
+        };
+        let Ok(functions) = nodes(&self.workspace, &functions) else {
+            return;
+        };
+        let Some(function) = functions.lines.iter().cycle().nth(which) else {
+            return;
+        };
+        let request = ReplaceNodeRequest {
+            node: held(function),
+            file,
+            text: text.to_string(),
+            author: Author::Session(SessionNumber::FIRST),
+        };
+        let _ = replace_node(&self.workspace, &request);
     }
 
     fn node_starting_with(&self, file: &FilePath, first_line: &str) -> NodeLine {

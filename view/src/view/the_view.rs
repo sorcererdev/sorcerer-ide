@@ -408,7 +408,7 @@ impl View {
                 .document
                 .rows_in_the_window(&self.covered(), self.first_head()),
             cursor: self.cursor(),
-            status: self.status().to_string(),
+            status: self.status_with_what_is_to_review(),
             keys: self.listed_keys.clone(),
             key_rows: self.key_rows(),
             prompt: prompt.map(|prompt| prompt.line().to_string()),
@@ -416,6 +416,17 @@ impl View {
             choices: self.choices(),
             composition: self.composition.clone(),
             typed_so_far: self.typed_so_far(),
+        }
+    }
+
+    /// The status, and behind it how many places in the blocks shown are to review: `main  1 block  5 to review`. A
+    /// question stands alone.
+    fn status_with_what_is_to_review(&self) -> String {
+        let status = self.status();
+        match self.text().places_to_review().len() {
+            0 => status.into_owned(),
+            _ if self.question().is_some() => status.into_owned(),
+            places => format!("{status}  {places} to review"),
         }
     }
 

@@ -13,8 +13,8 @@ use sorcerer_ide::protocol::commands::ask::ask;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireAgent, WireHunk, WireRefusal, WireReviewGroup,
-    WireReviewRow, WireRowIs, WireRowSeen,
+    Answer, Message, Push, Reply, Request, WireAgent, WireBlock, WireHunk, WirePlace, WireRefusal,
+    WireReviewGroup, WireReviewRow, WireRowIs, WireRowSeen,
 };
 use sorcerer_ide::review::commands::follow_changes::follow_changes;
 use sorcerer_ide::review::commands::keep_review::keep_review;
@@ -23,6 +23,7 @@ use sorcerer_ide::review::main::{Review, TestStore};
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::{Author, FilePath, SessionNumber};
 use support::lines_of_nodes::{NodesRequest, nodes};
@@ -188,6 +189,18 @@ fn the_list_names_the_agent_the_definition_and_the_lines() {
 
 #[test]
 fn an_agent_of_an_earlier_run_is_told_apart() {
+    let (protocol, _) = next_core_after_a_saved_comment();
+
+    let listed = groups(&protocol);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        (listed[0].by[0].session, listed[0].by[0].of_this_run),
+        (1, false)
+    );
+}
+
+/// The protocol of a core that began after another in which session 1 put a comment in `now` and saved it.
+fn next_core_after_a_saved_comment() -> (Protocol, Arc<Review>) {
     let store = TestStore::default();
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
     disk.write(A_PATH, VERSION_A);
@@ -198,25 +211,17 @@ fn an_agent_of_an_earlier_run_is_told_apart() {
             "fn now(&self) -> SystemTime {",
             NOW_COMMENTED,
         );
-        let save = sorcerer_ide::workspace::commands::save_file::SaveFileRequest {
+        let save = SaveFileRequest {
             file: None,
             author: AGENT,
         };
-        sorcerer_ide::workspace::commands::save_file::save_file(workspace, &save).unwrap();
+        save_file(workspace, &save).unwrap();
     });
     follow_changes(&review, &announced.take());
     keep_review(&review);
     let (workspace, next_disk) = Workspace::in_memory();
     next_disk.write(A_PATH, &VERSION_A.replace(NOW, NOW_COMMENTED));
-
-    let (protocol, _) = protocol_with(workspace, &store, |_| {});
-
-    let listed = groups(&protocol);
-    assert_eq!(listed.len(), 1);
-    assert_eq!(
-        (listed[0].by[0].session, listed[0].by[0].of_this_run),
-        (1, false)
-    );
+    protocol_with(workspace, &store, |_| {})
 }
 
 const NOW: &str = "fn now(&self) -> SystemTime {\n        self.time\n    }";
@@ -345,6 +350,87 @@ fn a_block_says_which_lines_of_its_file_are_to_review() {
         panic!("expected the document, got {read:?}");
     };
     assert_eq!(document.blocks[0].to_review, [(36, 36)]);
+}
+
+/// The first block of `main`.
+fn first_block(protocol: &Protocol) -> WireBlock {
+    let text = Request::DocumentText {
+        document: "main".to_string(),
+    };
+    match answer(protocol, text) {
+        Reply::Ok(Answer::Document(document)) => document.blocks[0].clone(),
+        other => panic!("expected the document, got {other:?}"),
+    }
+}
+
+/// Puts the whole of `file` at the bottom of `main`.
+fn adds_the_whole(protocol: &Protocol, file: &str) {
+    let nodes = Request::Nodes {
+        file: file.to_string(),
+        kind: None,
+        lines: Some((1, 1)),
+    };
+    let Reply::Ok(Answer::Nodes(lines)) = answer(protocol, nodes) else {
+        panic!("expected the nodes");
+    };
+    let to_add = Request::AddBlock {
+        document: "main".to_string(),
+        file: file.to_string(),
+        node: lines[0].node.clone(),
+        place: WirePlace::Bottom,
+    };
+    let added = answer(protocol, to_add);
+    assert!(
+        matches!(added, Reply::Ok(Answer::BlockAdded { .. })),
+        "{added:?}"
+    );
+}
+
+#[test]
+fn a_block_has_no_marks_while_the_review_has_not_followed_its_last_change() {
+    let core = with_a_comment();
+
+    let (before, after) = core.while_serving(|| {
+        core.watching("main");
+        core.add_version_a("main");
+        replaces(
+            &core.workspace,
+            AGENT,
+            "pub fn at(time: SystemTime) -> Self {",
+            "pub fn at(time: SystemTime) -> Self {\n        // One line more.\n        Self { time }\n    }",
+        );
+        let before = first_block(&core.protocol);
+        core.pass_on();
+        (before, first_block(&core.protocol))
+    });
+
+    assert_eq!((before.last_change, before.to_review), (2, vec![]));
+    assert_eq!(after.to_review, [(30, 30), (37, 37)]);
+}
+
+#[test]
+fn a_block_of_a_renamed_file_has_its_marks() {
+    let core = with_a_comment();
+    let request = RenameFileRequest {
+        file: path(A_PATH),
+        to: path(NEW),
+        author: AGENT,
+    };
+    rename_file(&core.workspace, &request).unwrap();
+    core.pass_on();
+
+    adds_the_whole(&core.protocol, NEW);
+
+    assert_eq!(first_block(&core.protocol).to_review, [(36, 36)]);
+}
+
+#[test]
+fn a_block_of_the_next_core_has_the_marks_that_were_kept() {
+    let (protocol, _) = next_core_after_a_saved_comment();
+
+    adds_the_whole(&protocol, A_PATH);
+
+    assert_eq!(first_block(&protocol).to_review, [(36, 36)]);
 }
 
 #[test]

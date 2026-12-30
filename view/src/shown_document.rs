@@ -16,6 +16,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::Covered;
 use crate::selections::targets::{Ground, rows_the_window_moves};
 use crate::selections::text::{DocumentText, Place};
+use crate::to_review::SaidToReview;
 
 /// The copy of a document, the rows laid out from it, and the part of them in the window. The rows
 /// are always those of the copy, and the window always stands among them.
@@ -79,6 +80,12 @@ impl ShownDocument {
     pub(crate) fn take_save(&mut self, file: &str, version: &str, colors: &dyn Colors) {
         self.copy = std::mem::take(&mut self.copy).after_a_save(file, version);
         self.lay_out_again(Arrival::FromElsewhere, colors);
+    }
+
+    /// Marks the lines that are to review, as [`DocumentCopy::after_what_is_to_review`] does. No row comes or goes
+    /// with a mark, and none is laid out again.
+    pub(crate) fn take_what_is_to_review(&mut self, said: &SaidToReview) {
+        self.copy = std::mem::take(&mut self.copy).after_what_is_to_review(said);
     }
 
     /// Shows block number `block` as lost, as [`DocumentCopy::after_a_loss`] does.

@@ -16,6 +16,7 @@ use crate::keys::settings_in_force::InForce;
 use crate::prompt::Prompt;
 use crate::selections::position::Position;
 use crate::selections::selection_set::SelectionSet;
+use crate::selections::targets::position_of;
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 use crate::waiting::Waiting;
@@ -146,6 +147,7 @@ impl View {
     /// Moves every head to `target`, and the window with it for a half-window target.
     fn send_the_heads_to(&mut self, target: &Target, moves: Moves) {
         self.mark_the_matches_for(target);
+        self.say_if_nothing_is_left_to_review_at(target);
         let count = self.use_the_count();
         let settings = InForce {
             moves,
@@ -154,6 +156,20 @@ impl View {
         let ground = self.document.ground_for(target, count);
         self.selections = self.selections.moved(target, &ground, &settings);
         self.document.move_the_window_with(target, count);
+    }
+
+    /// Where `target` is a place to review and there is none on that side of the first selection, says so.
+    fn say_if_nothing_is_left_to_review_at(&mut self, target: &Target) {
+        let way = match target {
+            Target::NextToReview => "below",
+            Target::PreviousToReview => "above",
+            _ => return,
+        };
+        let first = self.selections.first();
+        let ground = self.document.ground_for(target, None);
+        if first.is_some_and(|first| position_of(target, first, &ground).is_none()) {
+            self.give_notice(format!("no more to review {way}"));
+        }
     }
 
     /// The count that waits, which waits no more.

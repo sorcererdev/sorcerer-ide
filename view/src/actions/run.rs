@@ -558,7 +558,7 @@ enum ToAnOperator<'a> {
 impl ToAnOperator<'_> {
     fn of(action: &Action) -> ToAnOperator<'_> {
         match action {
-            Action::Move(target) | Action::Extend(target) if target.is_a_match() => {
+            Action::Move(target) | Action::Extend(target) if !target.is_for_an_operator() => {
                 ToAnOperator::GiveUpInstead
             }
             Action::Move(target) | Action::Extend(target) => ToAnOperator::Motion(target),

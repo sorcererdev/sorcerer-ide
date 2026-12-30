@@ -208,6 +208,17 @@ impl Desk {
         self.settle();
     }
 
+    /// Has every key answered, and gives the view all that the core tells of what was done to the file at
+    /// [`A_PATH`], however long it needs. What the view asks because of that is answered too.
+    pub fn take_all_that_is_told(&mut self) {
+        self.settle();
+        self.core.wait_until_all_is_told_of(A_PATH);
+        while let Some(message) = self.link.next(Some(Instant::now())).unwrap() {
+            self.view.take(Input::FromCore(message));
+        }
+        self.settle();
+    }
+
     /// Refuses what the view asks now, with `reason` and `text`, and gives the request back. The core
     /// never sees it, so it changes nothing and no reply of its own is left on the link.
     ///
