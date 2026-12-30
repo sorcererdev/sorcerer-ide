@@ -1,13 +1,14 @@
 //! What is to review in every file, behind one lock.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::workspace::{Author, ChangeMade, FilePath, LastChange};
 
 use super::agent::{AgentNow, AgentSeen};
 use super::file_hunks::FileHunks;
-use super::hunk::HunkNumbers;
+use super::hunk::{Hunk, HunkNumber};
+use super::row::RowSeen;
 
 /// The state of the feature. Its lock is taken before that of `documents` and of `workspace`, never after, and no file is
 /// parsed while it is held.
@@ -19,7 +20,6 @@ pub struct HeldReview(Mutex<Reviewed>);
 pub struct Reviewed {
     /// Which run of the core this is.
     run: u64,
-    numbers: HunkNumbers,
     agents: BTreeMap<AgentSeen, AgentNow>,
     files: BTreeMap<FilePath, FileHunks>,
 }
@@ -29,7 +29,6 @@ impl HeldReview {
     pub fn of_the_run(run: u64) -> HeldReview {
         HeldReview(Mutex::new(Reviewed {
             run,
-            numbers: HunkNumbers::default(),
             agents: BTreeMap::new(),
             files: BTreeMap::new(),
         }))
@@ -53,8 +52,25 @@ impl Reviewed {
         self.files.get(file)
     }
 
+    /// The hunks of `file` that are to review, down the file.
+    pub fn to_review_in(&self, file: &FilePath) -> Vec<Hunk> {
+        let hunks = self.files.get(file);
+        hunks.map(FileHunks::to_review).unwrap_or_default()
+    }
+
+    /// Every file that was changed, by its path.
+    pub fn files(&self) -> Vec<FilePath> {
+        self.files.keys().cloned().collect()
+    }
+
+    /// What is known of `agent`, or `None` when it changed nothing.
+    pub fn named(&self, agent: &AgentSeen) -> Option<AgentNow> {
+        self.agents.get(agent).cloned()
+    }
+
     /// Takes the hunks of `file` through `changes`, one after another, those left out that they went through before.
-    /// `about` says what is known of an agent, and is asked at the agent's first change.
+    /// `about` says what is known of an agent. It is asked at the agent's first change, and at each one after it until
+    /// the agent's client has said what it is.
     pub fn follow<'a>(
         &mut self,
         file: &FilePath,
@@ -71,8 +87,22 @@ impl Reviewed {
                     &nothing_yet
                 }
             };
-            let after = hunks.after(change, self.run, &mut self.numbers);
+            let after = hunks.after(change, self.run);
             self.files.insert(file.clone(), after);
+        }
+    }
+
+    /// Takes the hunks of `row`, which a person accepted, out of their file.
+    pub fn accept(&mut self, row: &RowSeen) {
+        if let Some(hunks) = self.files.get_mut(&row.file) {
+            *hunks = hunks.accepted(&row.hunks);
+        }
+    }
+
+    /// Takes the hunks `chosen` out of `file`, which `change` has just turned back.
+    pub fn reject(&mut self, file: &FilePath, chosen: &BTreeSet<HunkNumber>, change: &ChangeMade) {
+        if let Some(hunks) = self.files.get_mut(file) {
+            *hunks = hunks.rejected(chosen, change);
         }
     }
 
@@ -82,7 +112,10 @@ impl Reviewed {
                 run: self.run,
                 session,
             };
-            self.agents.entry(agent).or_insert_with(|| about(agent));
+            let noted = self.agents.entry(agent).or_insert_with(|| about(agent));
+            if noted.client.is_none() {
+                noted.client = about(agent).client;
+            }
         }
     }
 }

@@ -91,8 +91,9 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
   `workspace`'s `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`, `LastChange`,
   `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`, since a
   block is a node of one of its files, follows its changes and is found again in it; `review`'s names its `Author`,
-  `ChangeMade`, `ChangeNumber`, `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, since its hunks
-  follow the same changes. `spellbook check` does not see this exception.) Its functions
+  `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, since its
+  hunks follow the same changes and are listed by definition, and `documents`' `DocumentsRefusal`, as a reject may be
+  refused there. `spellbook check` does not see this exception.) Its functions
   take values and return values, so it is tested without doubles.
 - **`ports/`** are traits that speak only in domain and kernel types. A port is named for what
   the feature needs (`DocumentStore`), not for the technology behind it (`SqliteDocuments`).
@@ -904,6 +905,15 @@ The program does not start it yet: its store, its messages and its panel come ne
   after it (`Taken`), for as long as the workspace keeps the change. The undo puts them back, and is kept in the same
   way for the redo. That holds while the place has the very text and hunks that the change left there. If not, what
   the undo brings back is one hunk against what is reviewed now, under the names of the agents that were there.
+- **The list is worked out when it is asked for** (`to_review`), from a copy of the state, so no file is parsed under the
+  lock. The copy goes through the changes that nobody has followed yet. The numbers of the hunks are counted for each
+  file, so the copy gives a new hunk the number that the state gives it later. A hunk is in the smallest definition
+  that has all its lines, one that only took lines out where the line below them is, and else in the rest of its file.
+- **A person decides on what they have read.** Each row has a hash of its hunks (`Seen`), which comes back with the
+  answer. A row whose hunks are others by now is left as it is and named. `accept` drops the hunks and is no step of
+  the history. `reject` puts the old lines back by `documents`' `type_in_files`, as one step of a document's history,
+  and holds the review's lock until the hunks are out. An undo has them again. A last line with no line end
+  gets one when it comes back above another line.
 
 
 ## The view and the window

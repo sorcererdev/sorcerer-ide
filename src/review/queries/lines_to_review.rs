@@ -1,6 +1,5 @@
 //! The `lines_to_review` query of the review feature: the lines of a file that no person has reviewed.
 
-use crate::review::internals::domain::file_hunks::FileHunks;
 use crate::review::internals::domain::hunk::Hunk;
 use crate::review::main::Review;
 use crate::workspace::{FilePath, LastChange};
@@ -25,8 +24,7 @@ pub struct MarkedLines {
 /// A query changes nothing and never calls a command.
 pub fn lines_to_review(review: &Review, file: &FilePath) -> MarkedLines {
     let reviewed = review.held.locked();
-    let hunks = reviewed.hunks_of(file);
-    let hunks = hunks.map(FileHunks::to_review).unwrap_or_default();
+    let hunks = reviewed.to_review_in(file);
     let (with_lines, with_none): (Vec<&Hunk>, Vec<&Hunk>) =
         hunks.iter().partition(|hunk| !hunk.new.is_empty());
     MarkedLines {

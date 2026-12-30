@@ -71,12 +71,16 @@ hunks. Every change to the file moves the hunks, by one of these rules:
 6. **Reject** is the person's typed edit that puts each hunk's old lines where its new lines are, one group
    of the document's history. The old lines always have a place: the hunk was carried through every change.
    It is not judged by whether the result parses: `u` takes it back, and rule 4 brings the hunks back.
+   **As built:** the last line of a file may have no line end. When it comes back above another line it gets one, and so
+   does the line above it when that has none, so that no two lines are joined.
 7. **A file that has its saved text again**, by a discard or the disk, has the hunks the store has for it.
 
 **The rows are worked out when the list is read, and not kept.** A hunk belongs to the smallest definition
 (section 4 of "Comfortable to edit in") that has all its lines, and else to the rest of its file. So a file
 with no definitions, one that does not parse, and code between definitions are one row for a file. A
 definition that is renamed, moved, split or deleted needs no rule: the rows are those the lines are in now.
+**As built:** a hunk that only took lines out has none, and goes with the definition of the line below it. At the
+end of the file it goes with the rest.
 
 **A file made, deleted or renamed by an agent** has a mark, listed as a row of its own.
 - New: all its lines are one hunk. Reject deletes the file while no line of it is reviewed (asked first, as
@@ -122,7 +126,8 @@ A new feature `review`, above `documents` and `agents`, below `protocol`. Its st
   A `FileChanged` needs no other lock: the event has the text before, the edits and their author. It has to
   say which edit it takes back: `ChangeMade` and the event gain `takes_back`.
 - **Reading** copies the state, lets the lock go, takes the copy through the changes that wait
-  (`text_and_changes`), and asks `workspace` for the definitions. Nothing is parsed under the lock.
+  (`changes_after`), and asks `workspace` for the definitions. Nothing is parsed under the lock. **As built:** the
+  numbers of the hunks are counted for each file, so the copy and the state give a new hunk the same one.
 - **Accept** takes the lock, catches the file up (`changes_after`), compares `seen` and drops the hunks.
 - **Reject** takes the lock and holds it over the typed edit, a new command of `documents`
   (`type_in_files`), so that the edit is known as a reject before anybody follows it. The edit is refused

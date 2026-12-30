@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
-use sorcerer_ide::review::HunkNumber;
+use sorcerer_ide::review::{Hunk, HunkNumber, RowSeen, Seen};
 use sorcerer_ide::workspace::{Author, LastChange};
+use support::document_core::file;
 use support::review_core::{FIRST, ReviewCore, second, seen, turned_back};
 use support::{A_PATH, VERSION_A};
 
@@ -374,7 +375,17 @@ enum Step {
     },
     Undo,
     Redo,
+    /// The person accepts the hunks whose bits are set: the first hunk has the lowest bit.
+    Accept {
+        which: u32,
+    },
+    Reject {
+        which: u32,
+    },
 }
+
+/// Every hunk.
+const ALL: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Who {
@@ -420,6 +431,15 @@ fn a_step(by: BoxedStrategy<Who>) -> impl Strategy<Value = Step> {
     ]
 }
 
+fn a_reject() -> impl Strategy<Value = Step> {
+    any::<u32>().prop_map(|which| Step::Reject { which })
+}
+
+fn a_decision() -> impl Strategy<Value = Step> {
+    let accept = any::<u32>().prop_map(|which| Step::Accept { which });
+    prop_oneof![1 => accept, 2 => a_reject()]
+}
+
 /// A run over one file whose lines are all different. What an agent puts in has a word of its own, `a7.`, and what the
 /// others put in another.
 struct Run {
@@ -431,6 +451,8 @@ struct Run {
     /// The words of agents that a person looked at, in a line that the undo of that step left as it was. That can be
     /// only when somebody else has divided the line that the person typed in: the undo reaches one part of it.
     left_alone: BTreeSet<String>,
+    /// The words of agents in the hunks that a person accepted. No undo changes that.
+    accepted: BTreeSet<String>,
 }
 
 const PATH: &str = "notes.txt";
@@ -448,6 +470,7 @@ impl Run {
             words: 0,
             looked_at: Vec::new(),
             left_alone: BTreeSet::new(),
+            accepted: BTreeSet::new(),
         }
     }
 
@@ -483,13 +506,19 @@ impl Run {
                 let new = self.word(by) + if with_a_line_end { "\n" } else { "" };
                 Some((by, start..end, new))
             }
-            Step::Undo | Step::Redo => None,
+            Step::Undo | Step::Redo | Step::Accept { .. } | Step::Reject { .. } => None,
         }
     }
 
     fn play(&mut self, step: &Step) {
+        match step {
+            Step::Undo | Step::Redo => return self.turn(matches!(step, Step::Undo)),
+            Step::Accept { which } => return self.accepts(*which),
+            Step::Reject { which } => return self.rejects(*which),
+            Step::Lines { .. } | Step::Bytes { .. } => {}
+        }
         let Some((by, range, new)) = self.edit(step) else {
-            return self.turn(matches!(step, Step::Undo));
+            return;
         };
         let before = self.core.text(PATH);
         if before[range.clone()] == new {
@@ -508,21 +537,92 @@ impl Run {
 
     /// A person's edit, its undo and its redo: the hunks are what they were, each time.
     fn types_and_goes_back_and_forth(&mut self, range: std::ops::Range<usize>, new: &str) {
-        let now = |run: &Run| (run.core.text(PATH), run.core.hunks(PATH));
-        let before = now(self);
-        self.core.types(PERSON, PATH, range, new);
-        let after = now(self);
-        self.core.undo();
-        assert_eq!(now(self), before, "after the undo");
-        let group = self.core.core.redo().group.0;
-        self.core.follow();
-        assert_eq!(now(self), after, "after the redo");
-        self.looked_at.retain(|(_, _, is_made)| *is_made);
+        let (before, after) = self.does_undoes_and_redoes(|core| {
+            core.types(PERSON, PATH, range, new);
+        });
         let touched = agents_words(&before.0)
             .difference(&words_to_review(&after.1))
             .cloned()
             .collect();
-        self.looked_at.push((group, touched, true));
+        self.note(touched);
+    }
+
+    /// Has the person do one step of the history, undo it and redo it. The text and the hunks before it and after it.
+    fn does_undoes_and_redoes(
+        &self,
+        step: impl FnOnce(&ReviewCore),
+    ) -> ((String, Vec<Hunk>), (String, Vec<Hunk>)) {
+        let now = || (self.core.text(PATH), self.core.hunks(PATH));
+        let before = now();
+        step(&self.core);
+        let after = now();
+        self.core.undo();
+        assert_eq!(now(), before, "after the undo");
+        self.core.redo();
+        assert_eq!(now(), after, "after the redo");
+        (before, after)
+    }
+
+    /// The newest step of the history made the `words` of agents reviewed.
+    fn note(&mut self, words: BTreeSet<String>) {
+        self.core.undo();
+        let group = self.core.core.redo().group.0;
+        self.core.follow();
+        self.looked_at.retain(|(_, _, is_made)| *is_made);
+        self.looked_at.push((group, words, true));
+    }
+
+    /// The hunks that `which` has a bit for, as a person has read them, and the others. `None` when there are none.
+    fn chosen(&self, which: u32) -> Option<(RowSeen, Vec<Hunk>, Vec<Hunk>)> {
+        let hunks = self.core.hunks(PATH).into_iter().enumerate();
+        let (chosen, others): (Vec<_>, Vec<_>) =
+            hunks.partition(|(at, _)| which >> (at % 32) & 1 == 1);
+        let without_place = |hunks: Vec<(usize, Hunk)>| hunks.into_iter().map(|(_, hunk)| hunk);
+        let (chosen, others): (Vec<Hunk>, Vec<Hunk>) = (
+            without_place(chosen).collect(),
+            without_place(others).collect(),
+        );
+        let row = RowSeen {
+            file: file(PATH),
+            hunks: chosen.iter().map(|hunk| hunk.number).collect(),
+            seen: Seen::of(&chosen),
+        };
+        (!chosen.is_empty()).then_some((row, chosen, others))
+    }
+
+    /// The other hunks and the text are what they were.
+    fn accepts(&mut self, which: u32) {
+        let Some((row, chosen, others)) = self.chosen(which) else {
+            return;
+        };
+        let text = self.core.text(PATH);
+        let decided = self.core.accept(std::slice::from_ref(&row));
+        assert_eq!(decided.done, [row]);
+        assert_eq!(self.core.hunks(PATH), others);
+        assert_eq!(self.core.text(PATH), text);
+        self.accepted.extend(words_to_review(&chosen));
+    }
+
+    /// The reviewed text is what it was, but for line ends that a last line without one needs by now.
+    fn rejects(&mut self, which: u32) {
+        let Some((row, chosen, others)) = self.chosen(which) else {
+            return;
+        };
+        let (before, after) = self.does_undoes_and_redoes(|core| {
+            let rejected = core.reject(std::slice::from_ref(&row));
+            assert_eq!(rejected.decided.done, [row]);
+        });
+        let numbers =
+            |hunks: &[Hunk]| -> Vec<HunkNumber> { hunks.iter().map(|hunk| hunk.number).collect() };
+        assert_eq!(numbers(&after.1), numbers(&others));
+        let reviewed =
+            |(text, hunks): &(String, Vec<Hunk>)| turned_back(text, hunks).replace('\n', "");
+        assert_eq!(reviewed(&after), reviewed(&before));
+        self.note(BTreeSet::new());
+        // An old line is a reviewed one, and may have the word of an agent: a person typed in it.
+        let old = chosen.iter().flat_map(|hunk| &hunk.old);
+        self.accepted
+            .extend(old.flat_map(|line| agents_words(line)));
     }
 
     fn turn(&mut self, is_undo: bool) {
@@ -573,7 +673,7 @@ impl Run {
         let unseen: Vec<_> = agents_words(&text)
             .into_iter()
             .filter(|word| !to_review.contains(word) && !looked_at.contains(word))
-            .filter(|word| !self.left_alone.contains(word))
+            .filter(|word| !self.left_alone.contains(word) && !self.accepted.contains(word))
             .collect();
         assert_eq!(unseen, [""; 0], "in {text:?} with {hunks:?}");
     }
@@ -611,12 +711,12 @@ fn config() -> Config {
 proptest! {
     #![proptest_config(config())]
 
-    /// Two agents, a person and the disk change a file in any way, and the person undoes and redoes.
+    /// Two agents, a person and the disk change a file in any way, and the person undoes, redoes, accepts and rejects.
     #[test]
     fn no_change_by_an_agent_goes_unshown(
         count in 0..9usize,
         last_has_an_end in any::<bool>(),
-        steps in prop::collection::vec(a_step(anybody()), 1..25),
+        steps in prop::collection::vec(prop_oneof![5 => a_step(anybody()), 1 => a_decision()], 1..25),
     ) {
         let mut run = Run::of_lines(count, last_has_an_end);
         for step in &steps {
@@ -625,7 +725,7 @@ proptest! {
         }
     }
 
-    /// With agents alone, the reviewed text is the text from before them, byte for byte.
+    /// With agents alone, the reviewed text is the text from before them, byte for byte, and a reject of all gives it.
     #[test]
     fn what_agents_do_leaves_the_reviewed_text_as_it_was(
         count in 0..9usize,
@@ -639,17 +739,19 @@ proptest! {
             run.check();
             assert_eq!(turned_back(&run.core.text(PATH), &run.core.hunks(PATH)), before);
         }
+        run.play(&Step::Reject { which: ALL });
+        assert_eq!(run.core.text(PATH), before);
     }
 
     /// Where a person and the disk change only lines that are in no hunk, the reviewed text is what their changes alone
-    /// would have made, also after an undo and a redo.
+    /// would have made, also after an undo and a redo. A reject does not change it, and one of all makes it the text.
     #[test]
     fn the_reviewed_text_is_the_text_without_the_agents(
-        steps in prop::collection::vec(a_step(anybody()), 1..25),
+        steps in prop::collection::vec(prop_oneof![5 => a_step(anybody()), 1 => a_reject()], 1..25),
     ) {
         let mut run = Run::of_lines(8, true);
         let mut alone = Alone::of(&run.core.text(PATH));
-        for step in &steps {
+        for step in steps.iter().chain([&Step::Reject { which: ALL }]) {
             match step {
                 Step::Lines { by: by @ (Who::Person | Who::Disk), at, put, .. } => {
                     alone.changes_a_line(&mut run, *by, *at, *put);
@@ -661,6 +763,7 @@ proptest! {
             let hunks = run.core.hunks(PATH);
             assert_eq!(turned_back(&run.core.text(PATH), &hunks), alone.lines.concat());
         }
+        assert_eq!(run.core.text(PATH), alone.lines.concat());
     }
 }
 
@@ -732,7 +835,10 @@ impl Alone {
             return;
         };
         let step = self.steps.iter().find(|step| step.0 == turned.group.0);
-        let (_, old, new) = step.unwrap().clone();
+        // A step that is not here is a reject, which changes nothing that is reviewed.
+        let Some((_, old, new)) = step.cloned() else {
+            return;
+        };
         if is_undo {
             self.puts(&new, &old);
         } else {

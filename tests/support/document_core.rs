@@ -27,6 +27,7 @@ use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
+use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
@@ -45,7 +46,7 @@ pub const AGENT: Author = Author::Session(SessionNumber::FIRST);
 
 /// The documents over a workspace, and what it announces.
 pub struct Core {
-    pub documents: Documents,
+    pub documents: Arc<Documents>,
     pub workspace: Arc<Workspace>,
     pub disk: TestDisk,
     pub announced: Announced,
@@ -57,7 +58,7 @@ impl Core {
         disk.write(path, text);
         let workspace = Arc::new(workspace);
         Core {
-            documents: Documents::in_memory(Arc::clone(&workspace)),
+            documents: Arc::new(Documents::in_memory(Arc::clone(&workspace))),
             workspace,
             disk,
             announced,
@@ -266,6 +267,14 @@ impl Core {
             author: AGENT,
         };
         edit_text(&self.workspace, &request).unwrap();
+    }
+
+    pub fn agent_saves(&self, path: &str) {
+        let request = SaveFileRequest {
+            file: Some(file(path)),
+            author: AGENT,
+        };
+        save_file(&self.workspace, &request).unwrap();
     }
 
     pub fn rename(&self, from: &str, to: &str) {

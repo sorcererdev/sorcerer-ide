@@ -9,5 +9,8 @@ pub mod file_hunks;
 pub mod held_review;
 pub mod hunk;
 pub mod line_edit;
+pub mod refusal;
+pub mod rejection;
+pub mod row;
 pub mod taken;
 // spellbook:end files-of-a-folder

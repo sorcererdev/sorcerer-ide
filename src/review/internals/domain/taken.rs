@@ -75,8 +75,11 @@ impl Taken {
         let others: Vec<&HeldHunk> = now.iter().filter(|hunk| !left.contains(hunk)).collect();
         let is_alone = !others.iter().any(|hunk| hunk.is_touched_by(&place));
         (are_all_there && is_alone).then(|| {
-            let others = others.into_iter().map(|hunk| hunk.moved_by(&place));
-            down_the_file(others.chain(had).collect())
+            // By their side of the place and not by their line: two hunks with no new lines may be at one line.
+            let (below, above): (Vec<&HeldHunk>, Vec<&HeldHunk>) =
+                others.into_iter().partition(|hunk| hunk.is_below(&place));
+            let below = below.into_iter().map(|hunk| hunk.moved_by(&place));
+            above.into_iter().cloned().chain(had).chain(below).collect()
         })
     }
 
@@ -99,14 +102,9 @@ impl Taken {
     }
 }
 
-/// The hunks by their lines. One with no new lines stands above the line it is at.
-fn down_the_file(mut hunks: Vec<HeldHunk>) -> Vec<HeldHunk> {
-    hunks.sort_by_key(|hunk| (hunk.first_line, hunk.new_lines > 0));
-    hunks
-}
-
 /// The hunks of `before` and of `after` between the first and the last that was not only moved. One is only moved when the
-/// edit of `place` takes them there, and the edit back would take them back.
+/// edit of `place` takes them there, and the edit back would take them back. One that `place` touches, or that has no new
+/// lines and is right beside it, counts as changed: only the record says on which side of the others it was.
 fn those_changed(
     before: &[HeldHunk],
     after: &[HeldHunk],
@@ -114,7 +112,10 @@ fn those_changed(
 ) -> (Vec<HeldHunk>, Vec<HeldHunk>) {
     let back = place.back_at(place.first);
     let is_the_same = |(before, after): &(&HeldHunk, &HeldHunk)| {
-        before.moved_by(place) == **after && after.moved_by(&back) == **before
+        before.moved_by(place) == **after
+            && after.moved_by(&back) == **before
+            && !before.is_beside(place)
+            && !after.is_beside(&back)
     };
     let above = before.iter().zip(after).take_while(is_the_same).count();
     let (before, after) = (&before[above..], &after[above..]);

@@ -17,7 +17,7 @@ pub struct AgentSeen {
 pub struct AgentNow {
     pub agent: AgentSeen,
     /// What its client said it is, in one line, such as `claude-code 2.1.337`. `None` when it had said nothing by its
-    /// first change.
+    /// last change.
     pub client: Option<String>,
     /// When its first change was followed.
     pub first_change: SystemTime,

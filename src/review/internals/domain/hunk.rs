@@ -8,7 +8,7 @@ use crate::kernel::text::Text;
 use super::agent::AgentSeen;
 use super::line_edit::{LineEdit, equal_ends, lines_of};
 
-/// The number of a hunk: 1 for the first, and never used for another.
+/// The number of a hunk: 1 for the first of its file, and never used for another there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HunkNumber(pub u64);
 
@@ -98,6 +98,11 @@ impl HeldHunk {
     /// Whether `edit` puts lines exactly where this one has none.
     pub fn has_its_place_filled_by(&self, edit: &LineEdit) -> bool {
         self.new_lines == 0 && edit.taken == 0 && edit.first == self.first_line
+    }
+
+    /// Whether `edit` touches it, or it has no new lines and its place is where the lines that go begin or end.
+    pub fn is_beside(&self, edit: &LineEdit) -> bool {
+        self.is_touched_by(edit) || (self.new_lines == 0 && self.borders(edit))
     }
 
     /// Whether it is below `edit`, which does not touch it. One with no new lines stays above lines put at its place.

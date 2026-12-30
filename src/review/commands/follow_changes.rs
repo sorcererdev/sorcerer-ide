@@ -1,9 +1,8 @@
 //! The `follow_changes` command of the review feature: takes the hunks of each file through the changes that were announced.
 
-use crate::agents::queries::sessions::sessions;
-use crate::review::internals::domain::agent::{AgentNow, AgentSeen};
 use crate::review::internals::domain::held_review::Reviewed;
 use crate::review::main::Review;
+use crate::review::queries::to_review::about;
 use crate::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use crate::workspace::{ChangeMade, Event, FilePath};
 
@@ -40,20 +39,5 @@ fn with_those_missing(
             since.changes
         }
         _ => vec![change],
-    }
-}
-
-/// What is known of `agent`, which is of this run, as it makes its first change.
-pub(in crate::review) fn about(review: &Review, agent: AgentSeen) -> AgentNow {
-    let connected = sessions(&review.agents);
-    let session = connected
-        .into_iter()
-        .find(|session| session.number == agent.session);
-    AgentNow {
-        agent,
-        client: session
-            .and_then(|session| session.client)
-            .and_then(|client| client.in_one_line()),
-        first_change: review.clock.now(),
     }
 }

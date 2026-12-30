@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use crate::agents::main::Agents;
+use crate::documents::main::Documents;
 use crate::platform::adapters::system_clock::SystemClock;
 use crate::platform::ports::clock::Clock;
 use crate::review::internals::domain::held_review::HeldReview;
@@ -21,14 +22,16 @@ pub struct Review {
     pub(super) workspace: Arc<Workspace>,
     /// The sessions, which say what the client of an agent is.
     pub(super) agents: Arc<Agents>,
+    /// The documents, in whose history a reject is a step.
+    pub(super) documents: Arc<Documents>,
     pub(super) held: HeldReview,
 }
 
 impl Review {
     /// The feature as the running core uses it, with its real adapters.
-    pub fn real(workspace: Arc<Workspace>, agents: Arc<Agents>) -> Self {
+    pub fn real(workspace: Arc<Workspace>, agents: Arc<Agents>, documents: Arc<Documents>) -> Self {
         // Each port's real adapter.
-        Self::with(workspace, agents, Arc::new(SystemClock))
+        Self::with(workspace, agents, documents, Arc::new(SystemClock))
     }
 
     /// The feature with an in-memory double for every adapter, for tests: nothing touches the
@@ -37,16 +40,23 @@ impl Review {
     pub fn in_memory(
         workspace: Arc<Workspace>,
         agents: Arc<Agents>,
+        documents: Arc<Documents>,
         clock: Arc<dyn Clock>,
     ) -> Self {
-        Self::with(workspace, agents, clock)
+        Self::with(workspace, agents, documents, clock)
     }
 
-    fn with(workspace: Arc<Workspace>, agents: Arc<Agents>, clock: Arc<dyn Clock>) -> Self {
+    fn with(
+        workspace: Arc<Workspace>,
+        agents: Arc<Agents>,
+        documents: Arc<Documents>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
         Self {
             clock,
             workspace,
             agents,
+            documents,
             held: HeldReview::of_the_run(1),
         }
     }

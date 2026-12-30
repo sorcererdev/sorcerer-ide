@@ -16,8 +16,9 @@ short form.
   ports, adapters, commands, queries or platform. (`agents`' domain names `workspace`'s
   `SessionNumber`, and `documents`' its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`,
   `FileText`, `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`,
-  `TimeOfTheVersion` and `WholeLines`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `FilePath`,
-  `KEPT_CHANGES`, `LastChange` and `SessionNumber`; `spellbook check` does not see this exception.)
+  `TimeOfTheVersion` and `WholeLines`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`,
+  `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`;
+  `spellbook check` does not see this exception.)
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
 - **Only a `main.rs` names an adapter.** Commands and queries depend on port traits; the

@@ -1,15 +1,18 @@
 //! The hunks of one file, and what each change to the file does to them.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use crate::kernel::diff::diff;
 use crate::kernel::edit::Edit;
+use crate::kernel::hash::Version;
 use crate::kernel::text::Text;
 use crate::workspace::{Author, ChangeMade, ChangeNumber, KEPT_CHANGES, LastChange};
 
 use super::agent::AgentSeen;
-use super::hunk::{HeldHunk, Hunk, HunkNumbers};
-use super::line_edit::{LineEdit, Step, steps_of};
+use super::hunk::{HeldHunk, Hunk, HunkNumber, HunkNumbers};
+use super::line_edit::{LineEdit, Step, count_of_lines, steps_of};
+use super::rejection::{edits_that_turn_back, hunks_left};
 use super::taken::Taken;
 
 /// The hunks of a file, down the file, as they are after the change `followed`.
@@ -22,6 +25,9 @@ pub struct FileHunks {
     /// The live text then.
     text: Text,
     hunks: Vec<HeldHunk>,
+    /// Those that the next hunks get. Each file counts its own, so whoever takes a copy through the changes that wait
+    /// gives the hunks the same numbers as `follow_changes` does afterwards.
+    numbers: HunkNumbers,
     /// What each change that can be taken back did to the hunks, for as long as the workspace keeps the change.
     taken: BTreeMap<ChangeNumber, Taken>,
 }
@@ -46,12 +52,22 @@ impl FileHunks {
             followed: LastChange::NoneYet,
             text,
             hunks: Vec::new(),
+            numbers: HunkNumbers::default(),
             taken: BTreeMap::new(),
         }
     }
 
     pub fn followed(&self) -> LastChange {
         self.followed
+    }
+
+    /// The version of the live text.
+    pub fn version(&self) -> Version {
+        self.text.version()
+    }
+
+    pub fn count_of_lines(&self) -> usize {
+        count_of_lines(&self.text)
     }
 
     /// The hunks in which something differs from what is reviewed, down the file.
@@ -72,13 +88,17 @@ impl FileHunks {
     /// - A change that takes another back puts the hunks of its place back as they were before that one. Where something
     ///   else has changed the place since, what comes back is to review, under the names that the hunks there had. An
     ///   undo reviews nothing.
-    pub fn after(&self, change: &ChangeMade, run: u64, numbers: &mut HunkNumbers) -> FileHunks {
+    pub fn after(&self, change: &ChangeMade, run: u64) -> FileHunks {
         if self.followed.holds(change.number) {
             return self.clone();
         }
-        let before = self.at_the_text_before(change, numbers);
-        let hunks = before.hunks_after(change, run, numbers);
-        before.with_the_hunks_after(change, hunks)
+        let mut numbers = self.numbers;
+        let before = self.at_the_text_before(change, &mut numbers);
+        let hunks = before.hunks_after(change, run, &mut numbers);
+        FileHunks {
+            numbers,
+            ..before.with_the_hunks_after(change, hunks)
+        }
     }
 
     /// This at the text that `change` was made to. It is another one than this has only when changes were lost, and
@@ -123,8 +143,35 @@ impl FileHunks {
             followed: LastChange::Numbered(change.number),
             text: change.text.clone(),
             hunks,
+            numbers: self.numbers,
             taken: self.taken,
         }
+    }
+
+    /// This once a person accepted the hunks `chosen`: their new lines are reviewed.
+    pub fn accepted(&self, chosen: &BTreeSet<HunkNumber>) -> FileHunks {
+        let hunks = self.hunks.iter();
+        FileHunks {
+            hunks: hunks
+                .filter(|hunk| !chosen.contains(&hunk.number))
+                .cloned()
+                .collect(),
+            ..self.clone()
+        }
+    }
+
+    /// The edits of the live text that put the old lines of the hunks `chosen` in place of their new ones.
+    pub fn edits_that_reject(&self, chosen: &BTreeSet<HunkNumber>) -> Vec<(Range<usize>, String)> {
+        let hunks = self.hunks.iter();
+        let hunks: Vec<&HeldHunk> = hunks.filter(|hunk| chosen.contains(&hunk.number)).collect();
+        edits_that_turn_back(&hunks, &self.text)
+    }
+
+    /// This once the hunks `chosen` were rejected by `change`, which made the edits that `edits_that_reject` gave. It is
+    /// kept as what any change of a person did, so an undo of it has them again.
+    pub fn rejected(&self, chosen: &BTreeSet<HunkNumber>, change: &ChangeMade) -> FileHunks {
+        let left = hunks_left(&self.hunks, chosen);
+        self.clone().with_the_hunks_after(change, left)
     }
 }
 

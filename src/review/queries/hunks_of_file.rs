@@ -1,6 +1,5 @@
 //! The `hunks_of_file` query of the review feature: the hunks of a file that no person has reviewed.
 
-use crate::review::internals::domain::file_hunks::FileHunks;
 use crate::review::internals::domain::hunk::Hunk;
 use crate::review::main::Review;
 use crate::workspace::FilePath;
@@ -12,7 +11,5 @@ use crate::workspace::FilePath;
 ///
 /// A query changes nothing and never calls a command.
 pub fn hunks_of_file(review: &Review, file: &FilePath) -> Vec<Hunk> {
-    let reviewed = review.held.locked();
-    let hunks = reviewed.hunks_of(file);
-    hunks.map(FileHunks::to_review).unwrap_or_default()
+    review.held.locked().to_review_in(file)
 }

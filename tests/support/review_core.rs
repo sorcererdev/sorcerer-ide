@@ -11,11 +11,14 @@ use sorcerer_ide::agents::{Client, Grant};
 use sorcerer_ide::documents::commands::type_in_files::{TypeInFilesRequest, type_in_files};
 use sorcerer_ide::documents::{DocumentName, commands::follow_changes as documents_follow};
 use sorcerer_ide::kernel::hex_start::HexStart;
+use sorcerer_ide::review::commands::accept::accept;
 use sorcerer_ide::review::commands::follow_changes::follow_changes;
+use sorcerer_ide::review::commands::reject::{RejectRequest, Rejected, reject};
 use sorcerer_ide::review::main::Review;
 use sorcerer_ide::review::queries::hunks_of_file::hunks_of_file;
 use sorcerer_ide::review::queries::lines_to_review::{MarkedLines, lines_to_review};
-use sorcerer_ide::review::{AgentSeen, Hunk};
+use sorcerer_ide::review::queries::to_review::to_review;
+use sorcerer_ide::review::{AgentSeen, Decided, Hunk, Row, RowIs, RowSeen, ToReview};
 use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::queries::file_text::file_text;
@@ -61,9 +64,12 @@ impl ReviewCore {
             client: Client::cleaned("claude-code", "2.1"),
         };
         name_client(&agents, &named);
-        let workspace = Arc::clone(&core.workspace);
-        let review =
-            Review::in_memory(workspace, Arc::clone(&agents), Arc::clone(&clock) as Arc<_>);
+        let review = Review::in_memory(
+            Arc::clone(&core.workspace),
+            Arc::clone(&agents),
+            Arc::clone(&core.documents),
+            Arc::clone(&clock) as Arc<_>,
+        );
         ReviewCore {
             core,
             review,
@@ -153,6 +159,45 @@ impl ReviewCore {
         hunks
             .map(|hunk| (hunk.first_line, hunk.new.concat(), hunk.old.concat()))
             .collect()
+    }
+
+    pub fn to_review(&self) -> ToReview {
+        to_review(&self.review)
+    }
+
+    /// Every row of what is to review, whoever's it is.
+    pub fn rows(&self) -> Vec<Row> {
+        let groups = self.to_review().groups.into_iter();
+        groups.flat_map(|group| group.rows).collect()
+    }
+
+    /// The row of the definition `name`, or of the rest of the file for `""`.
+    pub fn row(&self, name: &str) -> Row {
+        let is_it = |row: &Row| match &row.what {
+            RowIs::Definition { name: its, .. } => its == name,
+            RowIs::RestOfFile => name.is_empty(),
+        };
+        let rows = self.rows();
+        let found = rows.iter().find(|row| is_it(row));
+        found
+            .unwrap_or_else(|| panic!("no row {name} in {rows:?}"))
+            .clone()
+    }
+
+    /// The person accepts `rows` as they read them.
+    pub fn accept(&self, rows: &[RowSeen]) -> Decided {
+        accept(&self.review, rows)
+    }
+
+    /// The person rejects `rows` as they read them, and it is followed.
+    pub fn reject(&self, rows: &[RowSeen]) -> Rejected {
+        let request = RejectRequest {
+            document: DocumentName::main(),
+            rows: rows.to_vec(),
+        };
+        let rejected = reject(&self.review, &request).unwrap();
+        self.follow();
+        rejected
     }
 }
 
