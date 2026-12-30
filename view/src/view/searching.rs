@@ -42,6 +42,9 @@ impl View {
         let Some(came_from) = self.search.came_from().cloned() else {
             return;
         };
+        if self.lists_the_lines() {
+            return;
+        }
         if !self.is_searching() {
             self.search = std::mem::take(&mut self.search).given_up();
         }
@@ -116,7 +119,7 @@ impl View {
         self.prompt().and_then(Prompt::text_to_find).is_some()
     }
 
-    fn where_the_person_is(&self) -> CameFrom {
+    pub(super) fn where_the_person_is(&self) -> CameFrom {
         let seen = self.document.first_line_seen();
         CameFrom {
             selections: self.selections.clone(),
@@ -135,7 +138,7 @@ impl View {
         self.document.look_for(sought);
     }
 
-    fn go_back_to(&mut self, came_from: &CameFrom) {
+    pub(super) fn go_back_to(&mut self, came_from: &CameFrom) {
         self.selections = came_from.selections.clone();
         if let Some(line) = came_from.first_line_seen.first() {
             self.document

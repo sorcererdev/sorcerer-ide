@@ -19,7 +19,8 @@ pub(crate) struct Places {
     pub(crate) text: Range<usize>,
     /// The rows of the list of keys: none while it is closed.
     pub(crate) keys: Range<usize>,
-    /// The rows of the list to add from, just above the status row: none while it is closed. The two lists are
+    /// The rows of the list that the prompt's line narrows, to add from or of the document's lines, just above
+    /// the status row: none while it is closed. It and the list of keys are
     /// never open at once.
     pub(crate) choices: Range<usize>,
     /// `None` in a window less than one row high.
@@ -135,7 +136,7 @@ fn aligned(keys: &[KeyHint], palette: &Palette) -> Vec<Vec<PaintedRun>> {
         .collect()
 }
 
-/// The list to add from in `rows` rows, a row for each of `choices`. When they are too few for them, those
+/// The list that the prompt's line narrows in `rows` rows, one for each of `choices`. When they are too few, those
 /// painted end at the chosen one or later, so that it is always seen: of 10 rows with the sixth chosen, 4 rows
 /// hold the third to the sixth. With none chosen they are the first.
 fn choice_rows(choices: &[Choice], rows: usize, palette: &Palette) -> Vec<Vec<PaintedRun>> {

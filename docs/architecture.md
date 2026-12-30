@@ -835,8 +835,10 @@ names them.
   size, that the window became the active one, the colors of a long block) and gives a `Frame`: the
   visible rows as runs of text in a
   color, the columns
-  selected in each row, the cursor (row, column and shape, or none), the open composition, what a begun
-  sequence of keys has typed, the key list and the prompt when open, the list to add from when it is open
+  selected in each row and those of each match of a search, the cursor (row, column and shape, or none), the open
+  composition, what a begun
+  sequence of keys has typed, the key list and the prompt when open, the list to add from or that of the document's
+  lines when one is open
   (at most 10 rows, those around the chosen one; the key list is not shown with it), and the status row. It
   gives the core's next request (`next_request`), and
   beside the frame **effects** (`next_effect`): what only the window can do, which is to put a text on
@@ -844,6 +846,7 @@ names them.
   (`ReadClipboard`: every paste asks, and waits until the
   window has said what it holds), to close the window, and to work out the colors of a long block while
   the keys go on (`ColorBlock`). Its parts:
+
   - the **copy** (`copy.rs`: it applies the changes the core pushes, and takes what it tells of the list of the
     blocks, each in the order of their numbers, and has the document read again when one is missing). It works
     out by itself whether a block is
@@ -918,8 +921,10 @@ names them.
     given, and it goes out again when the change closes or no cursor is on its line, so that no line of
     blanks is left (`view/given_indents.rs`);
   - the **view** itself (`view/`): `the_view.rs` (the value, the input it takes, the line),
-    `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs` and
-    `pasting.rs` (what the actions have it do), `composing.rs` and `given_indents.rs`;
+    `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs`, `pasting.rs`,
+    `searching.rs` and `listing_lines.rs` (what the actions have it do), `composing.rs` and
+    `given_indents.rs`;
+
   - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
     and pushes in the order the core sent them; `SocketCoreLink` speaks to the core's socket,
     `InProcessCoreLink` to a core built `in_memory()` in the same process (`InProcessCore` owns its
@@ -949,6 +954,21 @@ names them.
   again. Keys pressed while any of these is awaited are taken after it, in order; those typed for a block
   that does not come, or behind a refusal, edit nothing.
 
+  **The matches of a search follow from a block's text and from the search.** The search is one value
+  (`searching.rs`): the text accepted last, whether its matches are marked, and while a prompt of it is open the
+  place that the person came from. The matches of a block (`selections/matches.rs`) are kept beside its layout, so
+  after an edit they are found again in the new text and no list of them is moved. A line is searched as it is drawn,
+  without the hidden indentation, and a match is within one line. While the text is typed after `/` the view goes to
+  the first match at or after that place, and `prompt_cancel` goes back to it. `hide_matches` takes the marks away
+  and cannot run without them, so the built-in mapping has it on `escape`, below every other use of that key.
+
+  **The lines of the document are a list that is not kept.** `search_lines` opens a prompt whose line holds words,
+  and `line_list.rs` works out after each input which lines around the chosen one have them all. It stops when the
+  rows of the window are full. What the view holds is a place on the chosen line, which follows changes as a
+  selection does, so the rows are always of the text now and `prompt_accept` goes to the line that is shown as
+  chosen (`view/listing_lines.rs`). The core is asked nothing. The context `list` is `open` here too.
+
+
   **The menu of keys is the list of keys, shown because the keys that have begun have waited.** The view reads no
   clock: it numbers each wait, says which one it wants, and marks the keys when the window gives that number back
   (`Input::KeysHaveWaited`). The number of an earlier wait changes nothing. A key that goes on with the sequence
@@ -958,7 +978,6 @@ names them.
   and leaves the text at least 3; the menu takes at most 12. The view works that out (`KeyListState::most_rows`)
   and the frame says it (`key_rows`), so the window has no limit of its own. `hide_keys` closes a list opened by
   hand and cannot run without one, so the built-in mapping has it on `escape`, above what `escape` does otherwise.
-
 
   **One request is in flight at a time, and only the core's text is shown.** A key that types asks the core
   for the edit, and the text changes when the core has made it. What the view has of a block is two facts,

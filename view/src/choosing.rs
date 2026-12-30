@@ -231,13 +231,13 @@ fn words_of(node: &WireNodeToAdd) -> Cow<'_, str> {
 }
 
 /// `fixed_clock.rs` for `src/platform/adapters/fixed_clock.rs`.
-fn last_part(path: &str) -> &str {
+pub(crate) fn last_part(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
 /// The places, of `count`, that are shown so that `chosen` is among them, in the middle where there are rows
 /// on both sides: 7 to 16 for place 12 of 25.
-fn shown_around(chosen: usize, count: usize) -> Range<usize> {
+pub(crate) fn shown_around(chosen: usize, count: usize) -> Range<usize> {
     let last_top = count.saturating_sub(CHOICE_ROWS);
     let top = chosen.saturating_sub(CHOICE_ROWS / 2).min(last_top);
     top..count.min(top + CHOICE_ROWS)

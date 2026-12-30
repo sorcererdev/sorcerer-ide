@@ -243,6 +243,10 @@ fn a_search_by(chance: &mut Chance) -> Vec<String> {
         "d n",
         "d / e enter",
         "escape",
+        "space s s o enter",
+        "space s s down down enter",
+        "space s s n ctrl-n escape",
+        "v space s s f enter escape",
     ];
     let keys = searches[chance.below(searches.len())].split(' ');
     keys.map(str::to_string).collect()

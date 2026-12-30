@@ -53,6 +53,7 @@ keys."l" = "move right"
 keys."w" = "move next_word_start"
 keys."space x" = { do = "remove_from_document", name = "remove this block" }
 keys."space w" = { do = "save", name = "save" }
+keys."space s s" = { do = "search_lines", name = "search: lines" }
 keys."b" = "move previous_word_start"
 keys."e" = "move next_word_end"
 keys."v" = "set mode visual"
@@ -274,7 +275,7 @@ keys."enter" = "prompt_accept"
 keys."escape" = "prompt_cancel"
 keys."backspace" = "prompt_delete_back"
 
-# The list to add from, whose line is the prompt's: the keys above are its keys too.
+# The list to add from and that of the lines, whose line is the prompt's: the keys above are their keys too.
 [[layer]]
 when = "list == open"
 keys."ctrl-n" = "choose_next"

@@ -10,6 +10,7 @@ pub mod frame;
 pub mod input;
 pub mod key_target;
 pub mod layout;
+pub mod line_list;
 pub mod narrowed;
 pub mod opening;
 pub mod out_of_date;

@@ -209,6 +209,8 @@ pub enum Action {
     AskAction,
     /// Opens the prompt for a text to look for, which is found as it is typed.
     Search,
+    /// Opens the list of the document's lines, which the prompt's line narrows to those with every word of it.
+    SearchLines,
     /// Takes away the marks of what was looked for. It cannot run while there are none.
     HideMatches,
     /// Text for the prompt while it is open, and otherwise for the document. `None` until a
@@ -265,6 +267,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("hide_keys", Action::HideKeys),
     ("ask_action", Action::AskAction),
     ("search", Action::Search),
+    ("search_lines", Action::SearchLines),
     ("hide_matches", Action::HideMatches),
     ("insert_clipboard", Action::InsertClipboard),
     ("prompt_accept", Action::PromptAccept),
@@ -532,6 +535,7 @@ impl Action {
             | Action::HideKeys
             | Action::AskAction
             | Action::Search
+            | Action::SearchLines
             | Action::HideMatches
             | Action::PromptAccept
             | Action::PromptCancel

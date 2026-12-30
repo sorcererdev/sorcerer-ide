@@ -50,6 +50,7 @@ fn after_a_pause_the_menu_has_the_keys_that_go_on() {
         "space a",
         "space x",
         "space w",
+        "space s s",
         "space > >",
         "space < <",
     ];
@@ -169,6 +170,7 @@ fn the_menu_has_the_names() {
         "add a block",
         "remove this block",
         "save",
+        "search: lines",
         "shift right",
         "shift left",
     ];

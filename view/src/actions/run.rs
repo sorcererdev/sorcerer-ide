@@ -14,6 +14,7 @@ use crate::changes::{EditOn, FirstEdit, Recording};
 use crate::choosing::Accepted;
 use crate::effect::Effect;
 use crate::exchange::Way;
+use crate::line_list::LinesAround;
 use crate::prompt::Prompt;
 use crate::register::is_a_register;
 use crate::selections::selection::Selection;
@@ -73,6 +74,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::HideKeys
         | Action::AskAction
         | Action::Search
+        | Action::SearchLines
         | Action::HideMatches
         | Action::InsertText(_)
         | Action::InsertClipboard
@@ -136,12 +138,16 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Quit => true,
         Action::HideKeys => view.has_the_key_list_open(),
         Action::HideMatches => view.marks_the_matches(),
-        Action::AskAction | Action::Search | Action::AddToDocument => view.prompt().is_none(),
+        Action::AskAction | Action::Search | Action::SearchLines | Action::AddToDocument => {
+            view.prompt().is_none()
+        }
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
             view.prompt().is_some()
         }
-        Action::ChooseNext | Action::ChoosePrevious => view.is_choosing(),
+        Action::ChooseNext | Action::ChoosePrevious => {
+            view.prompt().is_some_and(Prompt::has_a_list)
+        }
     }
 }
 
@@ -180,6 +186,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::HideKeys
         | Action::AskAction
         | Action::Search
+        | Action::SearchLines
         | Action::HideMatches
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -378,6 +385,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::HideKeys
         | Action::AskAction
         | Action::Search
+        | Action::SearchLines
         | Action::HideMatches
         | Action::InsertText(_)
         | Action::InsertClipboard
@@ -437,6 +445,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::HideKeys
         | Action::AskAction
         | Action::Search
+        | Action::SearchLines
         | Action::HideMatches
         | Action::PromptAccept
         | Action::PromptCancel
@@ -538,9 +547,11 @@ impl ToAnOperator<'_> {
             | Action::HideMatches
             | Action::ScrollWithWheel => ToAnOperator::NoMatter,
             // What is typed after `d /` is a text to look for. Run as commands it would change the document.
-            Action::Cancel | Action::Search | Action::PlaceCursor | Action::DragSelection => {
-                ToAnOperator::GiveUpFirst
-            }
+            Action::Cancel
+            | Action::Search
+            | Action::SearchLines
+            | Action::PlaceCursor
+            | Action::DragSelection => ToAnOperator::GiveUpFirst,
             Action::Collapse(_)
             | Action::Operator(_)
             | Action::Copy
@@ -610,6 +621,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::HideKeys => view.close_the_key_list(),
         Action::AskAction => view.set_prompt(Some(Prompt::default())),
         Action::Search => view.begin_a_search(),
+        Action::SearchLines => view.open_the_list_of_lines(),
         Action::HideMatches => view.hide_the_matches(),
         Action::InsertText(text) => {
             let text = text.as_deref().unwrap_or_default();
@@ -625,10 +637,14 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::AddToDocument => return view.open_the_list_to_add_from(),
         Action::RemoveFromDocument => return view.take_the_block_out(),
         Action::ChooseNext => {
-            change_the_prompt(view, |prompt| Some(prompt.with_the_next_chosen()));
+            choose_a_row(view, LinesAround::next, Prompt::with_the_next_chosen);
         }
         Action::ChoosePrevious => {
-            change_the_prompt(view, |prompt| Some(prompt.with_the_previous_chosen()));
+            choose_a_row(
+                view,
+                LinesAround::previous,
+                Prompt::with_the_previous_chosen,
+            );
         }
         Action::PlaceCursor => view.place_the_cursor(),
         Action::DragSelection => view.drag_the_selections(),
@@ -667,16 +683,34 @@ fn change_the_prompt(view: &mut View, changed: impl FnOnce(Prompt) -> Option<Pro
 
 /// Takes the chosen row where the prompt's line narrows the list to add from, and otherwise runs the line.
 ///
-/// A file has its nodes listed. A node is added, and the list closes. With no row chosen nothing is done.
+/// A file has its nodes listed. A node is added, and the list closes. With no row chosen nothing is done. The line
+/// of a search is looked for, and in the list of the document's lines the cursor goes to the chosen one.
 fn accept_the_prompt(view: &mut View) -> Ran {
     if view.is_searching() {
         return view.accept_the_search();
+    }
+    if view.lists_the_lines() {
+        return view.go_to_the_chosen_line();
     }
     match view.prompt().and_then(Prompt::accepted) {
         None => run_the_line(view),
         Some(Accepted::Nothing) => Ran::GoesOn,
         Some(Accepted::AFile(file)) => view.list_the_nodes_of(file),
         Some(Accepted::ANode { file, node }) => view.add_the_node(file, node),
+    }
+}
+
+/// Chooses the next row of the list that is open: `in_the_text` of the document's lines, `to_add` of the list to add
+/// from.
+fn choose_a_row(
+    view: &mut View,
+    in_the_text: fn(&LinesAround) -> Option<usize>,
+    to_add: fn(Prompt) -> Prompt,
+) {
+    if view.lists_the_lines() {
+        view.choose_the_line(in_the_text);
+    } else {
+        change_the_prompt(view, |prompt| Some(to_add(prompt)));
     }
 }
 

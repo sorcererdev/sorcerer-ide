@@ -1,6 +1,7 @@
 //! The search in the document: the text that was looked for last, whether its matches are marked, and while a
 //! search is typed where the person came from.
 
+use crate::selections::position::Position;
 use crate::selections::selection_set::SelectionSet;
 
 /// The search. Which matches there are is no part of it: that follows from it and from the text of each block, and
@@ -14,6 +15,9 @@ pub(crate) struct Search {
     text: Option<String>,
     marks: Marks,
     came_from: Option<CameFrom>,
+    /// A cursor on the line that a person moved the choice to in the list of lines, for the reason that the first
+    /// line in the window is one. `None` while the choice was not moved, which is then the cursor's own line.
+    chosen_line: Option<SelectionSet>,
 }
 
 /// Whether the matches of the last text are marked, while no other is typed.
@@ -51,7 +55,7 @@ impl Search {
         Search {
             text: Some(text),
             marks: Marks::Shown,
-            came_from: None,
+            ..self.given_up()
         }
     }
 
@@ -59,6 +63,7 @@ impl Search {
     pub(crate) fn given_up(self) -> Search {
         Search {
             came_from: None,
+            chosen_line: None,
             ..self
         }
     }
@@ -90,6 +95,20 @@ impl Search {
         self.came_from.as_ref()
     }
 
+    /// With the choice in the list of lines moved to the line of `place`.
+    pub(crate) fn with_the_line_chosen(self, place: Position) -> Search {
+        Search {
+            chosen_line: Some(SelectionSet::empty_at(place)),
+            ..self
+        }
+    }
+
+    /// A place on the line that the choice was moved to, wherever that line is now.
+    pub(crate) fn chosen_line(&self) -> Option<Position> {
+        let place = self.chosen_line.as_ref()?.first()?;
+        Some(place.head())
+    }
+
     /// The same with the places it holds where `moved` has them, now that the text or the blocks are others.
     pub(crate) fn with_its_places(&self, moved: impl Fn(&SelectionSet) -> SelectionSet) -> Search {
         let came_from = self.came_from.as_ref().map(|came_from| CameFrom {
@@ -99,6 +118,7 @@ impl Search {
         });
         Search {
             came_from,
+            chosen_line: self.chosen_line.as_ref().map(moved),
             ..self.clone()
         }
     }

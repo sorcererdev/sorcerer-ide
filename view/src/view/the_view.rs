@@ -86,6 +86,8 @@ pub struct View {
     /// The lines of the list while it is open, as the last input left them. They are worked out once
     /// for each input and not for each frame: on a very long document that takes long.
     listed_keys: Option<Vec<KeyHint>>,
+    /// What is shown of the list of the document's lines while it is open. It is kept for the same reason.
+    listed_lines: Option<Choices>,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pub(super) pointed: Option<Pointed>,
     /// The composition that is open: text drawn at the cursor and not yet typed.
@@ -136,6 +138,7 @@ impl View {
             effects: VecDeque::new(),
             key_list: KeyListState::default(),
             listed_keys: None,
+            listed_lines: None,
             pointed: None,
             composition: None,
         }
@@ -201,7 +204,7 @@ impl View {
     fn go_on_after_an_input(&mut self) {
         loop {
             self.refuse_an_edit_of_a_text_out_of_date();
-            self.refresh_key_list();
+            self.refresh_the_open_list();
             let Some((next, key_target)) = self.next_in_line() else {
                 break;
             };
@@ -634,10 +637,11 @@ impl View {
     }
 
     /// The lines of the list of keys: while a person has it open, and as the menu, once the keys that have begun
-    /// have waited. The list to add from takes its place.
+    /// have waited. A list that the prompt's line narrows takes its place.
     fn lines_of_the_key_list(&self) -> Option<Vec<KeyHint>> {
         let is_shown = self.key_list == KeyListState::Open || self.the_menu_is_open();
-        (is_shown && !self.is_choosing()).then(|| self.key_hints())
+        let has_another = self.prompt().is_some_and(Prompt::has_a_list);
+        (is_shown && !has_another).then(|| self.key_hints())
     }
 
     /// Whether the keys that have begun have waited, so that what goes on with them is shown.
@@ -646,14 +650,15 @@ impl View {
         keys.is_some_and(PendingKeys::have_waited)
     }
 
-    /// Works out the open list as an input or an action has left things, and makes room for
-    /// it: that of keys, or that to add from. Every frame until the next input shows this list.
-    fn refresh_key_list(&mut self) {
+    /// Works out the open list as an input or an action has left things, and makes room for it: that of keys, or one
+    /// that the prompt's line narrows. Every frame until the next input shows this list.
+    fn refresh_the_open_list(&mut self) {
         self.listed_keys = self.lines_of_the_key_list();
+        self.listed_lines = self.choices_of_lines();
         self.make_room_for_the_open_list();
     }
 
-    /// Gives the open list, of keys or to add from, the rows it now needs, as far as it may have them,
+    /// Gives the open list, whichever it is, the rows it now needs, as far as it may have them,
     /// and the text the rest. Anything an input changes can make the list longer or shorter, so this comes after
     /// each one. A cursor that was among the rows shown stays among them, if any are left.
     fn make_room_for_the_open_list(&mut self) {
@@ -669,9 +674,11 @@ impl View {
         lines.min(self.key_list.most_rows(self.document.window_height()))
     }
 
-    /// What is shown of the list to add from, while it is open.
+    /// What is shown of the list that the prompt's line narrows, while there is one.
     fn choices(&self) -> Option<Choices> {
-        self.prompt()?.choices()
+        self.listed_lines
+            .clone()
+            .or_else(|| self.prompt()?.choices())
     }
 
     /// Where the first head is, which the window keeps in view when it has fewer rows for the text.

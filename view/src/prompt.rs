@@ -1,5 +1,5 @@
-//! The prompt: one line in which a person types the action to run, what narrows the list to add from, or the text
-//! to look for.
+//! The prompt: one line in which a person types the action to run, what narrows the list to add from
+//! or that of the document's lines, or the text to look for.
 
 use sorcerer_ide::protocol::messages::WireNodeToAdd;
 
@@ -10,9 +10,9 @@ use crate::keys::mapping::Mapping;
 
 /// The line typed so far, without the key that opened the prompt. It is empty to begin with.
 ///
-/// The line asks for an action, it is looked for in the document, or it narrows a list, which is then part of the
-/// prompt: so the list is open only while its line is, and the row that is chosen is always one that the line
-/// leaves.
+/// The line asks for an action, it is looked for in the document, or it narrows a list. A list is
+/// open only while the line is, and the row that is chosen is always one that the line leaves. The list of the
+/// document's lines follows from the line and the text of the document, and only the one to add from is kept here.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Prompt {
     line: String,
@@ -26,6 +26,8 @@ enum AsksFor {
     AnAction,
     ABlockToAdd(Choosing),
     AText,
+    /// A line of the document. Its list is no part of the prompt, as it follows from the text of the document.
+    ALine,
 }
 
 impl Prompt {
@@ -45,6 +47,14 @@ impl Prompt {
         }
     }
 
+    /// The prompt whose line narrows the list of the document's lines. Nothing is typed yet.
+    pub(crate) fn listing_lines() -> Prompt {
+        Prompt {
+            line: String::new(),
+            asks_for: AsksFor::ALine,
+        }
+    }
+
     pub fn line(&self) -> &str {
         &self.line
     }
@@ -54,7 +64,7 @@ impl Prompt {
         match self.asks_for {
             AsksFor::AnAction => ":",
             AsksFor::AText => "/",
-            AsksFor::ABlockToAdd(_) => "",
+            AsksFor::ABlockToAdd(_) | AsksFor::ALine => "",
         }
     }
 
@@ -62,13 +72,26 @@ impl Prompt {
     pub(crate) fn list(&self) -> Option<&Choosing> {
         match &self.asks_for {
             AsksFor::ABlockToAdd(list) => Some(list),
-            AsksFor::AnAction | AsksFor::AText => None,
+            AsksFor::AnAction | AsksFor::AText | AsksFor::ALine => None,
         }
     }
 
     /// The line where it is looked for, and `None` where it asks for something else.
     pub(crate) fn text_to_find(&self) -> Option<&str> {
         (self.asks_for == AsksFor::AText).then_some(&self.line)
+    }
+
+    /// The line where it narrows the list of the document's lines, and `None` where it asks for something else.
+    pub(crate) fn words_of_a_line(&self) -> Option<&str> {
+        (self.asks_for == AsksFor::ALine).then_some(&self.line)
+    }
+
+    /// Whether the line narrows a list, whichever.
+    pub(crate) fn has_a_list(&self) -> bool {
+        match self.asks_for {
+            AsksFor::ABlockToAdd(_) | AsksFor::ALine => true,
+            AsksFor::AnAction | AsksFor::AText => false,
+        }
     }
 
     /// The prompt with `text` added at the end of its line: `mo` with `v` is `mov`.

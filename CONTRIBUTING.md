@@ -133,6 +133,13 @@ A new line begins as deep as the line above it, and one level deeper after an op
 lines by a level: `>>`, `3>>`, `>j`, or a selection, which stays selected. `space > >` and `space < <` do it to the
 line. How wide a level is, the window reads off each block.
 
+`/` looks for a text in the whole document as you type it. Every match is marked, and the cursor goes to the first one
+at or after it. `enter` stays there, and `escape` goes back to where you were. `n` and `N` go to the next match and to
+the one before, around the ends of the document. A text with no capital finds both cases. `escape` takes the marks away
+once there is nothing else for it to give up. `space s s` lists the lines of the document. What you type leaves those
+that have every word of it, in any order. `ctrl-n` and `ctrl-p` or the arrows choose a line, `enter` goes to it, and
+`escape` changes nothing.
+
 A document is a list of blocks, and each is one node of a file, or a whole file. In the window:
 
 - `space a` opens the list of the repository's files. The letters you type narrow it. `ctrl-n` or the down
@@ -218,8 +225,9 @@ when = "mode == insert and prompt == closed"
 keys."j k" = ["move left", "set mode normal"]
 ```
 
-The built-in mapping does not bind `j k`. With the file above it is not bound in the prompt either, so there, and in
-the list to add from, `j k` types `jk`. To close the prompt and the list with it as `escape` does, add this layer:
+The built-in mapping does not bind `j k`. With the file above it is not bound in the prompt either, so there, in a
+search and in both lists, `j k` types `jk`. To close the prompt and a list with it as `escape` does, add this layer:
+
 
 ```toml
 [[layer]]

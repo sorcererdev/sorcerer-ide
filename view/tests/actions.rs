@@ -108,6 +108,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::HideKeys,
         Action::AskAction,
         Action::Search,
+        Action::SearchLines,
         Action::HideMatches,
         Action::InsertText(None),
         Action::InsertText(Some("x".to_string())),

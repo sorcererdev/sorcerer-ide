@@ -102,6 +102,11 @@ static REGISTRY: &[Entry] = &[
         "Finds a text as it is typed, and marks all its matches.",
     ),
     entry(
+        "search_lines",
+        "",
+        "Lists the lines with every word that is typed, to go to one.",
+    ),
+    entry(
         "hide_matches",
         "",
         "Takes away the marks of what was looked for.",

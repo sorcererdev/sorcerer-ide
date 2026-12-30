@@ -5,6 +5,7 @@ pub mod composing;
 pub mod for_actions;
 pub mod from_core;
 pub mod given_indents;
+pub mod listing_lines;
 pub mod operators;
 pub mod pasting;
 pub mod searching;

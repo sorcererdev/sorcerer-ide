@@ -64,7 +64,8 @@ pub struct Frame {
     /// What the window shows before `prompt`: `:` for an action, `/` for a text to look for, and nothing with
     /// `choices`, which have a label. Empty while no prompt is open.
     pub prompt_mark: &'static str,
-    /// The list to add from, while it is open. The prompt's line narrows it, and `rows` leaves its rows free.
+    /// The list to add from or that of the document's lines, while one is open. The prompt's line narrows it, and
+    /// `rows` leaves its rows free.
     pub choices: Option<Choices>,
     /// The composition that is open, to draw at the cursor, or in the prompt's line while that is open. It
     /// is no part of the rows: copying text never takes it.
@@ -75,17 +76,20 @@ pub struct Frame {
     pub typed_so_far: Option<String>,
 }
 
-/// The list to add from as the window shows it: the files, or the nodes of one of them.
+/// A list that the prompt's line narrows, as the window shows it: the files to add from, the nodes of one of them,
+/// or the lines of the document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choices {
-    /// What the prompt's line is shown after: `add: `, or `add: fixed_clock.rs > ` for the nodes of a file.
+    /// What the prompt's line is shown after: `add: `, `add: fixed_clock.rs > ` for the nodes of a file, or
+    /// `lines: `.
     pub label: String,
     /// At most `CHOICE_ROWS`, those around the chosen one, top first. There is none where the line leaves
     /// none, or the core has not given them yet.
     pub rows: Vec<Choice>,
 }
 
-/// One row of the list to add from: a path, or `function_item  fn now(&self) -> SystemTime {`.
+/// One row of such a list: a path, `function_item  fn now(&self) -> SystemTime {`, or
+/// `fixed_clock.rs  36    self.time`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub text: String,

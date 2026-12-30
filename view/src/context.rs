@@ -70,10 +70,10 @@ impl Context {
     }
 
     /// This context with `prompt` at `open` when there is a prompt, and else at `closed`. `list` is `open`
-    /// too when the prompt's line narrows the list to add from.
+    /// too when the prompt's line narrows a list: the one to add from, or that of the document's lines.
     pub fn with_the_prompt(&self, prompt: Option<&Prompt>) -> Context {
         let open_or_closed = |is_open| if is_open { "open" } else { "closed" };
-        let has_a_list = prompt.and_then(Prompt::list).is_some();
+        let has_a_list = prompt.is_some_and(Prompt::has_a_list);
         self.with_the_editors(&[
             ("prompt", open_or_closed(prompt.is_some())),
             ("list", open_or_closed(has_a_list)),
