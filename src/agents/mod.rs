@@ -18,3 +18,4 @@ pub use internals::domain::program_said::{
 pub use internals::domain::program_start::{ConversationId, NotStarted};
 pub use internals::domain::session::SessionNow;
 pub use internals::domain::ticket::Ticket;
+pub use internals::domain::who_it_is::WhoItIs;

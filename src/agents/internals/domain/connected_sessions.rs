@@ -11,6 +11,7 @@ use super::expected_sessions::{ExpectedSessions, SessionIs};
 use super::grant::{Grant, Permission};
 use super::session::{NamedBy, Session, SessionNow};
 use super::ticket::Ticket;
+use super::who_it_is::WhoItIs;
 
 /// The sessions connected, by number, and the number the next session gets. A number is never
 /// given twice in one run, so closing the last session does not free its number.
@@ -26,6 +27,8 @@ struct Held {
     /// What each session is called, also of those that are closed: what an agent changed is listed under its name
     /// later too.
     clients: BTreeMap<SessionNumber, Client>,
+    /// Who each session is, whatever it is called, also of those that are closed.
+    who: BTreeMap<SessionNumber, WhoItIs>,
     next_number: SessionNumber,
 }
 
@@ -45,6 +48,7 @@ impl Default for ConnectedSessions {
                 sessions: BTreeMap::new(),
                 expected: ExpectedSessions::default(),
                 clients: BTreeMap::new(),
+                who: BTreeMap::new(),
                 next_number: SessionNumber::FIRST,
             }),
         }
@@ -52,24 +56,36 @@ impl Default for ConnectedSessions {
 }
 
 impl ConnectedSessions {
-    /// Connects a session at `at` and gives its number: 1 for the first, then 2, and so on.
-    pub fn open(&self, at: SystemTime, may_call: Grant) -> SessionNumber {
+    /// Connects a session at `at` and gives its number: 1 for the first, then 2, and so on. `drawn` are random bytes.
+    pub fn open(&self, at: SystemTime, may_call: Grant, drawn: [u8; 16]) -> SessionNumber {
         let mut held = self.locked();
         let number = held.next_number;
         held.next_number = number.next();
         held.sessions
             .insert(number, Session::connected(at, may_call));
+        held.who.insert(number, WhoItIs::just_opened(drawn));
         number
     }
 
     /// Records what the client of session `number` says it is. Does nothing when that session
-    /// is not connected, or has its name from the core.
+    /// is not connected. One that has its name from the core keeps it, and `who_is` gives the program all the same.
     pub fn name(&self, number: SessionNumber, client: Client) {
         let mut held = self.locked();
-        let session = held.sessions.get(&number);
-        if session.is_some_and(|session| session.named_by == NamedBy::ItsClient) {
+        let Some(session) = held.sessions.get(&number) else {
+            return;
+        };
+        let named_by = session.named_by;
+        if let Some(who) = held.who.get_mut(&number) {
+            *who = who.whose_client_is(&client);
+        }
+        if named_by == NamedBy::ItsClient {
             held.clients.insert(number, client);
         }
+    }
+
+    /// Who session `number` is, connected or not. `None` for a number never given.
+    pub fn who_is(&self, number: SessionNumber) -> Option<WhoItIs> {
+        self.locked().who.get(&number).cloned()
     }
 
     /// What session `number` is called, connected or not. `None` when nobody ever said.

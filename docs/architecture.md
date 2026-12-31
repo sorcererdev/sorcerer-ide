@@ -392,6 +392,12 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   counted too, gives none, and so do the ignored files straight in one kept folder when there are more than 1,000 (a rule
   `data/*`). A file made here that is not saved counts as kept, as there is nothing on the disk yet to ask the rules
   about. The query `file_to_git` says of one path what it is to Git, if a file is there. None of them reads a file.
+- **What the rules say of a path is asked apart from what is there.** `by_the_rules_of_git` is for one who must never take
+  up an ignored file. It gives `Ignored` for a new `.env` that nobody saved, and for a path in an ignored folder that is
+  not there either. A walk finds only what is there, so the adapter `DiskFiles` reads the rules of each folder on the way
+  itself (`git_rules.rs`), in the order of the walk; a test holds the two against each other. Where the disk takes `.env`
+  and `.ENV` for one name, a rule holds in any case. Rules that cannot be read are a refusal, never `Kept`. A tracked file
+  that matches a rule counts as ignored.
 - **A node is found again by its mark** (`NodeMark`): its kind, its first line, its hash, and its rank
   among the nodes like it. Ranks are counted over the nodes that fill whole lines (`MarkedNodes`), both
   when a mark is made and when it is looked for. It is done in two parts. The query `marked_file` gives an
@@ -556,6 +562,10 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   name and version are text from outside: `Client::cleaned` is the only way to make one, and it
   keeps 64 characters each and drops anything that is not a letter, a digit, a dot, a dash or a
   space. What the client says decides nothing; the session is the connection.
+- **Who a session is, for good** (`who_is_session`): the name of its program, as the client said it, and 16 random bytes that
+  were drawn when it opened. A number is used again after the next start of the core, and the name that a person reads of
+  a task has their words in it, so neither may be written down for good. The program is known for a task's session too, and
+  after the session has closed. A client that never said its name is `agent`.
 - **A ticket** tells the core which session is that of a program that it started itself. `expect_session` gives
   one out, with the name that the session is to have: 32 hex digits from the `RandomBytes` port of `platform/`.
   The program's bridge gets it on its command line (`sorcerer-ide tools --task 9f0c4e…`) and sends it as the first line

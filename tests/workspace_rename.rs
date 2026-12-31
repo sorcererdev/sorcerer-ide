@@ -146,10 +146,11 @@ fn discard(workspace: &Workspace, path: &str) {
     discard_edits(workspace, &request).unwrap();
 }
 
-fn renamed(from: &str, to: &str) -> Event {
+fn renamed(from: &str, to: &str, text: &str) -> Event {
     Event::FileRenamed {
         from: file(from),
         to: file(to),
+        text: Text::new(text),
         author: Author::Person,
     }
 }
@@ -194,7 +195,7 @@ fn step_5_of_the_example() {
 
     assert_eq!(
         events,
-        Ok(vec![renamed(CLOCK_PATH, "tests/fixed_clock.rs")])
+        Ok(vec![renamed(CLOCK_PATH, "tests/fixed_clock.rs", CLOCK_D)])
     );
     assert_eq!(disk.read(CLOCK_PATH), None);
     assert_eq!(disk.read("tests/fixed_clock.rs").as_deref(), Some(CLOCK_D));
@@ -216,10 +217,10 @@ fn step_5_of_the_example() {
 }
 
 #[test]
-fn unsaved_edits_stay_unsaved() {
+fn a_rename_tells_the_text_with_what_is_not_saved() {
     let (workspace, disk) = workspace_with_an_unsaved_edit();
 
-    assert_eq!(rename(&workspace, A, B), Ok(vec![renamed(A, B)]));
+    assert_eq!(rename(&workspace, A, B), Ok(vec![renamed(A, B, EDITED)]));
 
     assert_eq!(disk.read(A), None);
     assert_eq!(disk.read(B).as_deref(), Some(A_TEXT));
@@ -235,7 +236,7 @@ fn a_file_never_saved_is_renamed_in_the_core() {
     let (workspace, disk) = Workspace::in_memory();
     create(&workspace, A, A_TEXT);
 
-    assert_eq!(rename(&workspace, A, B), Ok(vec![renamed(A, B)]));
+    assert_eq!(rename(&workspace, A, B), Ok(vec![renamed(A, B, A_TEXT)]));
 
     assert_eq!((disk.read(A), disk.read(B)), (None, None));
     assert_eq!(all_nodes(&workspace, A), Err(no_such_file(A)));
@@ -249,7 +250,7 @@ fn a_file_never_saved_is_renamed_in_the_core() {
 fn a_file_not_open_is_not_opened() {
     let (workspace, disk) = workspace_with(A, A_TEXT);
 
-    assert_eq!(rename(&workspace, A, B), Ok(vec![renamed(A, B)]));
+    assert_eq!(rename(&workspace, A, B), Ok(vec![renamed(A, B, A_TEXT)]));
 
     assert_eq!(disk.read(A), None);
     assert_eq!(disk.read(B).as_deref(), Some(A_TEXT));
@@ -287,7 +288,7 @@ fn a_disk_change_comes_first_in_the_events() {
                 2,
                 Author::Disk
             ),
-            renamed(A, B),
+            renamed(A, B, OTHER_TEXT),
         ])
     );
     assert_eq!(text_now(&workspace, B), OTHER_TEXT);
@@ -1188,9 +1189,8 @@ fn a_change_of_case() {
 
     assert_eq!(
         rename(&workspace, "readme.md", "README.md"),
-        Ok(vec![renamed("readme.md", "README.md")])
+        Ok(vec![renamed("readme.md", "README.md", "# Title\n")])
     );
-
     assert_eq!(disk.read("readme.md"), None);
     assert_eq!(disk.read("README.md").as_deref(), Some("# Title\n"));
 }

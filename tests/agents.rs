@@ -18,6 +18,7 @@ use sorcerer_ide::agents::queries::may_call::{MayCallRequest, may_call};
 use sorcerer_ide::agents::queries::name_of_session::name_of_session;
 use sorcerer_ide::agents::queries::session_of_ticket::session_of_ticket;
 use sorcerer_ide::agents::queries::sessions::sessions;
+use sorcerer_ide::agents::queries::who_is_session::who_is_session;
 use sorcerer_ide::agents::{Claimed, Client, Grant, Permission, Ticket};
 use sorcerer_ide::workspace::SessionNumber;
 use support::MovedClock;
@@ -248,6 +249,66 @@ fn a_ticket_is_not_shown_to_a_developer_and_two_are_never_the_same() {
     assert_eq!(first.digits().len(), 32);
     assert_eq!(format!("{first:?}"), "Ticket(..)");
     assert_eq!(Ticket::read(first.digits()), Some(first));
+}
+
+/// The client `name` of `session` says what it is.
+fn says(agents: &Agents, session: SessionNumber, name: &str) {
+    let client = Client::cleaned(name, "2.1");
+    name_client(agents, &NameClientRequest { session, client });
+}
+
+#[test]
+fn a_session_of_a_task_is_still_known_by_its_program() {
+    let agents = agents_on(&Arc::new(MovedClock::at_seconds(1_000)));
+    let ticket = expect_session(&agents, "task 2  don't touch `now`");
+    let session = open_any(&agents);
+    assert_eq!(claims(&agents, session, &ticket), Claimed::Yes);
+
+    says(&agents, session, "claude-code");
+
+    let who = who_is_session(&agents, session).unwrap();
+    assert_eq!(who.program, "claude-code");
+    let name = name_of_session(&agents, session);
+    assert_eq!(name.as_deref(), Some("task 2  don't touch `now`"));
+}
+
+#[test]
+fn two_sessions_of_one_program_are_two() {
+    let agents = agents_on(&Arc::new(MovedClock::at_seconds(1_000)));
+    let [first, second] = [(); 2].map(|()| {
+        let session = open_any(&agents);
+        says(&agents, session, "claude-code");
+        who_is_session(&agents, session).unwrap()
+    });
+
+    assert_eq!(first.program, second.program);
+    assert_ne!(first.drawn, second.drawn);
+}
+
+#[test]
+fn who_a_session_is_is_known_after_it_closed() {
+    let agents = agents_on(&Arc::new(MovedClock::at_seconds(1_000)));
+    let session = open_any(&agents);
+    says(&agents, session, "claude-code");
+    let who = who_is_session(&agents, session);
+
+    close_session(&agents, &CloseSessionRequest { session });
+    says(&agents, session, "another");
+
+    assert_eq!(who_is_session(&agents, session), who);
+    assert_eq!(who.unwrap().program, "claude-code");
+    assert_eq!(who_is_session(&agents, session.next()), None);
+}
+
+#[test]
+fn a_program_that_never_said_its_name_is_an_agent() {
+    let agents = agents_on(&Arc::new(MovedClock::at_seconds(1_000)));
+    let session = open_any(&agents);
+    let program = || who_is_session(&agents, session).unwrap().program;
+
+    assert_eq!(program(), "agent");
+    says(&agents, session, "  ");
+    assert_eq!(program(), "agent");
 }
 
 #[test]

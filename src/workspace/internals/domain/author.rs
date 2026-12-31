@@ -113,6 +113,8 @@ pub enum Event {
     FileRenamed {
         from: FilePath,
         to: FilePath,
+        /// The text it has, with its unsaved edits. So nobody has to read the file later, when it may be another text.
+        text: Text,
         author: Author,
     },
     /// The text of an open file, at `version`, was written to the disk, as `author` asked.

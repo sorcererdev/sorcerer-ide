@@ -6,12 +6,16 @@ mod support;
 use std::fs;
 use std::path::Path;
 
+use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
+use sorcerer_ide::workspace::commands::hold_file::hold_file;
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
+use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::files::files;
+use sorcerer_ide::workspace::queries::held_files::held_files;
 use sorcerer_ide::workspace::{Author, FilePath, HeldNode, Refusal};
 use support::held;
 use support::lines_of_nodes::{NodesRequest, nodes};
@@ -199,4 +203,32 @@ fn a_file_that_went_is_not_listed() {
     create(&workspace, "src/c.rs");
 
     assert_eq!(paths(&workspace), ["src/c.rs"]);
+}
+
+#[test]
+fn the_held_files_are_given_with_their_texts_and_not_those_that_went() {
+    let (workspace, disk) = Workspace::in_memory();
+    for path in ["src/a.rs", "src/bytes.rs", "src/gone.rs", "src/never.rs"] {
+        disk.write(path, "fn b() {}\n");
+    }
+    create(&workspace, "src/new.rs");
+    for path in [
+        "src/a.rs",
+        "src/bytes.rs",
+        "src/gone.rs",
+        "src/never_was.rs",
+    ] {
+        hold_file(&workspace, &file(path)).unwrap();
+    }
+    disk.write("src/a.rs", "fn c() {}\n");
+    disk.write_bytes("src/bytes.rs", &[0xff]);
+    disk.delete("src/gone.rs");
+    disk.tell_something_changed();
+    while take_in_from_disk(&workspace) == Ok(MoreWaits::Yes) {}
+
+    let held = held_files(&workspace).unwrap();
+
+    let expected = [("src/a.rs", "fn c() {}\n"), ("src/new.rs", "fn a() {}\n")];
+    let expected = expected.map(|(path, text)| (file(path), Text::new(text)));
+    assert_eq!(held, expected);
 }

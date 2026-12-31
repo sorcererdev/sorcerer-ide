@@ -1393,7 +1393,9 @@ fn wire_event(event: Event) -> WireEvent {
             to: None,
             author: Some(author.to_string()),
         },
-        Event::FileRenamed { from, to, author } => WireEvent {
+        Event::FileRenamed {
+            from, to, author, ..
+        } => WireEvent {
             what: "file_renamed".to_string(),
             file: from.as_str().to_string(),
             old: None,

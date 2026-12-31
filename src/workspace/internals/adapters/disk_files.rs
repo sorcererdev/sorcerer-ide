@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::thread::{self, ScopedJoinHandle};
 
+use crate::workspace::internals::adapters::git_rules::GitRules;
 use crate::workspace::internals::domain::disk_stamp::DiskStamp;
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
 use crate::workspace::internals::domain::folder::{Entry, EntryIs, FolderPath, ToGit};
@@ -169,6 +170,11 @@ impl Files for DiskFiles {
                 .filter_map(|found| entry_of(found, folder, &kept))
                 .collect(),
         ))
+    }
+
+    /// A walk finds only what is there, so the rules are read here one folder after the other (see `GitRules`).
+    fn by_the_rules_of_git(&self, file: &FilePath) -> Result<ToGit, String> {
+        GitRules::of_the_repository_at(&self.root).of_the_file(file)
     }
 }
 

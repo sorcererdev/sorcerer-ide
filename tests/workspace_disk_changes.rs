@@ -502,6 +502,7 @@ fn a_rename_onto_a_file_that_went_is_announced_after_the_deletion() {
     let renamed = Event::FileRenamed {
         from: file("src/one.rs"),
         to: file(A_PATH),
+        text: Text::new("fn a() {}\n"),
         author: Author::Person,
     };
     let both = [gone_from_the_disk(A_PATH, VERSION_A), renamed];

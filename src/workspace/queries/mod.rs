@@ -2,6 +2,7 @@
 //! command, so it can run while a command is running.
 
 // spellbook:region files-of-a-folder (from src/workspace/queries/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod by_the_rules_of_git;
 pub mod changes_after;
 pub mod definition_at;
 pub mod definitions_holding;
@@ -17,6 +18,7 @@ pub mod file_to_git;
 pub mod files;
 pub mod files_asked;
 pub mod folder;
+pub mod held_files;
 pub mod held_unsaved;
 pub mod marked_file;
 pub mod nodes;

@@ -6,4 +6,5 @@ pub mod may_call;
 pub mod name_of_session;
 pub mod session_of_ticket;
 pub mod sessions;
+pub mod who_is_session;
 // spellbook:end files-of-a-folder

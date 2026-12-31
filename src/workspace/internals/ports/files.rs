@@ -3,7 +3,7 @@
 
 use crate::workspace::internals::domain::disk_stamp::DiskStamp;
 use crate::workspace::internals::domain::file_path::{FilePath, Spelling};
-use crate::workspace::internals::domain::folder::{Entry, FolderPath};
+use crate::workspace::internals::domain::folder::{Entry, FolderPath, ToGit};
 
 /// How the writing of a new file ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,4 +131,12 @@ pub trait Files: Send + Sync {
     ///
     /// The path is the folder's own spelling (see `spelling`): with `linked` a link to `src`, `src` is asked for.
     fn folder(&self, folder: &FolderPath) -> Result<Option<Vec<Entry>>, String>;
+
+    /// What Git's rules say of a plain file at `file`, whether one is there or not. A new `.env` that nobody saved yet is
+    /// ignored where `.env` is a rule, and so is `target/new.o` where `target` is one and no such folder is there. A file
+    /// that is tracked and matches a rule counts as ignored, though Git goes on with it.
+    ///
+    /// An `Err` holds the reason why the rules cannot be told, such as a `.gitignore` that may not be read: then nobody
+    /// may take the file for one that is kept.
+    fn by_the_rules_of_git(&self, file: &FilePath) -> Result<ToGit, String>;
 }

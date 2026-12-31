@@ -1,6 +1,7 @@
 //! The `rename_file` command of the workspace feature: gives a file a new path, on the disk at
 //! once, never in place of another file.
 
+use crate::kernel::text::Text;
 use crate::workspace::internals::domain::author::{Author, Event};
 use crate::workspace::internals::domain::changes::Changes;
 use crate::workspace::internals::domain::file_path::FilePath;
@@ -62,7 +63,7 @@ pub fn rename_file(
             .map(|()| open_under_the_new_path(workspace, &new.open, &now.file, request))
             .and_then(|open| rename_on_the_disk(workspace, &now.file, request).map(|()| open));
         Ok(match renamed {
-            Ok(open) => Outcome::told(open, events(both_taken_in, request)),
+            Ok(open) => Outcome::told(open, events(both_taken_in, now.file.text(), request)),
             Err(refusal) => Outcome::refused(new.open, both_taken_in, refusal),
         })
     })
@@ -166,10 +167,11 @@ fn under_the_new_name(
 }
 
 /// What the looks at the two paths took in, if anything, then `FileRenamed`.
-fn events(taken_in: Vec<Event>, request: &RenameFileRequest) -> Vec<Event> {
+fn events(taken_in: Vec<Event>, text: &Text, request: &RenameFileRequest) -> Vec<Event> {
     let renamed = Event::FileRenamed {
         from: request.file.clone(),
         to: request.to.clone(),
+        text: text.clone(),
         author: request.author,
     };
     taken_in.into_iter().chain([renamed]).collect()

@@ -80,7 +80,9 @@ fn follow_one(review: &Review, reviewed: &mut Reviewed, event: &Event) {
         Event::FileDeleted {
             file, text, author, ..
         } => reviewed.deleted(file, text, *author, about),
-        Event::FileRenamed { from, to, author } => reviewed.renamed(from, to, *author, about),
+        Event::FileRenamed {
+            from, to, author, ..
+        } => reviewed.renamed(from, to, *author, about),
         Event::FileSaved { file, .. } => reviewed.keep([file.clone()]),
         Event::FileUnreadable { .. } | Event::FileSettled { .. } => {}
     }

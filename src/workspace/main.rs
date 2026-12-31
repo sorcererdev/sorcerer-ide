@@ -323,6 +323,12 @@ impl TestDisk {
         self.0.ignore(path);
     }
 
+    /// From now on nobody can say what Git's rules make of a path, as when a `.gitignore` may not be read. A folder is
+    /// listed all the same.
+    pub fn lose_the_rules_of_git(&self) {
+        self.0.lose_the_rules_of_git();
+    }
+
     /// Puts `text` at `path` when the workspace next makes a file there, by a save or a rename,
     /// after its look at the disk and before its change: another program made the file at the
     /// same moment.

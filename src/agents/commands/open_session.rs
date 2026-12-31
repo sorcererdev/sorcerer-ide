@@ -16,9 +16,11 @@ pub struct OpenSessionRequest {
 /// client name yet, and its number is given back.
 ///
 /// Numbers start at 1 and go up by one, and a number is never used twice in one run: opening two
-/// sessions gives 1 and 2; closing 2 and opening again gives 3.
+/// sessions gives 1 and 2; closing 2 and opening again gives 3. Its 16 random bytes are drawn here too, by which
+/// `who_is_session` tells it from every other session there ever was.
 pub fn open_session(agents: &Agents, request: &OpenSessionRequest) -> SessionNumber {
+    let drawn = agents.random.sixteen();
     agents
         .connected
-        .open(agents.clock.now(), request.may_call.clone())
+        .open(agents.clock.now(), request.may_call.clone(), drawn)
 }

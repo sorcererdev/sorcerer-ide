@@ -1,7 +1,7 @@
 //! The in-memory files: the test double of the files port of the workspace feature.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use crate::workspace::internals::domain::disk_stamp::DiskStamp;
@@ -29,6 +29,8 @@ pub struct InMemoryFiles {
     reads: Mutex<BTreeMap<String, usize>>,
     /// The files and the folders that Git ignores.
     ignored: Mutex<BTreeSet<String>>,
+    /// Whether nobody can say what Git ignores.
+    rules_are_lost: AtomicBool,
 }
 
 /// A file as it was last written.
@@ -144,6 +146,11 @@ impl InMemoryFiles {
     /// From now on the file or the folder at `path` is one that Git ignores.
     pub fn ignore(&self, path: &str) {
         self.ignored().insert(path.to_string());
+    }
+
+    /// From now on `by_the_rules_of_git` has no answer.
+    pub fn lose_the_rules_of_git(&self) {
+        self.rules_are_lost.store(true, Ordering::Relaxed);
     }
 
     /// The path given to `ignore` that has `file` ignored: its own, or that of the outermost folder around it.
@@ -308,6 +315,16 @@ impl Files for InMemoryFiles {
             Some(Entry { name, is, to_git })
         };
         Ok(Some(by_name.into_iter().filter_map(entry).collect()))
+    }
+
+    fn by_the_rules_of_git(&self, file: &FilePath) -> Result<ToGit, String> {
+        if self.rules_are_lost.load(Ordering::Relaxed) {
+            return Err("the rules were set to be unreadable".to_string());
+        }
+        Ok(match self.rule_that_ignores(file) {
+            Some(_) => ToGit::Ignored,
+            None => ToGit::Kept,
+        })
     }
 }
 
