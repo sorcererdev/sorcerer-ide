@@ -22,7 +22,8 @@ short form.
   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
   `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`, and `notes`' `workspace`'s
   `FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`, and `history`'s
-  `workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange` and `SessionNumber`, and `agents`' `WhoItIs`;
+  `workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange`, `Refusal` and `SessionNumber`, `documents`'
+  `DocumentsRefusal`, and `agents`' `WhoItIs`;
   `spellbook check` does not see this exception.)
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
@@ -117,6 +118,13 @@ short form.
   only the core that serves opens one. The records are in the person's own folder, or in the one that `SORCERER_HISTORIES`
   names: only `tests/support/the_program.rs` starts the program in a test or a benchmark, and an agent that starts a trial
   core sets it.
+
+- **Only a person asks for the history.** `versions_at` and `version_lines` read it, for the window and the command line, and
+  no tool of an agent does. They read on a connection of their own and begin no record. Another program can have the record
+  in use as it is opened: nobody waits for that longer than 100 ms, and it is said. The definitions are cut by the store's
+  own rules (`DefinitionNames`), and a name that several have is told by the text, never guessed. What is of a file that Git
+  ignores now, or of the editor's own, is not shown, also not as what was there before. Of text that is not saved an answer
+  has the counts alone.
 - **The list of the repository is swapped in, then told of.** `definitions` keeps each file's text and definitions with
   the mark that the file had before it was read, and reads only a file whose mark is another. Its lock is held to take or
   to swap a value and for nothing else: no file is read, nothing is searched and no feature is called under it. One thread
@@ -197,6 +205,10 @@ The rules above are the core's. The two other crates have their own, short:
   waits for its block. A row is
   marked by the blocks of the copy and by nothing that the tree keeps. `View::columns_for_the_text` alone takes the
   tree's columns from those that the code's pane has.
+- **The history is a panel that never holds a key.** `history` opens it over the document (`panel == history`) at once, and
+  its rows come with the answer. Its question goes behind all else that is to be sent and has the number of its opening: an
+  answer for another opening changes nothing. The rows are read once, and only `read_again` and a step down on the last one
+  have them read anew, so no save moves a row. One row is open at a time.
 - **The window has two views, and shows one or both side by side.** `view/src/buffers.rs` holds the view of `main` and that
   of `notes`, each on its own link, and says which has the keys: a key (`other_buffer`, `to_the_code`, `to_the_notes`) or a
   click gives them, and the wheel does not. It alone shares out the columns that the window tells; a pane has at least 40,

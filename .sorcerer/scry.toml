@@ -47,7 +47,8 @@ vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `Ses
 `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
 `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names `workspace`'s
 `FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`; `history`'s names
-`workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange` and `SessionNumber`, and `agents`' `WhoItIs`). It
+`workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange`, `Refusal` and `SessionNumber`, `documents`'
+`DocumentsRefusal`, and `agents`' `WhoItIs`). It
 does no I/O, names no port, adapter, command, query or platform item, and its functions take
 values and return values, so it is tested without doubles."""
 
@@ -207,6 +208,17 @@ opens a record. A test or a benchmark that starts the program past `tests/suppor
 write in the person's own folder. So is code that takes a version out without a person's command."""
 
 [[rule]]
+id = "only-a-person-asks-for-the-history"
+text = """
+`versions_at` and `version_lines` read the history, for the window and the command line: a tool of an agent that reaches
+either is a finding. They read on a connection of their own, begin no record where there is none, and wait for no write. Whoever
+asks waits for the opening of the record 100 ms at most, and is told where it takes longer: a wait for another program's lock
+on the thread that answers is a finding. The definitions are cut by the store's own rules (`DefinitionNames`). A name that
+several definitions have is told by the text, and code that guesses which one it is, or that does not mark a guess of the
+store as one, is a finding. So is any text, count or path of a file that Git ignores now, or of the editor's own, also as
+what was there before a version. Of text that is not saved an answer has the counts alone."""
+
+[[rule]]
 id = "the-list-is-swapped-in-then-told-of"
 text = """
 `definitions` keeps, for each file of the repository, its text, its definitions and the mark that the file had before it
@@ -339,6 +351,15 @@ nothing else with them. `take_row` waits for its block. A key that waits for row
 one that waits when nothing can answer it any more. So is a request for a path that is not open, a request while the tree
 is closed, a list that the tree keeps of what is in the document, and code outside `View::columns_for_the_text` that takes
 the tree's columns from those of the code's pane."""
+
+[[rule]]
+id = "the-history-panel-holds-no-key"
+text = """
+`history` opens the panel of the versions over the document (`panel == history`) at once, and its rows come with the answer.
+Its question goes behind all else that is to be sent, and has the number of its opening. An answer for another opening that
+opens or changes anything is a finding, and so is a key that waits for one once the panel is closed, but for the one request
+that is in flight on the link. The rows are read once: code that reads them anew for anything but `read_again` and a step down
+on the last row, or that moves a row because of a save or a push, is a finding. One row is open at a time."""
 
 [[rule]]
 id = "two-views-side-by-side"
