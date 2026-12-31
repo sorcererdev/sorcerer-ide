@@ -239,8 +239,9 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   `escape` or `space h` closes it, and you are where you were. Where there is no history the first row says why. A core that
   was started before you installed this window does not know the question: start it again.
 - `enter` on a version puts its text back in the place of the definition and closes the list. Nothing is saved, and one `u`
-  takes all of it back. On the version that is in the code now it only closes the list. Where the definition has changed
-  since the list was read nothing comes back, and the first row says so: `g r` reads the list again.
+  takes all of it back. On the version that is in the code now it only closes the list, and the status row says so. Where
+  the definition has changed since the list was read nothing comes back, and the first row says so: `g r` reads the list
+  again.
 
 The list of what agents changed, and your notes, have keys of their own:
 

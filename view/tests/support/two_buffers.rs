@@ -90,6 +90,13 @@ impl TwoBuffers {
         }
     }
 
+    /// Sends the next request of the code, if it has one, and takes nothing of what the core says to it yet.
+    pub fn send_what_the_code_asks(&mut self) {
+        if let Some(request) = self.buffers.next_request(Buffer::Code) {
+            self.code.ask(&request).unwrap();
+        }
+    }
+
     fn settle_the_link_of(&mut self, buffer: Buffer) {
         while !self.buffers.settled(buffer) {
             if let Some(request) = self.buffers.next_request(buffer) {

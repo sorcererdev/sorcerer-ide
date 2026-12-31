@@ -53,7 +53,8 @@ pub struct BroughtBack {
 /// `fn now` with a body of ten lines, brought back to the version with one, is one edit of the lines between its braces.
 ///
 /// The draft's lock is held from the edit until the draft knows of it, so nobody follows the edit before that. Nothing is
-/// read from the store and no file is parsed under it. When somebody changes the file in between it all begins again, 3
+/// read from the store under it, and of the disk only the one file: as any edit does, this one first looks at its file
+/// there, and takes in what another program did. When somebody changes the file in between it all begins again, 3
 /// times at most.
 pub fn bring_back(
     history: &History,

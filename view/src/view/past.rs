@@ -17,6 +17,9 @@ use crate::whole_file_step::LineKept;
 /// Why something of the history is not shown while there is no connection.
 const NO_CORE: &str = "the core did not answer";
 
+/// Said where the version that was to come back is what the code has.
+const IS_THERE_ALREADY: &str = "this text is in the code already";
+
 impl View {
     // --- What the keys do ---
 
@@ -124,7 +127,7 @@ impl View {
             return;
         }
         match behind {
-            StepsBehind::AreLetGo => self.end_what_the_history_was_to_do(),
+            StepsBehind::AreLetGo => self.end_the_row_for_the_panel(),
             StepsBehind::AreTaken if has_all => self.exchange.no_versions_are_awaited(),
             StepsBehind::AreTaken => {}
         }
@@ -135,8 +138,9 @@ impl View {
     /// Has the version at the cursor in the code again, in the place of the definition's text. The panel closes once the
     /// core has done that. What is pressed meanwhile waits, as it is for the code; where nothing comes back it is let go.
     ///
-    /// On what is in the code now there is nothing to bring back: the panel closes and nothing is asked. Where the panel
-    /// still waits for its rows, this runs again once they are there.
+    /// On what is in the code now there is nothing to bring back: the panel closes and nothing is asked. That it is there
+    /// is said, as an undo right after would take back what the person did before. Where the panel still waits for its rows,
+    /// this runs again once they are there.
     fn bring_back(&mut self) -> Ran {
         if let Some(why) = self.why_no_history_is_read() {
             return self.stay_in_the_history_saying(&why);
@@ -155,7 +159,8 @@ impl View {
             }
             Some(ToBringBack::WhatIsThere) => {
                 self.close_the_panel();
-                Ran::GivesUp
+                self.give_notice(IS_THERE_ALREADY.to_string());
+                Ran::GoesOn
             }
             Some(ToBringBack::Nothing) | None => {
                 self.exchange.let_go_of_the_keys_in_line();
@@ -165,21 +170,15 @@ impl View {
     }
 
     /// The version did not come back, and the panel says `why`. It stays open, and what was pressed for the code is let go:
-    /// here or in the text as it was it would do something else.
+    /// here or in the text as it was it would do something else. A click in the notes may have closed the panel meanwhile, and
+    /// then the status row says it.
     fn stay_in_the_history_saying(&mut self, why: &str) -> Ran {
-        if let Some(panel) = self.keys.history_panel_mut() {
-            panel.refuse(why);
+        match self.keys.history_panel_mut() {
+            Some(panel) => panel.refuse(why),
+            None => self.give_notice(why.to_string()),
         }
         self.exchange.let_go_of_the_keys_in_line();
         Ran::GivesUp
-    }
-
-    /// Ends the row that waits, and lets go of what was pressed behind it. The panel says why.
-    fn end_what_the_history_was_to_do(&mut self) {
-        self.exchange.let_go_of_the_keys_in_line();
-        if let Some(row) = self.exchange.end_the_row() {
-            self.take_the_end_of(row);
-        }
     }
 
     /// Takes what became of the version that was to come back.
@@ -193,15 +192,16 @@ impl View {
             }) => {
                 let left = self.take_changes(changes);
                 self.close_the_panel();
-                if group.is_some() {
-                    self.go_to_what_came_back(LineKept::beginning_of(file, *line), left);
+                match group {
+                    Some(_) => self.go_to_what_came_back(LineKept::beginning_of(file, *line), left),
+                    None => self.give_notice(IS_THERE_ALREADY.to_string()),
                 }
                 return;
             }
             reply => why_not_done(reply, NO_ANSWER_ABOUT_THE_TEXT),
         };
         self.stay_in_the_history_saying(&why);
-        self.end_what_the_history_was_to_do();
+        self.end_the_row_for_the_panel();
     }
 
     /// Puts the cursor on `line`, the first of what came back: at once, or once the document has been read where the copy

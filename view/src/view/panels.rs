@@ -114,12 +114,26 @@ impl View {
         self.set_the_panel(None);
     }
 
+    /// The one way by which a panel comes, goes or takes the place of another. The core is asked for nothing of a panel that
+    /// is gone, so a row that waits for the rows of the one before would wait for ever, and every key behind it: it ends here.
+    ///
     /// The text is broken anew where the panel leaves it other columns.
     fn set_the_panel(&mut self, panel: Option<OpenPanel>) {
+        if self.exchange.waits_for_a_panel() {
+            self.end_the_row_for_the_panel();
+        }
         let before = self.columns_for_the_text();
         self.keys.set_panel(panel);
         if self.columns_for_the_text() != before {
             self.lay_the_text_out();
+        }
+    }
+
+    /// Ends the row that waits for something of the panel, and lets go of what was pressed behind it.
+    pub(super) fn end_the_row_for_the_panel(&mut self) {
+        self.exchange.let_go_of_the_keys_in_line();
+        if let Some(row) = self.exchange.end_the_row() {
+            self.take_the_end_of(row);
         }
     }
 

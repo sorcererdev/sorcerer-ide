@@ -205,12 +205,7 @@ impl View {
         match self.tree.what_became_of(rows) {
             BecameOfTheRows::ToCome => {}
             BecameOfTheRows::There => self.exchange.no_rows_are_awaited(),
-            BecameOfTheRows::Missing => {
-                self.exchange.let_go_of_the_keys_in_line();
-                if let Some(row) = self.exchange.end_the_row() {
-                    self.take_the_end_of(row);
-                }
-            }
+            BecameOfTheRows::Missing => self.end_the_row_for_the_panel(),
         }
     }
 

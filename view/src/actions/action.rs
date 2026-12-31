@@ -190,7 +190,7 @@ pub enum PanelAction {
     /// Shows what is to review now, or has what is open in the tree read again, or the versions of the definition.
     ReadAgain,
     /// In the history, closes the panel and puts the text of the version at the cursor in the place of the definition's. On
-    /// what is in the code now it only closes the panel, and no more of its row of actions runs.
+    /// what is in the code now it only closes the panel, and says so.
     BringBack,
     /// Has the core stop the agent of the task at the cursor. What it changed stays. Elsewhere it does nothing.
     StopTask,

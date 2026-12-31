@@ -7,6 +7,7 @@ use sorcerer_ide::protocol::messages::{
     Answer, Message, Reply, Request, WireBlock, WireBlockChange, WireHistory, WireTextNow,
     WireVersion,
 };
+use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
 use support::by_hand::{
@@ -22,6 +23,7 @@ const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 const ONE: &str = "fn one() {\n    1;\n}\n";
 /// Where the `1` of [`ONE`] is.
 const THE_ONE: (usize, usize) = (15, 16);
+const IS_THERE_ALREADY: &str = "this text is in the code already";
 
 /// A view of [`ONE`] with the cursor on its second line, and the panel open on so many versions.
 fn view_with_versions(count: usize) -> View {
@@ -183,14 +185,29 @@ fn the_newest_version_comes_back_where_the_text_of_now_is_in_none() {
 }
 
 #[test]
-fn on_what_is_there_now_it_only_closes_the_panel() {
+fn on_what_is_there_now_it_only_closes_the_panel_and_says_so() {
     let mut view = view_with_versions(2);
     press(&mut view, "enter");
     assert!(!has_the_panel(&view));
     assert_eq!(view.next_request(), None);
     assert_eq!(head(&view), 11);
+    assert_eq!(view.frame().status, IS_THERE_ALREADY);
     press(&mut view, "j");
     assert_eq!(head(&view), 18, "the keys are the code's again");
+}
+
+/// The rest of the row of actions runs as after a version that came back, so an `x` behind it takes one character out and
+/// not what was selected.
+#[test]
+fn on_what_is_there_now_it_leaves_a_visual_mode_too() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, ONE)]);
+    press(&mut view, "j v l l space h");
+    view.next_request().unwrap();
+    view.take(says(history_of(vec![version(1), version(2)])));
+    press(&mut view, "enter");
+
+    assert_eq!(view.context("mode"), Some("normal"));
+    assert!(view.selections().iter().all(|one| one.is_empty()));
 }
 
 /// An agent changed the block since the list was read, so its first row may not be what is there now. The core says it.
@@ -208,6 +225,7 @@ fn the_first_row_is_for_the_core_to_judge_once_the_block_has_changed() {
     view.take(came_back(1, Vec::new()));
     assert!(!has_the_panel(&view));
     assert_eq!(head(&view), 14, "nothing came, so the cursor stays");
+    assert_eq!(view.frame().status, IS_THERE_ALREADY);
 }
 
 #[test]
@@ -502,8 +520,20 @@ fn pressed_ahead_of_the_answers_the_same_versions_come_back() {
             of_patient.answers_all(&mut patient);
         }
         of_ahead.answers_all(&mut ahead);
-        assert_eq!(ahead.frame(), patient.frame(), "seed {seed} {pressed:?}");
+        assert_eq!(
+            but_for_the_status(&ahead),
+            but_for_the_status(&patient),
+            "seed {seed} {pressed:?}"
+        );
         assert_eq!(of_ahead.came, of_patient.came, "seed {seed} {pressed:?}");
+    }
+}
+
+/// What is said there goes with the next key pressed, but not with one that was in line as it was said.
+fn but_for_the_status(view: &View) -> Frame {
+    Frame {
+        status: String::new(),
+        ..view.frame()
     }
 }
 

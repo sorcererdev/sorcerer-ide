@@ -788,6 +788,11 @@ impl Exchange {
         self.versions_awaited = false;
     }
 
+    /// Whether the paused row waits for rows of the panel that is open: those of the tree, or the versions.
+    pub(crate) fn waits_for_a_panel(&self) -> bool {
+        self.rows_awaited.is_some() || self.versions_awaited
+    }
+
     /// Puts `next` behind all that is in line.
     pub(crate) fn put_in_line(&mut self, next: InLine) {
         self.in_line.push_back((next, KeyTarget::Current));

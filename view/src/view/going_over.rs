@@ -72,20 +72,9 @@ impl View {
     /// Closes a panel that is open here, as the other pane has the keys now: no panel is seen without them. What was typed
     /// for its rows and is still in line is let go.
     pub(crate) fn close_a_panel_without_the_keys(&mut self) {
-        if !self.has_a_panel_open() {
-            return;
-        }
-        self.exchange.let_go_of_the_keys_in_line();
-        if self.exchange.rows_awaited().is_some() {
-            self.end_the_row_for_the_tree();
-        }
-        self.close_the_panel();
-    }
-
-    /// The core is asked for no rows of a closed tree, so what waits for some would wait for ever.
-    fn end_the_row_for_the_tree(&mut self) {
-        if let Some(row) = self.exchange.end_the_row() {
-            self.take_the_end_of(row);
+        if self.has_a_panel_open() {
+            self.exchange.let_go_of_the_keys_in_line();
+            self.close_the_panel();
         }
     }
 

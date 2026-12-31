@@ -2,12 +2,14 @@
 
 mod support;
 
+use sorcerer_ide::protocol::messages::Request;
 use sorcerer_ide_view::buffers::{Buffer, Panes};
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::view::View;
+use support::by_hand::refused;
 use support::two_buffers::{NOTES, TwoBuffers};
-use support::{A_PATH, TestCore, head};
+use support::{A_PATH, Chance, TestCore, VERSION_A, head};
 
 /// The columns of a window as it opens.
 const COLUMNS: usize = 121;
@@ -293,7 +295,13 @@ fn ctrl_l_in_a_panel_of_one_pane_leaves_it_open() {
 /// code.
 #[test]
 fn a_panel_that_opens_after_the_click_closes_too() {
-    for keys in ["space r a", "space e j enter", "space e l l x"] {
+    for keys in [
+        "space r a",
+        "space e j enter",
+        "space e l l x",
+        "space h enter x",
+        "space h j enter x",
+    ] {
         let mut two = side_by_side("a wish\n");
         let before = two.view(Buffer::Code).blocks()[0].text.clone();
         two.press_at_once(keys);
@@ -325,6 +333,61 @@ fn the_history_closes_as_the_notes_get_the_keys() {
         assert_eq!(two.buffers.shown(), Buffer::Notes);
         assert!(!has_a_panel(&two), "from the notes");
         two.press("ctrl-h");
+    }
+}
+
+/// The panel that would say it is gone, so the status row of the code does.
+#[test]
+fn a_version_refused_after_the_click_is_said_all_the_same() {
+    let mut two = with_a_version_to_bring_back();
+    two.press("space h");
+    two.press_at_once("enter");
+    let asked = two.buffers.next_request(Buffer::Code);
+    assert!(matches!(asked, Some(Request::BringBack { .. })));
+
+    two.buffers.go_by_a_click(Buffer::Notes);
+    two.buffers
+        .take_for(Buffer::Code, refused("changed_since_read"));
+
+    assert_eq!(frames(&two)[0].status, "no.");
+    assert_eq!(two.buffers.shown(), Buffer::Notes);
+}
+
+/// Side by side, with line 30 of the code begun to be changed, and the text before that in the history.
+fn with_a_version_to_bring_back() -> TwoBuffers {
+    let mut two = side_by_side("a wish\n");
+    two.core.has_the_held_files_kept();
+    two.press("3 0 G x");
+    two
+}
+
+const KEYS_BY_CHANCE: [&str; 6] = ["space h", "space h enter", "space h enter", "j", "tab", "q"];
+
+/// Clicks in both panes come between the keys, the questions and the answers. The code has one of its two texts in the end,
+/// and takes a key.
+#[test]
+fn no_click_leaves_the_code_waiting_for_a_version() {
+    for seed in 0..60 {
+        let mut chance = Chance(seed);
+        let mut two = with_a_version_to_bring_back();
+        let changed = two.view(Buffer::Code).blocks()[0].text.clone();
+        for _ in 0..12 {
+            match chance.below(8) {
+                0 | 1 => two.buffers.go_by_a_click(Buffer::Notes),
+                2 | 3 => two.buffers.go_by_a_click(Buffer::Code),
+                4 => two.send_what_the_code_asks(),
+                5 => two.settle(),
+                _ => two.press_at_once(KEYS_BY_CHANCE[chance.below(KEYS_BY_CHANCE.len())]),
+            }
+        }
+        two.settle();
+        two.buffers.go_by_a_click(Buffer::Code);
+        two.press("q");
+
+        let text = two.view(Buffer::Code).blocks()[0].text.clone();
+        assert!(text == changed || text == VERSION_A, "seed {seed}");
+        two.press("i z");
+        assert_ne!(two.view(Buffer::Code).blocks()[0].text, text, "seed {seed}");
     }
 }
 

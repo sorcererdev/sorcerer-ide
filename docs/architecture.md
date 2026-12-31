@@ -1339,9 +1339,10 @@ one of them back.
   one folder ([the steps](../CONTRIBUTING.md#deleting-a-history)). The next change begins a new record under another id. A
   core that still serves would write the last text of a file again, as what was there before its next change.
 - **The locks.** The draft's is taken before those of `documents` and `workspace`, never after, and changes go in line while it
-  is held. `bring_back` holds it from its edit until the draft knows of that, so nobody follows the edit before. The line's
-  is taken last, and nothing is called under it. Neither is held while the store writes or is read, Git is asked or a file
-  is read.
+  is held. The line's is taken last, and nothing is called under it. Neither is held while the store writes or is read, or
+  Git is asked. `bring_back` holds the draft's from its edit until the draft knows of that, so nobody follows the edit
+  before. As any edit does, that one first looks at its file on the disk. So this one file can be read under the lock, and
+  parsed, where another program has changed it. No typing waits for this lock.
 
 What can go wrong with it, how it is read, and how a version comes back:
 
@@ -1851,8 +1852,13 @@ for the view's tests); the core never names them.
   closes only once the core has done it, and the cursor goes to the first line of the definition (`LineKept::beginning_of`).
   In every other case, a refusal, another answer or a closed connection, the panel stays and its title says why, and the
   keys in line are let go: so none of them is ever a command in code that the person did not mean. On the newest version,
-  where the text of now is that, there is nothing to ask and the panel closes. Once the block has changed since the rows were
-  read the core is asked there too, as only it can tell.
+  where the text of now is that, there is nothing to ask: the panel closes and the status row says that the code has this
+  text already. Once the block has changed since the rows were read the core is asked there too, as only it can tell.
+
+  A row never waits for a panel that is gone. Every panel comes and goes through `set_the_panel` (`view/panels.rs`), and
+  that ends a row which waits for the tree's rows or for the versions, and lets go of the keys behind it. So a click in the
+  notes closes the panel, and what waited for it does nothing. Where the core was asked for the version already, it comes
+  back all the same, and a refusal is said in the status row of the code.
 
   **The tree of the files is a panel beside the document** (`tree.rs`, `tree_rows.rs`, `view/browsing.rs`). `tree` opens
   it. The frame then has a `Side`, and no cursor in the text: the keys are for the tree until `close_panel` takes it off
