@@ -50,7 +50,10 @@ each ending with something you can run:
    [the window's](docs/reports/2026-12-27-window-3-view.md), and part 4:
    [the core's half](docs/reports/2026-12-29-window-4-core.md) and
    [the window's](docs/reports/2026-12-29-window-4-view.md).
-6. History. Tasks dispatched to agents from the IDE are built: `space t` gives one, `space q` asks a question that changes
+6. History. The core that serves keeps what each file was, at each save and after each change of an agent, for good and
+   outside the repository. There is no way to ask for it yet: CONTRIBUTING.md says
+   [where it is and how to delete it](CONTRIBUTING.md#deleting-a-history).
+   Tasks dispatched to agents from the IDE are built: `space t` gives one, `space q` asks a question that changes
    nothing, and `space r` lists them with what
    they changed. So are a person's own notes, behind the code or beside it: `space p` goes there and back, `space v` shows
    both side by side, and `enter` gives a line that was marked as a question or a task to an agent. `space k` keeps what an

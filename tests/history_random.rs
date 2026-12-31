@@ -109,8 +109,9 @@ impl Work {
         let what = self.random.below(15);
         self.log
             .push(format!("{what}: {who} {path} {other} {text}"));
+        let held_before = self.held(path);
         let core = &self.core;
-        match what {
+        let to_compare = match what {
             0..=3 => {
                 let edit = core.tries_to_write(who, path, &text);
                 let done = edit.map(|edit| self.edits.push(edit));
@@ -124,7 +125,13 @@ impl Work {
             }
             8 => {
                 let renamed = core.tries_to_rename(who, path, other);
-                only_if(renamed.is_ok(), &[path, other])
+                let is_only_typed = !is_the_agents && self.is_unsaved(other);
+                let paths = if is_only_typed {
+                    &[path][..]
+                } else {
+                    &[path, other]
+                };
+                only_if(renamed.is_ok(), paths)
             }
             9 => only_if(core.tries_to_delete(who, path).is_ok(), &[path]),
             10 | 11 | 13 => {
@@ -141,7 +148,13 @@ impl Work {
                 core.looks_and_ends_the_round();
                 self.held_with_nothing_unsaved()
             }
+        };
+        let is_a_save = matches!(what, 4 | 5);
+        let is_an_agents_change = is_the_agents && matches!(what, 0..=3 | 8 | 9);
+        if (is_a_save || is_an_agents_change) && !to_compare.is_empty() {
+            store.saved_or_gone_on_from.extend(held_before);
         }
+        to_compare
     }
 
     /// Any edit so far, also one from before a save or a rename, and whoever made it.
@@ -167,10 +180,13 @@ impl Work {
     }
 
     fn held_with_nothing_unsaved(&self) -> Vec<&'static str> {
-        let unsaved = unsaved_files(&self.core.workspace).unwrap();
-        let is_saved = |path: &&str| !unsaved.iter().any(|one| one.file.as_str() == *path);
         let held = PATHS.into_iter().filter(|path| self.held(path).is_some());
-        held.filter(is_saved).collect()
+        held.filter(|path| !self.is_unsaved(path)).collect()
+    }
+
+    fn is_unsaved(&self, path: &str) -> bool {
+        let unsaved = unsaved_files(&self.core.workspace).unwrap();
+        unsaved.iter().any(|one| one.file.as_str() == path)
     }
 
     fn held(&self, path: &str) -> Option<String> {
@@ -203,6 +219,8 @@ struct StoreSoFar {
     /// The paths that another program changed since a change last told of them. Nobody may ever say so, where no file is
     /// held.
     changed_outside: BTreeSet<String>,
+    /// The texts that the person saved, or that were in a file as an agent changed, renamed or deleted it.
+    saved_or_gone_on_from: BTreeSet<String>,
 }
 
 impl StoreSoFar {
@@ -214,6 +232,7 @@ impl StoreSoFar {
     fn takes_in(&mut self, change: &ReadyChange, work: &Work) {
         let files = &change.change.files;
         for one in files {
+            self.was_not_only_typed(one, work);
             if let WasThere::Text(before) = &one.before {
                 let was_there = (one.file.to_string(), before.to_string());
                 self.were_there.insert(was_there);
@@ -232,6 +251,19 @@ impl StoreSoFar {
                 .insert(path, one.after.as_ref().map(ToString::to_string));
         }
         self.read += 1;
+    }
+
+    /// Text that the person typed is in the store only where they saved it, or an agent went on from it.
+    fn was_not_only_typed(&self, one: &FileOfAChange, work: &Work) {
+        let before = match &one.before {
+            WasThere::Text(text) => Some(text.to_string()),
+            WasThere::NoFile | WasThere::NotKnown => None,
+        };
+        let after = one.after.as_ref().map(ToString::to_string);
+        for text in before.into_iter().chain(after) {
+            let is_so = !text.starts_with('P') || self.saved_or_gone_on_from.contains(&text);
+            assert!(is_so, "{text} was only typed, {}", work.told());
+        }
     }
 
     fn a_rename_brings_what_was_there(&mut self, files: &[FileOfAChange]) {

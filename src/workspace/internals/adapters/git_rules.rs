@@ -2,6 +2,7 @@
 //!
 //! The walks of the disk files adapter say what Git ignores of the files that are there. This says it of a path where
 //! maybe nothing is, by the same rules in the same order. `tests/workspace_git_rules.rs` holds the two against each other.
+//! They differ on purpose in a repository inside this one, whose files the walks show and this never gives as kept.
 
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
@@ -34,16 +35,24 @@ impl<'a> GitRules<'a> {
     /// For `src/deep/a.log` it asks for `src`, then `src/deep`, then the file, each by the rules of the folders above it.
     /// What is in an ignored folder is ignored, whatever a rule further in says. An `Err` says why it cannot be told: a
     /// file of rules cannot be read, or no repository is here.
+    ///
+    /// A file in a repository inside this one is given as ignored too: Git takes such a folder as one thing and never the
+    /// files in it. With a `.git` in `lib/clone`, that is `lib/clone/a.rs`.
     pub fn of_the_file(&self, file: &FilePath) -> Result<ToGit, String> {
-        let mut rules = InForce::above(self.root)?;
+        let mut rules = InForce::in_the_root(self.root)?;
         let mut path = self.root.to_path_buf();
         let mut names = file.as_str().split('/').peekable();
         while let Some(name) = names.next() {
-            rules = rules.in_the_folder(&path)?;
             path.push(name);
             let is_a_folder = names.peek().is_some();
-            if rules.ignore(&path, is_a_folder)? {
+            if rules.ignore(&path, is_a_folder) {
                 return Ok(ToGit::Ignored);
+            }
+            if is_a_folder {
+                if is_a_repository_of_its_own(&path)? {
+                    return Ok(ToGit::Ignored);
+                }
+                rules = rules.in_the_folder(&path)?;
             }
         }
         Ok(ToGit::Kept)
@@ -52,65 +61,55 @@ impl<'a> GitRules<'a> {
 
 /// The rules in force in one folder.
 struct InForce {
-    /// Those of the repository that the folder is in. `None` above the first.
-    of_the_repository: Option<OfTheRepository>,
+    /// Those of each `.gitignore` from the repository's root to the folder, the outermost first.
+    of_folders: Vec<Gitignore>,
+    /// Those of `info/exclude` in the Git folder.
+    exclude: Gitignore,
     /// Those of the person's global file.
     of_the_person: Gitignore,
 }
 
-struct OfTheRepository {
-    /// The rules of each `.gitignore` from the repository's root to the folder, the outermost first.
-    of_folders: Vec<Gitignore>,
-    /// Those of `info/exclude` in the Git folder.
-    exclude: Gitignore,
-}
-
 impl InForce {
-    /// Before the first folder: none but the person's own. One such as `/built` holds in `root`.
-    fn above(root: &Path) -> Result<InForce, String> {
+    /// Those in `root`, the folder that holds `.git`, also where that is a file, as in a further worktree. The person's own
+    /// hold from there on too, such as `/built`.
+    fn in_the_root(root: &Path) -> Result<InForce, String> {
+        let git_folder = git_folder(root)?.ok_or("there is no Git folder here")?;
         let of_the_person = match persons_ignore_file(root)? {
             Some(file) => rules_in(root, &file)?,
             None => Gitignore::empty(),
         };
-        Ok(InForce {
-            of_the_repository: None,
+        let above_every_folder = InForce {
+            of_folders: Vec::new(),
+            exclude: rules_in(root, &shared_git_folder(git_folder)?.join("info/exclude"))?,
             of_the_person,
-        })
+        };
+        above_every_folder.in_the_folder(root)
     }
 
-    /// These rules once `folder`, which is right below, is gone into. With a `.git` in it a repository begins there, and
-    /// the rules of the one around it end.
-    fn in_the_folder(self, folder: &Path) -> Result<InForce, String> {
-        let begun = match git_folder(folder)? {
-            Some(git_folder) => Some(OfTheRepository {
-                of_folders: Vec::new(),
-                exclude: rules_in(folder, &shared_git_folder(git_folder)?.join("info/exclude"))?,
-            }),
-            None => self.of_the_repository,
-        };
+    /// These rules once `folder`, which is right below, is gone into.
+    fn in_the_folder(mut self, folder: &Path) -> Result<InForce, String> {
         let of_the_folder = rules_in(folder, &folder.join(".gitignore"))?;
-        let of_the_repository = begun.map(|mut repository| {
-            repository.of_folders.push(of_the_folder);
-            repository
-        });
-        Ok(InForce {
-            of_the_repository,
-            ..self
-        })
+        self.of_folders.push(of_the_folder);
+        Ok(self)
     }
 
     /// Whether `path`, straight in the folder, is ignored by itself. The first rule that names it decides: that of the
     /// innermost `.gitignore`, then that of `info/exclude`, then the person's.
-    fn ignore(&self, path: &Path, is_a_folder: bool) -> Result<bool, String> {
-        let repository = self.of_the_repository.as_ref();
-        let repository = repository.ok_or("there is no Git folder here")?;
-        let innermost_first = repository.of_folders.iter().rev();
+    fn ignore(&self, path: &Path, is_a_folder: bool) -> bool {
+        let innermost_first = self.of_folders.iter().rev();
         let decides = innermost_first
-            .chain([&repository.exclude, &self.of_the_person])
+            .chain([&self.exclude, &self.of_the_person])
             .map(|rules| rules.matched(path, is_a_folder))
             .find(|named: &Match<&Glob>| !named.is_none());
-        Ok(decides.is_some_and(|named| named.is_ignore()))
+        decides.is_some_and(|named| named.is_ignore())
     }
+}
+
+/// Whether `folder`, which is below the root, has a `.git`: a clone, a submodule or a further worktree. It may be a folder,
+/// a file or a link, and it is not asked whether it leads anywhere.
+fn is_a_repository_of_its_own(folder: &Path) -> Result<bool, String> {
+    let found = std::fs::symlink_metadata(folder.join(".git"));
+    Ok(if_it_is_there(found, folder)?.is_some())
 }
 
 /// The rules in the file at `path`, which hold from `folder` on. None where there is no such file. A line that is no rule is
@@ -151,8 +150,16 @@ fn shared_git_folder(git_folder: PathBuf) -> Result<PathBuf, String> {
 }
 
 fn what_is_at(path: &Path) -> Result<Option<Metadata>, String> {
+    if_it_is_there(std::fs::metadata(path), path)
+}
+
+/// What the system said of `path`, `None` where nothing is there.
+fn if_it_is_there(
+    said: std::io::Result<Metadata>,
+    path: &Path,
+) -> Result<Option<Metadata>, String> {
     use std::io::ErrorKind::{NotADirectory, NotFound};
-    match std::fs::metadata(path) {
+    match said {
         Ok(found) => Ok(Some(found)),
         Err(error) if matches!(error.kind(), NotFound | NotADirectory) => Ok(None),
         Err(error) => Err(format!("{}: {error}", path.display())),

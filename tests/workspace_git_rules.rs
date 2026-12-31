@@ -106,14 +106,13 @@ fn it_agrees_with_the_list_of_files() {
         "target/a.rs",
         "target/keep.log",
         ".secret/a.rs",
-        "inner/.git/config",
-        "inner/a.log",
-        "inner/a.tmp",
-        "inner/target/a.rs",
+        "other/a.log",
+        "other/a.tmp",
+        "other/target/a.rs",
     ];
     let dir = repository("*.log\n!keep.log\n/target\ndeep/only/\n", &files);
     write_rules(dir.path(), "deep/", "*.tmp\n!er/a.tmp\nkeep.log\n");
-    write_rules(dir.path(), "inner/", "*.tmp\n");
+    write_rules(dir.path(), "other/", "*.tmp\n");
     write(dir.path(), ".git/info/exclude", ".secret\n");
 
     let (workspace, _) = Workspace::real(dir.path().to_path_buf());
@@ -132,22 +131,41 @@ fn the_exclude_file_of_a_further_worktree_is_that_of_its_repository() {
     let dir = TempDir::new().unwrap();
     begin_a_repository(&dir.path().join("main"));
     write(dir.path(), "main/.git/info/exclude", ".secret\n");
-    let git_folder = dir.path().join("main/.git/worktrees/tree");
-    let its_git_file = dir.path().join("tree/.git");
-    write(&git_folder, "HEAD", "ref: refs/heads/tree\n");
-    write(&git_folder, "commondir", "../..\n");
-    write(
-        &git_folder,
-        "gitdir",
-        &format!("{}\n", its_git_file.display()),
-    );
-    let names_it = format!("gitdir: {}\n", git_folder.display());
-    write(dir.path(), "tree/.git", &names_it);
-    write_rules(dir.path(), "tree/", "");
+    add_a_worktree(dir.path(), "main", "tree");
 
     let to_git = |path| asked(&dir.path().join("tree"), path);
     assert_eq!(to_git(".secret/a.rs"), Ok(ToGit::Ignored));
     assert_eq!(to_git("a.rs"), Ok(ToGit::Kept));
+}
+
+/// It has a `.git` file of its own and stands in the folder of its repository, and is the repository that is asked about.
+#[test]
+fn a_further_worktree_as_the_root_is_no_repository_inside_another() {
+    let dir = TempDir::new().unwrap();
+    begin_a_repository(&dir.path().join("main"));
+    add_a_worktree(dir.path(), "main", "main/tree");
+
+    assert_eq!(
+        asked(&dir.path().join("main/tree"), "a.rs"),
+        Ok(ToGit::Kept)
+    );
+    assert_eq!(
+        asked(&dir.path().join("main"), "tree/a.rs"),
+        Ok(ToGit::Ignored)
+    );
+}
+
+/// Makes a further worktree at `tree` of the repository at `main`, both in `folder`.
+fn add_a_worktree(folder: &Path, main: &str, tree: &str) {
+    let git_folder = folder.join(main).join(".git/worktrees/tree");
+    let its_git_file = folder.join(tree).join(".git");
+    write(&git_folder, "HEAD", "ref: refs/heads/tree\n");
+    write(&git_folder, "commondir", "../..\n");
+    let leads_back = format!("{}\n", its_git_file.display());
+    write(&git_folder, "gitdir", &leads_back);
+    let leads_there = format!("gitdir: {}\n", git_folder.display());
+    write(folder, &format!("{tree}/.git"), &leads_there);
+    write_rules(folder, &format!("{tree}/"), "");
 }
 
 /// Nobody may take the file for a kept one then.
@@ -157,8 +175,36 @@ fn rules_that_cannot_be_told_are_no_answer() {
     assert!(asked(no_repository.path(), "a.rs").is_err());
 
     let dir = repository("", &[]);
+    fs::remove_dir_all(dir.path().join(".git")).unwrap();
+    write(dir.path(), ".git", "gitdir: gone\n");
+    assert!(asked(dir.path(), "a.rs").is_err());
+}
+
+/// To Git the folder is one thing, and none of its files is in this repository. A person can still see and edit them.
+#[test]
+fn no_file_of_a_repository_inside_this_one_is_kept() {
+    let dir = repository("", &["sub/a.rs", "tree/a.rs", "other/a.rs", "a.rs"]);
+    begin_a_repository(&dir.path().join("cloned/deep"));
+    write(
+        dir.path(),
+        ".git/modules/sub/HEAD",
+        "ref: refs/heads/main\n",
+    );
+    write(dir.path(), "sub/.git", "gitdir: ../.git/modules/sub\n");
     write(dir.path(), "tree/.git", "gitdir: gone\n");
-    assert!(asked(dir.path(), "tree/a.rs").is_err());
+
+    let paths = [
+        "cloned/deep/a.rs",
+        "cloned/deep/er/a.rs",
+        "sub/a.rs",
+        "sub/new.rs",
+        "tree/a.rs",
+        "cloned/a.rs",
+        "other/a.rs",
+        "sub.rs",
+        "a.rs",
+    ];
+    assert_eq!(ignored(&dir, &paths), paths[..5]);
     assert_eq!(asked(dir.path(), "a.rs"), Ok(ToGit::Kept));
 }
 

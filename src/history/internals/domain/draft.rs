@@ -14,8 +14,9 @@ use super::change_to_keep::{By, ChangeInLine, FileOfAChange, How, WasThere};
 /// For each file, what the last change in line left of it, and what the person has typed since.
 ///
 /// What a person types is one change, which stays open until something closes it: a save, the saved text itself, as after a
-/// discard, or somebody else in the file. An agent's change is closed as it is made. What was found on the disk is one
-/// change of many files, which is closed when the round of looks has ended, or by any other change that goes in line.
+/// discard, or an agent that goes on from it. An agent's change is closed as it is made. What was found on the disk is one
+/// change of many files, which is closed when the round of looks has ended, or by any other change that goes in line. Typed
+/// text that is neither saved nor gone on from is in no change: a person can paste a password and take it out again.
 ///
 /// For example: the person types ten keys in `src/a.rs`, an agent changes a function there, and the person saves. That is
 /// two changes, the ten keys by the person and then the agent's. The save adds none, as nothing was typed after the
@@ -199,13 +200,16 @@ impl Draft {
         self.becomes(file, None, author, told);
     }
 
-    /// One change of two files: the old path has none, and the new one has the same text.
+    /// One change of two files: the old path has none, and the new one has the text in line. What the person has typed since
+    /// goes along with the file, and is in no change before a save or an agent closes it there. So a rename of a new file
+    /// that was never saved is no change yet.
     fn is_renamed(&mut self, from: &FilePath, to: &FilePath, author: Author, told: &Told) {
-        self.close_what_was_typed(from, How::BuiltOn, told);
+        if goes_on_from_typed_text(author) {
+            self.close_what_was_typed(from, How::BuiltOn, told);
+        }
         let Some(draft) = self.files.remove(from) else {
             return;
         };
-        let after = draft.text().cloned();
         let went = FileOfAChange {
             file: from.clone(),
             before: draft.in_line.clone(),
@@ -214,7 +218,7 @@ impl Draft {
         let came = FileOfAChange {
             file: to.clone(),
             before: WasThere::NoFile,
-            after,
+            after: draft.text_in_line().cloned(),
         };
         self.files
             .insert(from.clone(), FileDraft::made(LastChange::NoneYet));
@@ -222,13 +226,11 @@ impl Draft {
         self.put(vec![went, came], author, told);
     }
 
-    /// `author` is about to go on from what the person has typed, or in place of it.
-    ///
-    /// An agent and the person's own delete go on from it, so it goes in line first. The disk never does: the person has
-    /// dropped the typed text for what is there, or another program had written the same and then went on. It was not
-    /// saved, so it is in no change.
+    /// `author` changes or deletes the file: what the person has typed in it goes in line first, or is dropped. It was not
+    /// saved, so it is dropped wherever nobody goes on from it: the person deletes the file, or has given the typed text up
+    /// for what is on the disk, or another program had written the same and then went on.
     fn end_what_was_typed(&mut self, file: &FilePath, author: Author, told: &Told) {
-        if author != Author::Disk {
+        if goes_on_from_typed_text(author) {
             self.close_what_was_typed(file, How::BuiltOn, told);
         } else if let Some(draft) = self.files.get_mut(file) {
             draft.typed = None;
@@ -276,6 +278,12 @@ impl Draft {
     }
 }
 
+/// Whether `author` builds on what the person has typed and not saved. Only an agent does: it read the file as it was held,
+/// so its change is made to that text.
+fn goes_on_from_typed_text(author: Author) -> bool {
+    matches!(author, Author::Session(_))
+}
+
 impl FileDraft {
     /// A file that the draft hears of for the first time, by a change of `author` to the text `before`. The workspace holds
     /// a file that is not there with an empty text: so where the disk changes an empty one, nobody knows whether it was
@@ -305,9 +313,14 @@ impl FileDraft {
 
     /// The text of the file as far as it was told, `None` where there is no file.
     fn text(&self) -> Option<&Text> {
-        match (&self.typed, &self.in_line) {
-            (Some(text), _) | (None, WasThere::Text(text)) => Some(text),
-            (None, WasThere::NoFile | WasThere::NotKnown) => None,
+        self.typed.as_ref().or(self.text_in_line())
+    }
+
+    /// The text that the last change in line left, `None` where it left no file or nobody knows.
+    fn text_in_line(&self) -> Option<&Text> {
+        match &self.in_line {
+            WasThere::Text(text) => Some(text),
+            WasThere::NoFile | WasThere::NotKnown => None,
         }
     }
 

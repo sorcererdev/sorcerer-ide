@@ -107,6 +107,17 @@ fn a_file_that_was_renamed_since_is_judged_by_the_path_of_each_change() {
 }
 
 #[test]
+fn no_file_of_a_repository_inside_this_one_is_handed_in() {
+    let repository = Repository::new();
+    begin_a_repository(&repository.dir.path().join("inner"));
+    repository.makes("inner/new.txt");
+    repository.makes("beside.txt");
+
+    let expected = [r#"agent for Ann changed: beside.txt none -> "new""#];
+    assert_eq!(repository.kept(), expected);
+}
+
+#[test]
 fn nothing_is_handed_in_where_git_has_no_answer() {
     let repository = Repository::new();
     repository.makes("src/new.txt");

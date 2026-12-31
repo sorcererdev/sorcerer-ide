@@ -197,15 +197,95 @@ fn a_rename_is_one_change_of_two_files_with_the_unsaved_text() {
 
 /// The saved text goes along with the file, so a discard under the new name is known as one.
 #[test]
-fn a_discard_after_a_rename_is_a_change_back() {
-    let core = with_a();
-    core.writes(PERSON, A, "two");
-    core.renames(PERSON, A, B);
+fn a_discard_after_a_rename_is_nothing() {
+    let core = with_two_typed_and_renamed();
     core.discards(B);
 
-    let kept = core.kept();
-    assert_eq!(kept.len(), 3);
-    assert_eq!(kept[2], r#"Ann saved: src/b.txt "two" -> "one""#);
+    assert_eq!(core.kept()[1..], [RENAMED_WITHOUT_WHAT_IS_TYPED]);
+}
+
+/// What is typed goes along with the file, and is the person's once it is saved there.
+#[test]
+fn what_was_typed_before_a_rename_is_a_change_at_the_save_after_it() {
+    let core = with_two_typed_and_renamed();
+    assert_eq!(core.kept()[1..], [RENAMED_WITHOUT_WHAT_IS_TYPED]);
+    core.saves(B);
+
+    let expected = [
+        RENAMED_WITHOUT_WHAT_IS_TYPED,
+        r#"Ann saved: src/b.txt "one" -> "two""#,
+    ];
+    assert_eq!(core.kept()[1..], expected);
+}
+
+#[test]
+fn what_was_typed_before_a_rename_is_kept_when_an_agent_goes_on_from_it() {
+    let core = with_two_typed_and_renamed();
+    core.writes(core.agent(), B, "three");
+
+    let expected = [
+        RENAMED_WITHOUT_WHAT_IS_TYPED,
+        r#"Ann was built on: src/b.txt "one" -> "two""#,
+        r#"claude-code for Ann changed: src/b.txt "two" -> "three""#,
+    ];
+    assert_eq!(core.kept()[1..], expected);
+}
+
+#[test]
+fn a_new_file_that_is_renamed_before_its_first_save_is_made_where_it_is_saved() {
+    let core = with_a();
+    core.makes(PERSON, B, "new");
+    core.renames(PERSON, B, "src/c.txt");
+    assert!(core.kept().is_empty());
+    core.saves("src/c.txt");
+
+    assert_eq!(core.kept(), [r#"Ann saved: src/c.txt none -> "new""#]);
+}
+
+#[test]
+fn a_new_file_that_is_renamed_and_dropped_was_never_there() {
+    let core = with_a();
+    core.makes(PERSON, B, "new");
+    core.renames(PERSON, B, "src/c.txt");
+    core.discards("src/c.txt");
+
+    assert!(core.kept().is_empty());
+}
+
+/// The agent made its text, saved or not. The person moved it, and typed over it.
+#[test]
+fn an_agents_unsaved_text_goes_along_with_the_persons_rename() {
+    let core = with_one_saved();
+    core.writes(core.agent(), A, "of the agent");
+    core.writes(PERSON, A, "typed");
+    core.renames(PERSON, A, B);
+
+    let expected = [
+        r#"claude-code for Ann changed: src/a.txt "one" -> "of the agent""#,
+        r#"Ann saved: src/a.txt "of the agent" -> none, src/b.txt none -> "of the agent""#,
+    ];
+    assert_eq!(core.kept()[1..], expected);
+}
+
+#[test]
+fn what_a_person_typed_in_a_file_and_deleted_with_it_is_not_kept() {
+    let core = with_one_saved();
+    core.writes(PERSON, A, "typed");
+    core.deletes(PERSON, A);
+
+    let expected = [r#"Ann saved: src/a.txt "one" -> none"#];
+    assert_eq!(core.kept()[1..], expected);
+}
+
+const RENAMED_WITHOUT_WHAT_IS_TYPED: &str =
+    r#"Ann saved: src/a.txt "one" -> none, src/b.txt none -> "one""#;
+
+/// The person saved `one`, typed `two` and renamed `src/a.txt` to `src/b.txt`.
+fn with_two_typed_and_renamed() -> HistoryCore {
+    let core = with_one_saved();
+    core.writes(PERSON, A, "two");
+    core.renames(PERSON, A, B);
+    core
 }
 
 /// The store does not have the old path, so it is not said that the text was there. What was there is not known, and the one

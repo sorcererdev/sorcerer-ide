@@ -134,7 +134,8 @@ pub trait Files: Send + Sync {
 
     /// What Git's rules say of a plain file at `file`, whether one is there or not. A new `.env` that nobody saved yet is
     /// ignored where `.env` is a rule, and so is `target/new.o` where `target` is one and no such folder is there. A file
-    /// that is tracked and matches a rule counts as ignored, though Git goes on with it.
+    /// that is tracked and matches a rule counts as ignored, though Git goes on with it. So does a file in a repository
+    /// inside this one, that is, below a folder that has a `.git` of its own.
     ///
     /// An `Err` holds the reason why the rules cannot be told, such as a `.gitignore` that may not be read: then nobody
     /// may take the file for one that is kept.

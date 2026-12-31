@@ -43,7 +43,7 @@ pub enum By {
 pub enum How {
     /// The person had it written to the disk.
     Saved,
-    /// Nobody had saved it, and then somebody else changed the file, deleted it or renamed it.
+    /// The person had not saved it, and then an agent changed the file, deleted it or renamed it.
     BuiltOn,
     ByAnAgent,
     /// It was found on the disk. A change by nobody always is.

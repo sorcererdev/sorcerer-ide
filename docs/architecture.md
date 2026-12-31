@@ -406,7 +406,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   not there either. A walk finds only what is there, so the adapter `DiskFiles` reads the rules of each folder on the way
   itself (`git_rules.rs`), in the order of the walk; a test holds the two against each other. Where the disk takes `.env`
   and `.ENV` for one name, a rule holds in any case. Rules that cannot be read are a refusal, never `Kept`. A tracked file
-  that matches a rule counts as ignored.
+  that matches a rule counts as ignored. So does each file of a repository inside this one, below a folder with a `.git` of its
+  own (a clone, a submodule, a worktree): Git does not take it into this one either. The walks do show those files. Only
+  `history` asks this query.
 - **Which ignore file is the person's own is read by a reader of Git's configuration** (`persons_ignore_file.rs`, with
   `gix`): `core.excludesFile` may be in the system's configuration, the person's, the repository's or a worktree's, and in
   a file that one of them includes. A test holds each way against `git check-ignore`. Where a file of the configuration
@@ -1197,8 +1199,12 @@ The core that serves records what the code was, for good. The ways to ask for it
   what the last change in line left of it and what the person has typed since. What comes out goes in a *line* in memory, and
   one thread has the store keep the changes of the line, one after the other.
 - **A person's typing is one change, which stays open until something closes it.** A save does, and the saved text itself
-  (typed and discarded is nothing), and somebody else who changes, deletes or renames the file. An agent's change is one at
-  once, whether or not it is ever saved.
+  (typed and discarded is nothing), and an agent that changes, deletes or renames the file, as it goes on from what is typed.
+  An agent's change is one at once, whether or not it is ever saved.
+- **Nobody else goes on from typed text, so it goes in nowhere without a save.** With a person's delete, a discard and a
+  change of the disk it is dropped. A person's rename moves the text in line, and what is typed goes along to the new path,
+  where it is still open. So a new file that was never saved is in no change when it is renamed, and is made where it is
+  saved.
 - **What the disk did in one round of looks is one change by nobody** (`end_the_round`), of all the files, so that a function
   that moved between two of them can be followed. Any other change that goes in line closes it first, so the order is kept.
 - **What is told of each file** is the text before and the text after. A file that is made comes from no file, and a deleted
@@ -1208,7 +1214,8 @@ The core that serves records what the code was, for good. The ways to ask for it
 - **By whom.** A change is by the person, by an agent (`who_is_session` of `agents`) or by nobody, as what the disk did always
   is. The port `CommittingPerson` says whose commits the folder would make. Without such a name every change is nobody's, an
   agent's too, as an agent works for somebody.
-- **What is never handed in:** a file that Git ignores, one of which its rules cannot be told, one in `.sorcerer-ide/`, and a
+- **What is never handed in:** a file that Git ignores, one of which its rules cannot be told, one of a repository inside this
+  one, one in `.sorcerer-ide/`, and a
   text of over 2 MB. Each path is judged by itself (`by_the_rules_of_git`), also where no file is any more. Of a rename from
   an ignored path the new file goes in with `NotKnown` before it: nobody is named for all of its text. A tracked file that
   matches a rule counts as ignored.
@@ -1235,16 +1242,27 @@ The core that serves records what the code was, for good. The ways to ask for it
   `LeylineVersions` turns `By` and `How` into Leyline's authors and causes. It opens the record at the first change, so a
   project where nothing changed has none, and asking whether it has a file (`has`) begins none either. The working trees of
   one repository have one record, and two cores may write in it.
-- **Where the records are.** In the person's own folder (`~/Library/Application Support/leyline` on macOS), outside the
-  repository, or in the folder that `SORCERER_HISTORIES` names. Each start of the program in a test or a benchmark goes
-  through `tests/support/the_program.rs`, which sets it, and `tests/program_starts.rs` fails for a start past that file. Only
-  the core that serves opens a record. The command line and the bridge for agents build the feature and record nothing.
+- **Where the records are.** In the person's own folder for what programs keep, outside the repository:
+  `~/Library/Application Support/leyline/records` on macOS, `$XDG_DATA_HOME/leyline/records` or
+  `~/.local/share/leyline/records` on Linux, and `%LOCALAPPDATA%\leyline\records` on Windows. Or in the folder that
+  `SORCERER_HISTORIES` names. Each record is a folder there, `<id>/`, with `record.db`, which has the texts, and
+  `project.json`, by which the project is known again: its first commit, the paths of its working folders and the view of each.
+  Beside them is the file `lock`. **One file is in the repository:** `leyline/record` in the Git folder that its worktrees
+  share. Each line of it begins with the id of a record, and has no text of the project. No line is ever taken out.
+  Each start of the program in a test or a benchmark goes
+  through `tests/support/the_program.rs`, which sets the variable, and `tests/program_starts.rs` fails for a start past that
+  file. Only the core that serves opens a record. The command line and the bridge for agents build the feature and record
+  nothing.
+- **How a history is deleted,** until there is a command: stop the core, look the id up in `leyline/record`, and remove that
+  one folder ([the steps](../CONTRIBUTING.md#deleting-a-history)). The next change begins a new record under another id. A
+  core that still serves would write the last text of a file again, as what was there before its next change.
 - **The locks.** The draft's is taken before those of `documents` and `workspace`, never after, and changes go in line while it
   is held. The line's is taken last, and nothing is called under it. Neither is held while the store writes, Git is asked or a
   file is read.
 - **What can be lost or wrong.** A crash loses the line. The next change of the file has the text before it, so the store
-  finds the gap and names nobody for it. Typed text that is not saved is in no version, also where another program happened
-  to write the same: the look that finds that tells nobody, and a later change of the disk goes on from the text before. A
+  finds the gap and names nobody for it. Typed text that is not saved and that no agent went on from is in no version, also
+  where another program happened to write the same: the look that finds that tells nobody, and a later change of the disk goes
+  on from the text before. A
   discard back to a text that was saved so goes in line only with the next change of the file. A file that is deleted while
   nobody holds it stays in the store as it was until its next change.
 - **What may go in though it was ignored once.** The rules are asked when a change is made ready. So a text goes in as what

@@ -80,6 +80,29 @@ To switch the rule off for a while, for instance when the core itself is broken,
 `git checkout -- .claude/settings.json` and never commit the change. A rule in
 `.claude/settings.local.json` cannot do this: a deny rule wins over an allow in any settings file.
 
+## Deleting a history
+
+A core that serves keeps the text of each saved file, and of each change that an agent made, for good. There is no command
+to look at that history or to delete it yet. All histories are in one folder of your own:
+
+- macOS: `~/Library/Application Support/leyline/records`
+- Linux: `$XDG_DATA_HOME/leyline/records`, or `~/.local/share/leyline/records` where that is not set
+- Windows: `%LOCALAPPDATA%\leyline\records`
+- or the folder that `SORCERER_HISTORIES` named for the core
+
+The history of one repository is the folder `<id>/` in it: `record.db` has the texts, and `project.json` names the paths
+of the repository's working folders. All worktrees of a repository share one history. To delete it, in the repository:
+
+1. Stop the core (`sorcerer-ide stop`), and that of each other worktree. A core that still serves writes the last text of
+   a file into a new history with the next change.
+2. Look the id up. It is the first word of a line in the Git folder:
+   `cat "$(git rev-parse --git-common-dir)/leyline/record"`. No line is ever taken out, so there may be ids whose folder is
+   gone. `project.json` says whether a folder is that of this repository.
+3. Remove that one folder, on macOS with `rm -r ~/Library/Application\ Support/leyline/records/<id>`. Leave the others
+   beside it: they are the histories of your other projects.
+
+The next change after that begins a new history, with the text that the file has then.
+
 ## The checks
 
 CI runs these on Linux, macOS and Windows:

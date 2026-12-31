@@ -10,7 +10,8 @@ use crate::workspace::main::Workspace;
 ///
 /// `file_to_git` is for one who shows files: it knows only what is there, and shows a new file that nobody saved as kept.
 /// With the rule `.env` and a new `.env` that is not saved, this gives `Ignored`. So it does once the file is saved, and
-/// after it was deleted.
+/// after it was deleted. And each file in a repository inside this one, such as a submodule, is `Ignored` here: Git takes
+/// none of them into this repository, though a person sees and edits them.
 ///
 /// Where the rules cannot be told it is refused as `Disk`, and the caller has no right to take the file for a kept one.
 /// The rules are read each time, and nothing is stored.
