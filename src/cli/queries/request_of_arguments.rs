@@ -36,13 +36,12 @@ pub enum Invocation {
         request: Request,
         stdin_needed: bool,
     },
-    /// Print this help or version text and stop successfully.
-    Help(String),
 }
 
 /// Turns the arguments (without the program's name) into what to do.
 ///
-/// A mistake in the arguments is `Err` with the usage text to print.
+/// A mistake in the arguments is `Err` with the usage text to print. What asks for help is for [`help_text`], which is
+/// to be asked first.
 ///
 /// ```
 /// use std::path::PathBuf;
@@ -63,12 +62,27 @@ pub fn request_of_arguments(
     arguments: &[String],
     standing: &Standing,
 ) -> Result<Invocation, String> {
-    let words = std::iter::once("sorcerer-ide".to_string()).chain(arguments.iter().cloned());
-    match Arguments::try_parse_from(words) {
-        Ok(parsed) => invocation_of_command(parsed.command, standing),
-        Err(error) if is_help_or_version(error.kind()) => Ok(Invocation::Help(error.to_string())),
-        Err(error) => Err(error.to_string()),
-    }
+    let parsed = Arguments::try_parse_from(words_of(arguments));
+    parsed
+        .map_err(|error| error.to_string())
+        .and_then(|parsed| invocation_of_command(parsed.command, standing))
+}
+
+/// The text to print where the arguments ask for help or for the version, which is so in any folder, also in one that is
+/// in no repository. `None` for any other arguments.
+///
+/// ```
+/// use sorcerer_ide::cli::queries::request_of_arguments::help_text;
+/// assert!(help_text(&["--version".to_string()]).unwrap().starts_with("sorcerer-ide "));
+/// assert_eq!(help_text(&["status".to_string()]), None);
+/// ```
+pub fn help_text(arguments: &[String]) -> Option<String> {
+    let error = Arguments::try_parse_from(words_of(arguments)).err()?;
+    let is_help = matches!(
+        error.kind(),
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+    );
+    is_help.then(|| error.to_string())
 }
 
 /// The text a node gets from standard input: the input without one final line break (`\n` or
@@ -220,8 +234,8 @@ enum Command {
     },
 }
 
-fn is_help_or_version(kind: ErrorKind) -> bool {
-    matches!(kind, ErrorKind::DisplayHelp | ErrorKind::DisplayVersion)
+fn words_of(arguments: &[String]) -> impl Iterator<Item = String> {
+    std::iter::once("sorcerer-ide".to_string()).chain(arguments.iter().cloned())
 }
 
 fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invocation, String> {

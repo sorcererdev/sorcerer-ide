@@ -23,7 +23,7 @@ use sorcerer_ide::cli::queries::reply_text::{
     ReplyText, bridge_error_text, core_closed_text, link_error_text, reply_text,
 };
 use sorcerer_ide::cli::queries::request_of_arguments::{
-    Invocation, Standing, request_of_arguments, request_with_input,
+    Invocation, Standing, help_text, request_of_arguments, request_with_input,
 };
 use sorcerer_ide::definitions::commands::{
     end_readings::end_readings, read_the_repository::read_the_repository,
@@ -78,6 +78,10 @@ use sorcerer_ide::workspace::{Event, FilePath};
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(text) = help_text(&arguments) {
+        print!("{text}");
+        return ExitCode::SUCCESS;
+    }
     match standing_here() {
         Some(standing) => run(&with_links_followed(arguments, &standing.here), &standing),
         None => {
@@ -133,10 +137,6 @@ fn run(arguments: &[String], standing: &Standing) -> ExitCode {
             request,
             stdin_needed,
         }) => send_request(request, stdin_needed, &standing.root),
-        Ok(Invocation::Help(text)) => {
-            print!("{text}");
-            ExitCode::SUCCESS
-        }
         Err(usage) => {
             report(usage.trim_end());
             ExitCode::from(2)

@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use sorcerer_ide::agents::Ticket;
 use sorcerer_ide::cli::queries::request_of_arguments::{
-    Invocation, Standing, new_text_of_standard_input, request_of_arguments, request_with_input,
+    Invocation, Standing, help_text, new_text_of_standard_input, request_of_arguments,
+    request_with_input,
 };
 use sorcerer_ide::protocol::messages::{Request, WireBeside, WireNode, WirePlace};
 
@@ -223,10 +224,21 @@ fn a_bad_node_is_a_usage_error() {
 
 #[test]
 fn help_is_help() {
-    match invoke(&["--help"], "/r") {
-        Ok(Invocation::Help(text)) => assert!(text.contains("nodes")),
-        other => panic!("expected help, got {other:?}"),
-    }
+    let text_for = |arguments: &[&str]| {
+        let words: Vec<String> = arguments.iter().map(|word| word.to_string()).collect();
+        help_text(&words)
+    };
+    assert!(text_for(&["--help"]).unwrap().contains("nodes"));
+    assert!(text_for(&["read", "--help"]).unwrap().contains("read"));
+    assert!(
+        text_for(&["--version"])
+            .unwrap()
+            .starts_with("sorcerer-ide ")
+    );
+
+    assert_eq!(text_for(&["status"]), None);
+    assert_eq!(text_for(&["frobnicate"]), None);
+    assert_eq!(text_for(&[]), None);
 }
 
 #[test]

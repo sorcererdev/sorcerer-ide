@@ -589,16 +589,35 @@ fn serving_is_printed_once_it_is_true() {
 
 #[test]
 fn outside_a_repository_it_says_so_and_ends_with_2() {
-    let folder = TempDir::new().unwrap();
-    let histories = TempDir::new().unwrap();
-    let output = Running::start(
-        the_program(histories.path())
-            .arg("status")
-            .current_dir(folder.path()),
-    )
-    .ended();
+    let output = outside_a_repository(&["status"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(output.err.contains("not inside a Git repository"));
+}
+
+/// Someone new asks there first.
+#[test]
+fn outside_a_repository_it_says_what_it_can_do_and_its_version() {
+    for (asked, said) in [
+        (&["--help"][..], "Usage: sorcerer-ide"),
+        (&["read", "--help"], "Usage: sorcerer-ide read"),
+        (
+            &["--version"],
+            concat!("sorcerer-ide ", env!("CARGO_PKG_VERSION")),
+        ),
+    ] {
+        let output = outside_a_repository(asked);
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.out.contains(said), "{output:?}");
+        assert_eq!(output.err, "");
+    }
+}
+
+/// The program run with `arguments` in a folder that is in no repository.
+fn outside_a_repository(arguments: &[&str]) -> Ended {
+    let folder = TempDir::new().unwrap();
+    let histories = TempDir::new().unwrap();
+    let mut command = the_program(histories.path());
+    Running::start(command.args(arguments).current_dir(folder.path())).ended()
 }
 
 #[test]
