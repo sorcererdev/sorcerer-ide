@@ -234,27 +234,78 @@ fn a_narrow_window_shows_one_and_says_why() {
     assert_eq!(two.buffers.frame().status, why);
 }
 
-/// The panel is of the code, and stays there. What the notes begin in the text takes its place.
+/// No panel is seen without the keys. What opens it from the notes brings the keys back to the code.
 #[test]
-fn a_panel_stays_in_the_pane_of_the_code() {
-    let mut two = side_by_side("a wish\n");
+fn a_panel_closes_as_the_notes_get_the_keys() {
+    for panel in ["space r", "space e"] {
+        let mut two = side_by_side("a wish\n");
+        two.press(panel);
+        assert!(has_a_panel(&two), "{panel}");
+        two.press("ctrl-l");
+        assert_eq!(two.buffers.shown(), Buffer::Notes);
+        assert!(!has_a_panel(&two), "{panel}");
+
+        two.press("ctrl-h");
+        two.press(panel);
+        two.buffers.go_by_a_click(Buffer::Notes);
+        assert_eq!(two.buffers.shown(), Buffer::Notes);
+        assert!(!has_a_panel(&two), "{panel}");
+
+        two.press(panel);
+        assert_eq!(two.buffers.shown(), Buffer::Code);
+        assert!(has_a_panel(&two), "from the notes, {panel}");
+    }
+}
+
+/// The review or the tree is open in the code.
+fn has_a_panel(two: &TwoBuffers) -> bool {
+    let code = two.buffers.frame_of(Buffer::Code);
+    code.panel.is_some() || code.side.is_some()
+}
+
+#[test]
+fn the_other_keys_of_the_panes_and_the_wheel_leave_a_panel_open() {
+    for panel in ["space r", "space e"] {
+        let mut two = side_by_side("a wish\n");
+        two.press(panel);
+
+        for keys in ["ctrl-h", "space v", "space v"] {
+            two.press(keys);
+            assert_eq!(two.buffers.shown(), Buffer::Code);
+            assert!(has_a_panel(&two), "{panel} {keys}");
+        }
+        assert_eq!(two.buffers.panes(), Panes::Both { left: 59 });
+        two.buffers
+            .take_for(Buffer::Notes, Input::Wheel { rows: 1 });
+        assert!(has_a_panel(&two), "{panel}");
+    }
+}
+
+/// With one pane there are no notes to go to, so nothing closes.
+#[test]
+fn ctrl_l_in_a_panel_of_one_pane_leaves_it_open() {
+    let mut two = two_with_notes("");
     two.press("space r ctrl-l");
-    let [code, notes] = frames(&two);
-    assert!(code.panel.is_some() && notes.panel.is_none());
-    assert_eq!(code.panel.unwrap().cursor, None);
+    assert!(has_a_panel(&two));
+}
 
-    two.press("ctrl-h");
-    assert!(two.buffers.frame().panel.is_some());
+/// The core answers what the panel waited for only after the click, and what was typed for its rows does nothing in the
+/// code.
+#[test]
+fn a_panel_that_opens_after_the_click_closes_too() {
+    for keys in ["space r a", "space e j enter", "space e l l x"] {
+        let mut two = side_by_side("a wish\n");
+        let before = two.view(Buffer::Code).blocks()[0].text.clone();
+        two.press_at_once(keys);
+        two.buffers.go_by_a_click(Buffer::Notes);
+        two.settle();
 
-    two.press("ctrl-l space a");
-    assert_eq!(two.buffers.shown(), Buffer::Code);
-    let code = two.buffers.frame();
-    assert!(code.panel.is_none() && code.choices.is_some());
-
-    two.press("escape ctrl-l space r");
-    assert!(two.buffers.frame().panel.is_some());
-    two.press("ctrl-l space r");
-    assert!(two.buffers.frame().panel.is_some());
+        assert_eq!(two.buffers.shown(), Buffer::Notes, "{keys}");
+        assert!(!has_a_panel(&two), "{keys}");
+        assert_eq!(two.view(Buffer::Code).blocks()[0].text, before, "{keys}");
+        two.press("ctrl-h i z");
+        assert_ne!(two.view(Buffer::Code).blocks()[0].text, before, "{keys}");
+    }
 }
 
 /// The list of the prompt takes its rows from the pane that has the keys, and from no other.
@@ -271,4 +322,61 @@ fn the_notes_are_saved_as_their_pane_is_left() {
     let mut two = side_by_side("");
     two.press("ctrl-l i a ctrl-h");
     assert_eq!(two.core.disk.read(NOTES).as_deref(), Some("a"));
+}
+
+/// No key has asked for the save, so the status row of the notes stays as it was.
+#[test]
+fn only_a_refused_save_of_the_notes_left_is_said() {
+    let mut two = side_by_side("a wish\n");
+    let said = |two: &TwoBuffers| two.buffers.frame_of(Buffer::Notes).status;
+    let quiet = said(&two);
+
+    two.press("ctrl-l");
+    two.press_at_once("ctrl-h");
+    assert!(two.buffers.settled(Buffer::Notes), "nothing is to be saved");
+    assert_eq!(said(&two), quiet);
+
+    two.press("ctrl-l i a escape ctrl-h");
+    assert_eq!(
+        two.core.disk.read(NOTES).as_deref(),
+        Some("aa wish\n"),
+        "saved"
+    );
+    assert_eq!(said(&two), quiet);
+
+    two.press("ctrl-l i b escape");
+    two.core.disk.write(NOTES, "of another program\n");
+    two.press("ctrl-h");
+    assert!(said(&two).contains("changed on disk"), "{}", said(&two));
+}
+
+/// The person has read the answer in the notes, and goes back.
+#[test]
+fn an_answer_that_came_in_the_notes_is_not_told_of_in_the_code() {
+    let mut two = side_by_side("");
+    two.press("space q w h y enter");
+    two.core.task_agents.connects(0);
+    two.press("ctrl-l");
+    two.core.task_agents.is_done(0, "It is so.");
+    let is_told = |view: &View| view.frame().status.contains("task 1 answered");
+    two.take_until(Buffer::Code, is_told);
+
+    two.press("ctrl-h");
+
+    assert!(!is_told(two.view(Buffer::Code)));
+}
+
+/// The keys are pressed before the notes have heard of the line, and nothing ends the last line there.
+#[test]
+fn words_typed_ahead_at_the_end_stay_out_of_the_line_of_the_code() {
+    let mut two = side_by_side("a wish");
+    two.press("3 5 G space q w h y");
+    two.press_at_once("enter ctrl-l G A x y z");
+    two.settle();
+    two.take_until(Buffer::Notes, |view| view.blocks()[0].text.contains("why"));
+    two.press("e n d escape");
+    let line = "- [?~1] why  @ src/platform/adapters/fixed_clock.rs:35";
+    let text = two.text_of_the_notes();
+    assert!(text.lines().any(|each| each == line), "{text}");
+    assert!(text.contains("xyzend"), "{text}");
 }

@@ -49,15 +49,14 @@ impl NotesNow {
             .collect()
     }
 
-    /// Writes `line` as the last one.
+    /// Writes `line` as the last one, with a line end before it and one behind it.
+    ///
+    /// So neither the cursor of a person nor an answer that is on its way to the end of the text comes to stand in it: `why`
+    /// in empty notes is `\n- [?~1] why\n`, and what is typed at their first byte goes on the line above.
     pub fn at_the_end(&self, line: &str) -> TextEdit {
         let text = &self.read.text;
-        let written = if text.is_empty() || text.ends_with('\n') {
-            format!("{line}\n")
-        } else {
-            format!("\n{line}")
-        };
-        self.edit(text.len()..text.len(), written)
+        let own_line = if text.ends_with('\n') { "" } else { "\n" };
+        self.edit(text.len()..text.len(), format!("{own_line}{line}\n"))
     }
 
     fn edit(&self, range: Range<usize>, text: String) -> TextEdit {

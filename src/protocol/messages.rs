@@ -164,9 +164,23 @@ pub enum Request {
         finding: u64,
         range: (usize, usize),
         instruction: String,
-        /// What the agent is to do. A client that does not say it wants a change.
+    },
+    /// Start an agent that answers a question and changes nothing: it gets only the tools that read. It is asked and answered
+    /// as `GiveTask` is. A request of its own, as an older core knows none of it and refuses it: given as a task with a mark,
+    /// the question would be one that may change code there. Read as JSON:
+    /// `{"ask":"ask_question","document":"main","block":1,"version":"5613ed51","last_change":0,"finding":0,
+    /// "range":[44,44],"instruction":"why now"}`, on one line.
+    ///
+    /// Only a window asks for this too.
+    AskQuestion {
+        document: String,
+        block: u64,
+        version: String,
+        last_change: u64,
         #[serde(default)]
-        asked: WireAsked,
+        finding: u64,
+        range: (usize, usize),
+        instruction: String,
     },
     /// Start an agent on a marked line of the person's notes, a question or a task. `range` is that line, or a part of it
     /// that is not empty. It is answered as `GiveTask` is, and the number of the task is in the mark then. Read as JSON:
@@ -527,15 +541,6 @@ pub struct WireReviewGroup {
     /// that has no task, or whose task was forgotten.
     #[serde(default)]
     pub task: Option<u64>,
-}
-
-/// What the agent of a task is to do: `a_change` or `an_answer`. The agent of a question gets only the tools that read.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WireAsked {
-    #[default]
-    AChange,
-    AnAnswer,
 }
 
 /// A task that a person gave to an agent, as it is now.

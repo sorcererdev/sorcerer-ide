@@ -386,7 +386,7 @@ impl View {
         }
         if files.iter().any(|file| file.refusal.is_some()) {
             self.end_the_row_saying(saved_text(files));
-        } else {
+        } else if !self.is_left {
             self.give_notice(saved_text(files));
         }
     }

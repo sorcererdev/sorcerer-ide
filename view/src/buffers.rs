@@ -194,6 +194,7 @@ impl Buffers {
         }
         let handed_over = self.view_mut().hand_over_by_a_click(buffer);
         self.give_the_keys_to(buffer);
+        self.close_a_panel_without_the_keys();
         self.view_mut().take_over(handed_over);
     }
 
@@ -202,15 +203,20 @@ impl Buffers {
     fn go_where_a_key_said(&mut self) {
         self.stay_where_a_click_went();
         while let Some(handed_over) = self.view_mut().hand_over() {
-            let before = self.shown;
             let done = self.change_the_panes(handed_over.to);
-            if self.shown != before && !handed_over.row.is_empty() {
-                self.view_mut().make_room_for_a_row();
-            }
             self.view_mut().take_over(handed_over);
             if let Err(why) = done {
                 self.view_mut().give_notice(why.to_string());
             }
+        }
+        self.close_a_panel_without_the_keys();
+    }
+
+    /// The panels are of the code, and one is open only while the code has the keys. It can also open after a click in the
+    /// notes, as the core answers a key from before that.
+    fn close_a_panel_without_the_keys(&mut self) {
+        if self.shown != Buffer::Code {
+            self.code.close_a_panel_without_the_keys();
         }
     }
 
@@ -245,14 +251,13 @@ impl Buffers {
         if buffer == self.shown {
             return;
         }
+        self.code.have_the_answers_seen();
         match buffer {
-            Buffer::Notes => {
-                self.code.have_the_answers_seen();
-                self.have_the_notes_made();
-            }
+            Buffer::Notes => self.have_the_notes_made(),
             Buffer::Code => self.view_mut().save_the_notes(),
         }
         self.shown = buffer;
+        self.view_mut().have_the_person_back();
     }
 
     fn have_the_notes_made(&mut self) {

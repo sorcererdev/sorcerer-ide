@@ -9,8 +9,8 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::ask::ask;
 use sorcerer_ide::protocol::commands::push_tasks::push_tasks;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireAsked, WireBlock, WirePlace, WireRefusal,
-    WireReviewGroup, WireTask,
+    Answer, Message, Push, Reply, Request, WireBlock, WirePlace, WireRefusal, WireReviewGroup,
+    WireTask,
 };
 use sorcerer_ide::tasks::commands::stop_every_task::stop_every_task;
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
@@ -59,7 +59,6 @@ fn give(block: &WireBlock, instruction: &str) -> Request {
         finding: block.finding,
         range: (at, at),
         instruction: instruction.to_string(),
-        asked: WireAsked::AChange,
     }
 }
 
@@ -165,16 +164,34 @@ fn may_change_files(core: &WatchedCore, program: usize) -> bool {
 }
 
 #[test]
-fn a_give_task_of_before_is_a_change_and_a_question_only_reads() {
+fn a_task_is_a_change_and_a_question_only_reads() {
     let (core, block) = with_version_a();
-    let mut asked = json!({"ask": "give_task", "document": "main", "block": 1, "version": block.version,
-        "last_change": 0, "range": [1_037, 1_037], "instruction": "make now monotonic"});
-    given(&core, serde_json::from_value(asked.clone()).unwrap());
-    asked["asked"] = json!("an_answer");
-    given(&core, serde_json::from_value(asked).unwrap());
+    for ask in ["give_task", "ask_question"] {
+        let asked = json!({"ask": ask, "document": "main", "block": 1, "version": block.version,
+            "last_change": 0, "range": [1_037, 1_037], "instruction": "why now"});
+        given(&core, serde_json::from_value(asked).unwrap());
+    }
 
     assert!(may_change_files(&core, 0));
     assert!(!may_change_files(&core, 1));
+}
+
+/// The words are other than those of `give_task`, so a core from before the questions refuses it.
+#[test]
+fn a_question_in_json() {
+    let question = Request::AskQuestion {
+        document: "main".to_string(),
+        block: 1,
+        version: "5613ed51".to_string(),
+        last_change: 0,
+        finding: 0,
+        range: (44, 44),
+        instruction: "why now".to_string(),
+    };
+    let in_json = json!({"ask": "ask_question", "document": "main", "block": 1,
+        "version": "5613ed51", "last_change": 0, "finding": 0, "range": [44, 44],
+        "instruction": "why now"});
+    assert_eq!(serde_json::to_value(question).unwrap(), in_json);
 }
 
 fn next_after_a_watch(core: &WatchedCore) -> Message {

@@ -571,6 +571,36 @@ fn an_edit_that_names_no_last_change_is_a_bad_message() {
     assert!(refusal.text.contains("last_change"), "{}", refusal.text);
 }
 
+/// A window that is newer than the core asks for it. The window knows by the text that the core is older, so a core has to
+/// go on saying it in these words.
+#[test]
+fn a_request_that_the_core_does_not_know_is_refused_and_the_connection_goes_on() {
+    let dir = repository();
+    let protocol = protocol_on(&dir);
+
+    let lines = with_a_core(&protocol, || {
+        let mut client = UnixStream::connect(socket_of(&dir)).unwrap();
+        let asked = "{\"ask\":\"watch\",\"document\":\"main\"}\n{\"ask\":\"of_tomorrow\"}\n";
+        client.write_all(asked.as_bytes()).unwrap();
+        client.write_all(asked.as_bytes()).unwrap();
+        client.write_all(b"{\"ask\":\"unsaved_files\"}\n").unwrap();
+        let lines = BufReader::new(client).lines().take(5);
+        lines.map(Result::unwrap).collect::<Vec<String>>()
+    })
+    .stopped_cleanly();
+
+    for of_tomorrow in [&lines[1], &lines[3]] {
+        let Reply::Refused(refusal) = serde_json::from_str(of_tomorrow).unwrap() else {
+            panic!("expected a refusal, got {of_tomorrow}");
+        };
+        assert_eq!(refusal.reason, "bad_message");
+        let says = "The message is not a request: unknown variant `of_tomorrow`, expected one of";
+        assert!(refusal.text.starts_with(says), "{}", refusal.text);
+    }
+    let last: Reply = serde_json::from_str(&lines[4]).unwrap();
+    assert!(matches!(last, Reply::Ok(_)), "{last:?}");
+}
+
 /// Neither the pushes, nor the other watcher, nor the stop at the end waits for the slow one.
 #[test]
 fn a_slow_reader_does_not_block_a_push() {

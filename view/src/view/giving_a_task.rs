@@ -1,8 +1,7 @@
 //! Giving an agent a task: the prompt for the instruction, the code that it is about, and what the core answers.
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Reply, Request, WireAsked, WireBlock, WireBlockChange, WireDefinition, WireRefusal,
-    WireTask,
+    Answer, Reply, Request, WireBlock, WireBlockChange, WireDefinition, WireRefusal, WireTask,
 };
 
 use crate::actions::action::{Action, AgentAction};
@@ -12,7 +11,7 @@ use crate::code_of_a_task::CodeOfATask;
 use crate::copy::DocumentCopy;
 use crate::frame::{Choice, Choices};
 use crate::out_of_date::why_out_of_date;
-use crate::prompt::Prompt;
+use crate::prompt::{Prompt, WantedOfAnAgent};
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 use crate::view::the_view::LastTyped;
@@ -59,6 +58,7 @@ impl AskedAboutATask {
             refusal.reason.as_str(),
             "too_many_tasks"
                 | "bad_instruction"
+                | "bad_message"
                 | "program_not_found"
                 | "program_not_started"
                 | "not_on_this_system"
@@ -79,19 +79,19 @@ impl View {
     ///
     /// A count is for nothing here and is given up. An indent that nobody typed after goes out first, as the text that a
     /// task is about is the one that a person sees.
-    pub(crate) fn ask_for_an_instruction(&mut self, asked: WireAsked) -> Ran {
+    pub(crate) fn ask_for_an_instruction(&mut self, wanted: WantedOfAnAgent) -> Ran {
         if self.take_out_the_indents(DoneWith::All) {
             return Ran::PausesAndRunsAgain;
         }
         self.drop_what_waits();
         let Some(code) = self.code_at_hand() else {
-            self.give_notice(cannot_run_text(&match asked {
-                WireAsked::AChange => Action::GiveTask,
-                WireAsked::AnAnswer => Action::Agent(AgentAction::AskQuestion),
+            self.give_notice(cannot_run_text(&match wanted {
+                WantedOfAnAgent::AChange => Action::GiveTask,
+                WantedOfAnAgent::AnAnswer => Action::Agent(AgentAction::AskQuestion),
             }));
             return Ran::GivesUp;
         };
-        self.set_prompt(Some(Prompt::for_a_task(asked, code)));
+        self.set_prompt(Some(Prompt::for_a_task(wanted, code)));
         Ran::GoesOn
     }
 
@@ -119,8 +119,8 @@ impl View {
     pub(super) fn choices_of_a_task(&self) -> Option<Choices> {
         let prompt = self.prompt()?;
         let label = match prompt.asked()? {
-            WireAsked::AChange => format!("task for {}: ", self.code_text(prompt)),
-            WireAsked::AnAnswer => "question: ".to_string(),
+            WantedOfAnAgent::AChange => format!("task for {}: ", self.code_text(prompt)),
+            WantedOfAnAgent::AnAnswer => "question: ".to_string(),
         };
         let said = self.said_over_the_prompt().map(Choice::that_says);
         Some(Choices {
@@ -219,16 +219,31 @@ impl View {
                 finding,
                 byte: code.bytes.start,
             },
-            AboutATask::Give => Request::GiveTask {
-                document,
-                block: block.number,
-                version,
-                last_change,
-                finding,
-                range: (code.bytes.start, code.bytes.end),
-                instruction: prompt.line().to_string(),
-                asked: prompt.asked().unwrap_or_default(),
-            },
+            AboutATask::Give => {
+                let block = block.number;
+                let range = (code.bytes.start, code.bytes.end);
+                let instruction = prompt.line().to_string();
+                match prompt.asked() {
+                    Some(WantedOfAnAgent::AnAnswer) => Request::AskQuestion {
+                        document,
+                        block,
+                        version,
+                        last_change,
+                        finding,
+                        range,
+                        instruction,
+                    },
+                    Some(WantedOfAnAgent::AChange) | None => Request::GiveTask {
+                        document,
+                        block,
+                        version,
+                        last_change,
+                        finding,
+                        range,
+                        instruction,
+                    },
+                }
+            }
         })
     }
 
@@ -293,11 +308,7 @@ impl View {
     /// The core has started an agent on `sent`, as `task`. The end of a question is said in the status row, as nothing in the
     /// code shows it.
     fn has_given(&mut self, sent: &Request, task: &WireTask) {
-        let asked = match sent {
-            Request::GiveTask { asked, .. } => *asked,
-            _ => WireAsked::AChange,
-        };
-        if asked == WireAsked::AnAnswer {
+        if matches!(sent, Request::AskQuestion { .. }) {
             self.tasks.await_the_answer_to(task.number);
         }
         self.set_prompt(None);

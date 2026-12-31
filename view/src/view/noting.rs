@@ -5,12 +5,13 @@ use std::ops::Range;
 use sorcerer_ide::kernel::note_line::{
     NOTES_FILE, NoteKind, NoteMark, NoteState, place_in_the_code,
 };
-use sorcerer_ide::protocol::messages::{WireAsked, WireBlock, WireReviewGroup, WireTask};
+use sorcerer_ide::protocol::messages::{WireBlock, WireReviewGroup, WireTask};
 
 use crate::actions::action::{Action, AgentAction, PaneAction};
 use crate::actions::row::Ran;
 use crate::actions::typing::Typing;
 use crate::out_of_date::why_out_of_date;
+use crate::prompt::WantedOfAnAgent;
 use crate::review_step::{Decision, LineToGive, PlaceInAFile, ReviewStep};
 use crate::tasks::is_over;
 use crate::view::View;
@@ -51,7 +52,7 @@ impl View {
             AgentAction::CodeOfTask(task) => self.ask_for_the_code_of(task),
             AgentAction::KeepHere => self.decide_here(Decision::Accept),
             AgentAction::TakeBackHere => self.decide_here(Decision::Reject),
-            AgentAction::AskQuestion => self.ask_for_an_instruction(WireAsked::AnAnswer),
+            AgentAction::AskQuestion => self.ask_for_an_instruction(WantedOfAnAgent::AnAnswer),
         }
     }
 

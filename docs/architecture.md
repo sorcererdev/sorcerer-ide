@@ -1143,7 +1143,9 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   at work only when `tasks` has that task now: after another start of the core the line can be given again.
 - **`give_at_code`** gives what a person asks for in the code, through `give_task`, and then writes it as the last line of the
   notes, with where it was asked: `- [?~3] why now  @ src/clock.rs:35`. Further lines of the instruction stand below it with
-  two blanks before them. Where there is no notes file it makes none, and the answer is with the task alone.
+  two blanks before them. The line has a line end before it and one behind it, also in empty notes, which then begin with a
+  blank line. So no cursor and no answer that waits at the end of the notes comes to stand in it. Where there is no notes
+  file it makes none, and the answer is with the task alone.
 - **A task says whether its line stands in the notes** (`say_it_is_noted`, `noted` on the wire). Both commands say it once the
   mark is written, and never before. A line that had the same number from an earlier run of the core is opened again in the
   edit that writes the new one, so it never gets the answer of another task.
@@ -1154,8 +1156,9 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   `pass_tasks_on` of `src/main.rs` calls it after each news, before it tells the windows. The answers are lines that an
   agent wrote, so they have a bar and are to review.
 - **On the wire.** `open_notes` and `give_line {document, block, version, last_change, finding, range}`, which is answered
-  as `give_task` is. `give_task` has `asked`, `a_change` or `an_answer`, and one without it is a change. No tool and no
-  command of the command line has them.
+  as `give_task` is. `ask_question` has the fields of `give_task`, and its agent has only the tools that read. It is a
+  request of its own, so that an older core refuses it: a field of `give_task` would go unread there, and the question
+  would be a task that may change code. No tool and no command of the command line has them.
 
 ## What `definitions` is, as built
 
@@ -1393,16 +1396,20 @@ for the view's tests); the core never names them.
   answer, and the code of a change, also while the other has the keys. `other_buffer`, `to_the_code` and `to_the_notes`
   leave the rest of their row and the keys behind it to the other view (`view/going_over.rs`), and what was copied goes
   along. `both_panes` opens and closes the second pane. Neither view reads the other's state. The context `buffer` is
-  `code` or `notes`, and the mapping has a layer for the notes. They are saved as they are left, and nothing waits for that.
+  `code` or `notes`, and the mapping has a layer for the notes. They are saved as they are left, where something in them is
+  unsaved. Nothing waits for that save, and only a refusal of it is said.
 
   **The columns of the window are shared out in that one place** (`Buffers::share_the_columns`). The window tells how many
   it has. Two panes take two of them for what is between, and the code gets half of the rest, rounded down: 59 of 121, and
   the notes 60. Each view breaks its lines and scrolls by its own number. A pane has 40 columns at least. A window of fewer
   than 82 shows one pane and says why, and has two again once it is wide enough. A click in the pane without the keys
   (`go_by_a_click`) gives it the keys first, and what was begun in the other one is given up. The wheel goes to the pane
-  under the pointer and leaves the keys where they are. The review and the tree are panels of the code's view, so they stay
-  in its pane, and are still seen there while the notes have the keys. A row of the notes that goes on in the code closes
-  such a panel.
+  under the pointer and leaves the keys where they are.
+
+  **No panel is seen without the keys.** The review and the tree are panels of the code's view, and stay in its pane.
+  Whatever gives the notes the keys, a key or a click, closes an open one, and lets go of what is still in line for its
+  rows. So does an answer that opens one after the click (`Buffers::close_a_panel_without_the_keys`). `both_panes` leaves
+  the keys and the panel where they are, and so does the wheel over the notes.
 
   **A line of the notes is marked, given and read where it stands** (`view/noting.rs`). `insert_question` and `insert_task`
   put a mark in as typed text. `give_line` sends the line of the cursor and waits only until the core has started the agent;
@@ -1412,8 +1419,13 @@ for the view's tests); the core never names them.
 
   **A question is asked in the code as a task is given there.** `ask_question` opens the prompt of `give_task` with another
   label, and its agent has only the tools that read. As nothing in the code shows that such a question is over, the status
-  row does: `task 3 answered: space p`, or `space r` where no notes have it. It says so until the person goes there
-  (`tasks.rs`).
+  row does: `task 3 answered: space p`, or `space r` where no notes have it. It says so until the person goes there, or
+  comes back from the notes where they were as it came (`tasks.rs`).
+
+  **A core can be older than the window**, as it goes on serving when another program is installed. It refuses a request
+  that it does not know as `bad_message` and goes on. For each such request, whichever it is, the view says that the core is
+  older and is to be restarted (`older_core.rs`). It asks no second time by itself, and the line of a prompt stays. So what an
+  older core would do wrongly has a request of its own, and is no field that it would leave unread.
 
   **What is marked under the cursor is decided on there** (`view/deciding_here.rs`). `keep_here` and `take_back_here` note
   the marks of the lines and the last change of the text as the key is pressed, ask the core for the list, and accept or

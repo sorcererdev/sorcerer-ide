@@ -2,7 +2,7 @@
 //! or that of the document's lines, what finds a definition of the repository, the text to look for, what an agent is
 //! to do, or the path of a new file.
 
-use sorcerer_ide::protocol::messages::{WireAsked, WireNodeToAdd, WireWhat};
+use sorcerer_ide::protocol::messages::{WireNodeToAdd, WireWhat};
 
 use crate::actions::action::Action;
 use crate::choosing::{Accepted, Choosing};
@@ -35,9 +35,16 @@ enum AsksFor {
     /// A line of the document. Its list is no part of the prompt, as it follows from the text of the document.
     ALine,
     /// An instruction for an agent, about this code. `None` once the code is gone.
-    ATask(WireAsked, Option<CodeOfATask>),
+    ATask(WantedOfAnAgent, Option<CodeOfATask>),
     /// The path of a file to make.
     ANewFile,
+}
+
+/// What the agent of an instruction is to do. That of a question gets only the tools that read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WantedOfAnAgent {
+    AChange,
+    AnAnswer,
 }
 
 impl Prompt {
@@ -74,7 +81,7 @@ impl Prompt {
     }
 
     /// The prompt whose line is an instruction for an agent, about `code`. Nothing is typed yet.
-    pub(crate) fn for_a_task(asked: WireAsked, code: CodeOfATask) -> Prompt {
+    pub(crate) fn for_a_task(asked: WantedOfAnAgent, code: CodeOfATask) -> Prompt {
         Prompt {
             line: String::new(),
             asks_for: AsksFor::ATask(asked, Some(code)),
@@ -158,7 +165,7 @@ impl Prompt {
     }
 
     /// Whether its agent is to change something or to answer. `None` where the line is no instruction.
-    pub(crate) fn asked(&self) -> Option<WireAsked> {
+    pub(crate) fn asked(&self) -> Option<WantedOfAnAgent> {
         match self.asks_for {
             AsksFor::ATask(asked, _) => Some(asked),
             _ => None,

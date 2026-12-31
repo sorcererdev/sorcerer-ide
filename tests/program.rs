@@ -28,8 +28,8 @@ use sorcerer_ide::protocol::commands::next_message::next_message;
 use sorcerer_ide::protocol::commands::watch::watch;
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Message, Push, Reply, Request, WireAsked, WireBlock, WireEdit, WireNode,
-    WirePlace, WireTask, WireWhat,
+    Answer, LinkError, Message, Push, Reply, Request, WireBlock, WireEdit, WireNode, WirePlace,
+    WireTask, WireWhat,
 };
 use sorcerer_ide::workspace::main::Workspace;
 use support::watched_core::{summary, typed_at};
@@ -917,7 +917,6 @@ fn give_a_task(watched: &Watched) -> Request {
         finding: block.finding,
         range: (0, 0),
         instruction: "make now monotonic".to_string(),
-        asked: WireAsked::AChange,
     }
 }
 

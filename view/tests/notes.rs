@@ -2,13 +2,17 @@
 
 mod support;
 
+use sorcerer_ide::protocol::messages::{Answer, Request, WireBlock};
 use sorcerer_ide::workspace::SessionNumber;
 use sorcerer_ide_view::buffers::Buffer;
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::frame::Row;
+use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::sorcerer_ide;
 use sorcerer_ide_view::view::View;
+use support::by_hand::{answered, refused_by_an_older_core};
 use support::two_buffers::{NOTES, TwoBuffers};
-use support::{A_PATH, TestCore, head};
+use support::{A_PATH, TestCore, block, document, head, press};
 
 /// The two buffers with `text` as the notes, which are shown, and the cursor on their first line.
 fn on_the_notes(text: &str) -> TwoBuffers {
@@ -350,6 +354,22 @@ fn space_q_in_the_code_asks_and_the_answer_stands_in_the_notes() {
     assert!(code_says("main  1 block")(two.view(Buffer::Code)));
 }
 
+/// The cursor of new notes is at their first byte, where the line would else begin.
+#[test]
+fn the_first_words_in_empty_notes_stay_out_of_the_line_of_the_code() {
+    let mut two = in_now_with_notes("");
+    two.press("space q w h y enter space p");
+    two.take_until(Buffer::Notes, has("why"));
+    two.press("i h e l l o escape");
+    two.core.task_agents.connects(0);
+    two.core.task_agents.is_done(0, "It is so.");
+    two.take_until(Buffer::Notes, has("It is so."));
+    assert_eq!(
+        two.text_of_the_notes(),
+        "hello\n- [?x1] why  @ src/platform/adapters/fixed_clock.rs:35\n  It is so.\n"
+    );
+}
+
 #[test]
 fn enter_on_a_question_of_the_code_goes_to_its_place() {
     let mut two = in_now_with_notes("");
@@ -358,7 +378,7 @@ fn enter_on_a_question_of_the_code_goes_to_its_place() {
     two.core.task_agents.is_done(0, "It is so.");
     two.take_until(Buffer::Code, code_says("space p"));
 
-    two.press("g g space p enter");
+    two.press("g g space p j enter");
 
     assert_eq!(two.buffers.shown(), Buffer::Code);
     let code = two.view(Buffer::Code);
@@ -379,7 +399,7 @@ fn enter_on_a_done_task_of_the_code_goes_to_what_it_changed() {
     two.press("space p");
     two.take_until(Buffer::Notes, has("another name"));
 
-    two.press("enter");
+    two.press("j enter");
     two.take_what_has_come();
 
     let code = two.view(Buffer::Code);
@@ -407,4 +427,35 @@ fn with_no_notes_the_answer_is_in_the_panel() {
 
     two.press("space r q");
     assert!(code_says("main  1 block")(two.view(Buffer::Code)));
+}
+
+/// A core that serves since before the notes knows neither of their two requests.
+#[test]
+fn the_notes_on_an_older_core() {
+    let says = "the core is older than this window and cannot do that: restart it";
+    let mut notes = View::opening_the_notes(Box::new(NoColors), default_mapping());
+    notes.take(document(vec![]));
+    assert_eq!(notes.next_request(), Some(Request::OpenNotes));
+    notes.take(refused_by_an_older_core("open_notes"));
+    assert_eq!(notes.status(), says);
+    assert_eq!(notes.next_request(), None);
+
+    let mut notes = View::opening_the_notes(Box::new(NoColors), default_mapping());
+    let in_the_notes = WireBlock {
+        file: NOTES.to_string(),
+        ..block(1, "- [?] why\n")
+    };
+    notes.take(document(vec![in_the_notes]));
+    let _ = notes.next_request();
+    let file = NOTES.to_string();
+    notes.take(answered(Answer::NotesOpen { file }));
+    press(&mut notes, "enter");
+    let request = notes.next_request();
+    assert!(
+        matches!(request, Some(Request::GiveLine { .. })),
+        "{request:?}"
+    );
+    notes.take(refused_by_an_older_core("give_line"));
+    assert_eq!(notes.status(), says);
+    assert_eq!(notes.blocks()[0].text, "- [?] why\n");
 }

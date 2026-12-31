@@ -358,8 +358,7 @@ keys."space n" = { do = ["close_panel", "new_file", "set mode normal"], name = "
 keys."space s s" = { do = ["close_panel", "search_lines"], name = "close, and search: lines" }
 keys."space p" = { do = ["close_panel", "other_buffer"], name = "close, and go to the notes" }
 keys."space v" = { do = "both_panes", name = "the notes beside it, or not" }
-keys."ctrl-h" = { do = "to_the_code", name = "to the left pane, the code" }
-keys."ctrl-l" = { do = "to_the_notes", name = "to the right pane, the notes" }
+keys."ctrl-l" = { do = "to_the_notes", name = "close, and go to the notes beside it" }
 keys."space s p" = { do = ["close_panel", "find_text"], name = "close, and search: all files" }
 keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
 keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }
@@ -398,8 +397,7 @@ keys."space e" = { do = "close_panel", name = "close" }
 keys."space r" = { do = ["close_panel", "review"], name = "close, and review" }
 keys."space p" = { do = ["close_panel", "other_buffer"], name = "close, and go to the notes" }
 keys."space v" = { do = "both_panes", name = "the notes beside it, or not" }
-keys."ctrl-h" = { do = "to_the_code", name = "to the left pane, the code" }
-keys."ctrl-l" = { do = "to_the_notes", name = "to the right pane, the notes" }
+keys."ctrl-l" = { do = "to_the_notes", name = "close, and go to the notes beside it" }
 # What begins a line to type closes the tree first, as in the other panel.
 keys."space t" = { do = ["close_panel", "give_task"], name = "close, and give an agent a task" }
 keys."space q" = { do = ["close_panel", "ask_question"], name = "close, and ask an agent a question" }

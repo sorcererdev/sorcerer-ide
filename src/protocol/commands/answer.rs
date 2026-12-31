@@ -43,10 +43,10 @@ use crate::protocol::commands::push_tasks::{push_tasks, wire_task};
 use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
-    Answer, Reply, Request, WireAgent, WireAsked, WireBeside, WireBlock, WireBlockChange,
-    WireBlockEdit, WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument, WireEdit,
-    WireEntry, WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk, WireMade,
-    WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup,
+    Answer, Reply, Request, WireAgent, WireBeside, WireBlock, WireBlockChange, WireBlockEdit,
+    WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument, WireEdit, WireEntry,
+    WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk, WireMade, WireNode,
+    WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup,
     WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireUnsaved,
     WireWhat,
 };
@@ -314,30 +314,23 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             version,
             last_change,
             finding,
-            range: (start, end),
+            range,
             instruction,
-            asked,
         } => {
-            let place = PlaceInBlockRequest {
-                document: document_name(&document)?,
-                block: BlockNumber(block),
-                version: hex_start(&version)?,
-                last_change: LastChange::of_number_or_zero(last_change),
-                finding: FindingNumber(finding),
-                range: start..end,
-            };
-            give_a_task(
-                protocol,
-                &GiveTaskRequest {
-                    place,
-                    instruction,
-                    asked: match asked {
-                        WireAsked::AChange => Asked::AChange,
-                        WireAsked::AnAnswer => Asked::AnAnswer,
-                    },
-                    about: About::ThePlace,
-                },
-            )
+            let place = place_given(&document, block, &version, (last_change, finding), range)?;
+            give_a_task(protocol, place, instruction, Asked::AChange)
+        }
+        Request::AskQuestion {
+            document,
+            block,
+            version,
+            last_change,
+            finding,
+            range,
+            instruction,
+        } => {
+            let place = place_given(&document, block, &version, (last_change, finding), range)?;
+            give_a_task(protocol, place, instruction, Asked::AnAnswer)
         }
         Request::GiveLine {
             document,
@@ -345,16 +338,9 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             version,
             last_change,
             finding,
-            range: (start, end),
+            range,
         } => {
-            let place = PlaceInBlockRequest {
-                document: document_name(&document)?,
-                block: BlockNumber(block),
-                version: hex_start(&version)?,
-                last_change: LastChange::of_number_or_zero(last_change),
-                finding: FindingNumber(finding),
-                range: start..end,
-            };
+            let place = place_given(&document, block, &version, (last_change, finding), range)?;
             let task = give_line(&protocol.notes, &GiveLineRequest { place });
             Ok(Answer::TaskGiven {
                 task: wire_task(task.map_err(notes_refusal)?),
@@ -579,10 +565,39 @@ fn definition_around(
 
 /// `GiveTask`: an agent started on what the person asks for. Those who watch are told of the task, and of all that
 /// becomes of it, by the thread that waits for the news of the tasks.
-fn give_a_task(protocol: &Protocol, request: &GiveTaskRequest) -> Result<Answer, Refused> {
-    let task = give_at_code(&protocol.notes, request).map_err(tasks_refusal)?;
+fn give_a_task(
+    protocol: &Protocol,
+    place: PlaceInBlockRequest,
+    instruction: String,
+    asked: Asked,
+) -> Result<Answer, Refused> {
+    let request = GiveTaskRequest {
+        place,
+        instruction,
+        asked,
+        about: About::ThePlace,
+    };
+    let task = give_at_code(&protocol.notes, &request).map_err(tasks_refusal)?;
     Ok(Answer::TaskGiven {
         task: wire_task(task),
+    })
+}
+
+/// The place that a task, a question or a line of the notes is given at, by what the client read of it.
+fn place_given(
+    document: &str,
+    block: u64,
+    version: &str,
+    (last_change, finding): (u64, u64),
+    (start, end): (usize, usize),
+) -> Result<PlaceInBlockRequest, Refused> {
+    Ok(PlaceInBlockRequest {
+        document: document_name(document)?,
+        block: BlockNumber(block),
+        version: hex_start(version)?,
+        last_change: LastChange::of_number_or_zero(last_change),
+        finding: FindingNumber(finding),
+        range: start..end,
     })
 }
 

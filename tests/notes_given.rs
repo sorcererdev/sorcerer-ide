@@ -15,6 +15,7 @@ use sorcerer_ide::tasks::commands::give_task::{GiveTaskRequest, give_task};
 use sorcerer_ide::tasks::{Asked, Noted, State, Task, TasksRefusal};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{Author, Event};
+use std::thread;
 use support::notes_core::{NOTES, NotesCore, notes_over};
 use support::task_core::{TaskCore, answers, in_now};
 
@@ -348,7 +349,7 @@ fn a_task_given_at_the_code_stands_as_the_last_line_and_gets_its_answer() {
 fn a_question_at_the_code_is_for_the_tools_that_read() {
     let core = NotesCore::with("");
     gives_at_the_code(&core, Asked::AnAnswer, "why so?");
-    assert_eq!(core.text(), "- [?~1] why so?  @ a.md:1\n");
+    assert_eq!(core.text(), "\n- [?~1] why so?  @ a.md:1\n");
     assert_eq!(
         may_the_agent_call(&core, 0, "replace_node"),
         Permission::Refused
@@ -362,7 +363,33 @@ fn a_question_at_the_code_is_for_the_tools_that_read() {
 fn a_line_goes_below_a_last_line_that_has_no_line_end() {
     let core = NotesCore::with("- [ ] mine");
     gives_at_the_code(&core, Asked::AChange, "yours");
-    assert_eq!(core.text(), "- [ ] mine\n- [~1] yours  @ a.md:1");
+    assert_eq!(core.text(), "- [ ] mine\n- [~1] yours  @ a.md:1\n");
+}
+
+/// An answer is written on one thread while a question of the code is on another. Whichever is first, each stands at its own
+/// line.
+#[test]
+fn an_answer_and_a_new_line_at_once_stay_apart() {
+    for _ in 0..200 {
+        let core = NotesCore::with("- [ ] mine");
+        gives_at_the_code(&core, Asked::AnAnswer, "first");
+        let second = GiveTaskRequest {
+            asked: Asked::AnAnswer,
+            ..in_now(&core.tasks.core, 0..4, "second")
+        };
+        core.tasks.connects(0).unwrap();
+        core.tasks.programs.prints(0, answers("It is so."));
+        core.tasks.programs.ends(0);
+
+        thread::scope(|threads| {
+            threads.spawn(|| write_ends(&core.notes));
+            threads.spawn(|| give_at_code(&core.notes, &second).unwrap());
+        });
+
+        let written =
+            "- [ ] mine\n- [?x1] first  @ a.md:1\n  It is so.\n- [?~2] second  @ a.md:1\n";
+        assert_eq!(core.text(), written);
+    }
 }
 
 #[test]
@@ -372,12 +399,12 @@ fn all_the_lines_of_an_instruction_belong_to_one_marked_line() {
     gives_at_the_code(&core, Asked::AChange, odd);
     assert_eq!(
         core.text(),
-        "- [~1] - [ ] do é this  @ a.md:1\n  - [~1] and that\n  \n  # so\n"
+        "\n- [~1] - [ ] do é this  @ a.md:1\n  - [~1] and that\n  \n  # so\n"
     );
     core.is_answered(0, "Done.");
     assert_eq!(
         core.text(),
-        "- [x1] - [ ] do é this  @ a.md:1\n  - [~1] and that\n  \n  # so\n  Done.\n"
+        "\n- [x1] - [ ] do é this  @ a.md:1\n  - [~1] and that\n  \n  # so\n  Done.\n"
     );
 }
 

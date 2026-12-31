@@ -13,7 +13,8 @@ use sorcerer_ide_view::frame::ChoiceIs;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
 use support::by_hand::{
-    answered, block_after, list_changed, lost, pushed, refused, replacing, text_of_main, version,
+    answered, block_after, list_changed, lost, pushed, refused, refused_by_an_older_core,
+    replacing, text_of_main, version,
 };
 use support::{
     A_PATH, Chance, Clipboard, Desk, SYSTEM_CLOCK_PATH, VERSION_A, block, document, press,
@@ -805,6 +806,34 @@ fn an_instruction_that_is_too_long_stays_to_be_made_shorter() {
     desk.press("backspace enter");
     assert_closed(&desk.view);
     assert_eq!(started(&desk), 1);
+}
+
+/// A core from before the questions knows no `ask_question`. It is asked once, and never to give a task in its place. The
+/// line stays, and the code can be typed in.
+#[test]
+fn a_question_to_an_older_core() {
+    let mut view = view_of("one\n");
+    open_where_no_definition_is(&mut view, "space q");
+    press(&mut view, "w h y enter");
+    let request = view.next_request();
+    assert!(
+        matches!(request, Some(Request::AskQuestion { .. })),
+        "{request:?}"
+    );
+
+    view.take(refused_by_an_older_core("ask_question"));
+
+    let says = "the core is older than this window and cannot do that: restart it";
+    assert_eq!(said_above(&view), [says]);
+    assert_eq!(prompt(&view), "question: why");
+    assert_eq!(view.next_request(), None);
+
+    press(&mut view, "escape i x");
+    let typed = view.next_request();
+    assert!(
+        matches!(typed, Some(Request::TypeInBlocks { .. })),
+        "{typed:?}"
+    );
 }
 
 /// It is asked again while the core still reads the file, and at last its text is said.

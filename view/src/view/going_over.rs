@@ -69,10 +69,23 @@ impl View {
         self.go_on_after_an_input();
     }
 
-    /// Closes a panel that is open here, as the other pane has something to do in the text.
-    pub(crate) fn make_room_for_a_row(&mut self) {
-        if self.has_a_panel_open() {
-            self.close_the_panel();
+    /// Closes a panel that is open here, as the other pane has the keys now: no panel is seen without them. What was typed
+    /// for its rows and is still in line is let go.
+    pub(crate) fn close_a_panel_without_the_keys(&mut self) {
+        if !self.has_a_panel_open() {
+            return;
+        }
+        self.exchange.let_go_of_the_keys_in_line();
+        if self.exchange.rows_awaited().is_some() {
+            self.end_the_row_for_the_tree();
+        }
+        self.close_the_panel();
+    }
+
+    /// The core is asked for no rows of a closed tree, so what waits for some would wait for ever.
+    fn end_the_row_for_the_tree(&mut self) {
+        if let Some(row) = self.exchange.end_the_row() {
+            self.take_the_end_of(row);
         }
     }
 
@@ -84,15 +97,24 @@ impl View {
         }
     }
 
-    /// The person went to the notes, where the answers to what they asked here are.
+    /// The person goes to the notes, where the answers to what they asked here are, or comes from there.
     pub(crate) fn have_the_answers_seen(&mut self) {
         self.tasks.have_the_answers_seen();
     }
 
-    /// Saves the notes, where there are any to save and a core to save them.
+    /// The person leaves the notes. They are saved where there is something to save and a core to save it, and only a refusal
+    /// of that is said: no key has asked for it.
     pub(crate) fn save_the_notes(&mut self) {
-        if self.has_opened() && !self.blocks().is_empty() {
+        self.is_left = true;
+        let is_unsaved = self.blocks().iter().any(|block| block.unsaved);
+        // What is on its way to the core is not marked as unsaved yet.
+        if self.has_opened() && (is_unsaved || !self.exchange.is_settled()) {
             self.run(Action::Save);
         }
+    }
+
+    /// The person is here again.
+    pub(crate) fn have_the_person_back(&mut self) {
+        self.is_left = false;
     }
 }

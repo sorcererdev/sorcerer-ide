@@ -100,6 +100,15 @@ pub fn refused(reason: &str) -> Input {
     Input::FromCore(Message::Reply(Reply::Refused(refusal(reason, "no."))))
 }
 
+/// What a core from before the notes says to a request `ask` that it does not know.
+pub fn refused_by_an_older_core(ask: &str) -> Input {
+    let text = format!(
+        "The message is not a request: unknown variant `{ask}`, expected one of `watch`, `status` at line 1 column 21."
+    );
+    let refusal = refusal("bad_message", &text);
+    Input::FromCore(Message::Reply(Reply::Refused(refusal)))
+}
+
 pub fn refusal(reason: &str, text: &str) -> WireRefusal {
     WireRefusal {
         reason: reason.to_string(),

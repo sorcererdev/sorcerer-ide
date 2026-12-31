@@ -211,8 +211,9 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   `.sorcerer-ide/notes.md` in the repository, that Git ignores and no agent's tool is given. All keys for text work there,
   and they are saved whenever you leave them. `git clean -x` deletes them.
 - `space v` shows the code and your notes side by side, and one of them alone again. `ctrl-h` goes to the code on the left
-  and `ctrl-l` to the notes on the right, also while you type, and `space p` to the other one. A click goes there too, and the
-  wheel scrolls what is under the pointer. A window of fewer than 82 columns has room for one, and the status row says so.
+  and `ctrl-l` to the notes on the right, also while you type, and `space p` to the other one. A click goes there too, and
+  the wheel scrolls what is under the pointer. Going to the notes closes the list of changes or the tree. A window of fewer
+  than 82 columns has room for one, and the status row says so.
 - In the notes a line is only for you, unless a key marked it. `space q` begins a question, `- [?] `, and `space t` a task,
   `- [ ] `: on a blank line there, and else on a new line below. Lines below it that begin with two blanks belong to it.
   `enter` gives it to an agent, which is told that text and the notes above it, 8 KiB of them at most. Type on meanwhile:

@@ -525,7 +525,6 @@ fn the_list_of_keys_leaves_the_cursor_in_sight() {
             "space s s",
             "space p",
             "space v",
-            "ctrl-h",
             "ctrl-l",
             "space s p",
             "/",

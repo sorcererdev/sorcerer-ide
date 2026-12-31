@@ -28,6 +28,7 @@ use crate::keys::lookup::{
 use crate::keys::mapping::Mapping;
 use crate::keys::settings_in_force::InForce;
 use crate::local_time::LocalTime;
+use crate::older_core::told_for_a_person;
 use crate::opening::{Awaited, Opening, ToShow};
 use crate::pointed::Pointed;
 use crate::prompt::Prompt;
@@ -68,6 +69,8 @@ pub struct View {
     /// What the window is to do with its panes, and what goes on where the keys are then. A key has said so, and it is done
     /// after this input.
     pub(super) left_to_the_other: Option<(PaneAction, Vec<Action>)>,
+    /// Whether the person has left these notes for the code. A save that nobody waits for is not told of then.
+    pub(super) is_left: bool,
     /// The file of each block when the last connection closed, by the block's number: a core that was
     /// started again may give the numbers anew. `None` until a connection has closed after its document came.
     pub(super) files_before: Option<BTreeMap<u64, String>>,
@@ -172,6 +175,7 @@ impl View {
             keys: KeyState::at_the_start(mapping).in_the_buffer(to_show.buffer()),
             to_show,
             left_to_the_other: None,
+            is_left: false,
             key_target: KeyTarget::Current,
             register: None,
             effects: VecDeque::new(),
@@ -228,7 +232,7 @@ impl View {
         match input {
             // It was read before the connection closed, and what it answers was given up.
             Input::FromCore(_) if self.core_is_gone() => {}
-            Input::FromCore(Message::Reply(reply)) => self.take_reply(&reply),
+            Input::FromCore(Message::Reply(reply)) => self.take_reply(&told_for_a_person(reply)),
             Input::FromCore(Message::Push(push)) => self.take_push(&push),
             Input::Key(_) if self.composition.is_some() => {}
             Input::Key(press) => self.take_in_turn(InLine::Pressed(Press::of(&press))),

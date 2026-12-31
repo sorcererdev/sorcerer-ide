@@ -12,7 +12,7 @@ use std::fmt::Debug;
 use sorcerer_ide::agents::main::TestPrograms;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::push_tasks::push_tasks;
-use sorcerer_ide::protocol::messages::{Answer, Message, Push, Reply, Request, WireAsked};
+use sorcerer_ide::protocol::messages::{Answer, Message, Push, Reply, Request};
 use sorcerer_ide_view::frame::Panel;
 use sorcerer_ide_view::input::Input;
 use support::{A_PATH, Chance, Desk};
@@ -184,7 +184,6 @@ fn another_window_gives_a_task(desk: &Desk) {
         finding: block.finding,
         range: (0, 0),
         instruction: "another".to_string(),
-        asked: WireAsked::AChange,
     };
     answer(&desk.core.protocol, request);
 }

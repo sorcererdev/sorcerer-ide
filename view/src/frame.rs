@@ -101,19 +101,13 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// The same in a pane that does not have the keys: no cursor is in it, and no header, row of a panel or row of the tree
-    /// is marked as the one with a cursor.
+    /// The same in a pane that does not have the keys: no cursor is in it, and no header is marked as the one with it. No
+    /// panel is open there.
     pub(crate) fn without_the_keys(mut self) -> Frame {
         for row in &mut self.rows {
             if let Row::Header { has_the_cursor, .. } = row {
                 *has_the_cursor = false;
             }
-        }
-        if let Some(panel) = &mut self.panel {
-            panel.cursor = None;
-        }
-        if let Some(side) = &mut self.side {
-            side.cursor = None;
         }
         Frame {
             cursor: None,

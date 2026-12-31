@@ -17,6 +17,7 @@ pub mod layout;
 pub mod line_list;
 pub mod local_time;
 pub mod narrowed;
+pub mod older_core;
 pub mod opening;
 pub mod out_of_date;
 pub mod own_file_fault;
