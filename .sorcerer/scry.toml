@@ -39,7 +39,7 @@ text = """
 A feature's `internals/domain/` uses the kernel and the standard library only, and the
 vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
 `documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`,
-`LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and
+`LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `SessionNumber`, `TextEdit`, `TimeOfTheVersion` and
 `WholeLines`; `definitions`' names its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal`, `TextAndDefinitions` and
 `ToGit`;
 `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
@@ -91,7 +91,8 @@ once: one that writes to the disk or changes anything else itself is a finding. 
 removes the file, calls `settle_before_the_lock` and then `Workspace::change` instead. The lock of `documents`
 is taken before the one of `workspace` and never after: code that calls `documents` while it holds
 `workspace`'s command lock is a finding. A command of `documents` puts what is to be told in one line while
-it holds the documents' lock, and `tell` hands the line over in that order, one caller at a time. A command
+it holds the documents' lock, and `tell` hands the line over in that order, one caller at a time. A list of blocks that is
+told with a text ahead of the changes that led to it is a finding: `put_in_line` puts those before it. A command
 of `documents` that calls `tell`, a function given to `tell` that calls `tell`, and a
 caller of a command that may tell something that does not call `pass_told_on` after it, are findings. So is a caller
 of a command that may change what is to review in a file (`follow_changes`, `accept` and `reject` of `review`) and does
@@ -129,6 +130,21 @@ others names them while they are away, and a save that forgets one of those is a
 the test of a turn: code of it that shows a text twice, or that hides a shown text, is one too."""
 
 [[rule]]
+id = "an-agent-s-block-is-told-and-taken-back"
+text = """
+The tool `add_blocks` changes what the document `main` shows. The block keeps the agent's name and one line of why
+(`Brought`), on the wire and in the store: a block of an agent without them is a finding. So is an add by an agent that has
+a shown block go away, and a tool that takes a block out: the core does not know where the person's cursor is, and their
+keys would go into other code. All that one agent does to a list is one group of the history (`Step::ByAnAgent`) until the
+person adds, takes out, types, saves, undoes or redoes. A change of a list by an agent that is in no group (but for taking
+out what it brought in the same one) is a finding. So is one that forgets a group that was undone, that closes the group a
+person types in without having a block of others away, or that goes on in its group after the person did something. An undo
+and a redo pass over a group that turns nothing. The tools `blocks` and `add_blocks` change no file and know no document but
+`main`: code by which one of them names a file that Git ignores, one whose rules cannot be told, or one in `.sorcerer-ide/`
+is a finding. One thread in `src/main.rs` tells the windows (`wait_for_told`, then `pass_told_on`). In a window an agent's
+change of the list that moves the cursor to other text, takes a key or opens anything is a finding."""
+
+[[rule]]
 id = "only-a-person-reviews"
 text = """
 `review` keeps for each file its hunks: runs of lines that agents wrote and no person typed in or accepted, with the
@@ -145,7 +161,8 @@ finding."""
 id = "only-a-person-gives-a-task"
 text = """
 `tasks` starts a program with the person's own login, so what it may do is fixed: the core's tools, or for a question those
-that read, and nothing else, and no settings file of the repository, which could name a command to run. A
+that read and those that list and show blocks (`blocks`, `add_blocks`), and nothing else, and no settings file of the
+repository, which could name a command to run. A
 request of a window gives a task; a tool or a command of the command line that gives one is a finding. So is an
 instruction, or a part of it, among the arguments of a program. The ticket, the conversation and the program's own text
 for a fault go in no message, log or file: the core has a text of its own for each fault. Only the end of its program ends
@@ -168,8 +185,8 @@ and behind it. Nothing but a request of a window calls either. A task that stand
 over, and code that finds a task by the number in a mark alone is a finding: the mark first, so that no answer
 is written twice, and then the answer, at a point. An edit of `notes` that takes the place of typed text is a finding, and
 so is a key that waits for the end of an agent. The feature has no state and no lock. The ticket of a question has only the
-tools that read, and the core refuses its session every other: a check that rests on the flags of the program alone is a
-finding, and so is a question that is sent as `give_task`."""
+tools that read, `blocks` and `add_blocks`, and the core refuses its session every other: a check that rests on the flags of
+the program alone is a finding, and so is a question that is sent as `give_task`."""
 
 [[rule]]
 id = "the-history-is-kept-for-good"

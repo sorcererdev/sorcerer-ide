@@ -15,7 +15,7 @@ short form.
 - **`domain/` uses the kernel and std only, and the vocabulary a lower feature re-exports.** No
   ports, adapters, commands, queries or platform. (`agents`' domain names `workspace`'s
   `SessionNumber`, and `documents`' its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`,
-  `FileText`, `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`,
+  `FileText`, `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `SessionNumber`, `TextEdit`,
   `TimeOfTheVersion` and `WholeLines`, and `definitions`' its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal`,
   `TextAndDefinitions` and `ToGit`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`,
   `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`, and `tasks`'
@@ -47,6 +47,7 @@ short form.
   `documents`' lock is taken before `workspace`'s, never after. A command of `documents` puts what is to
   be told in one line under that lock; whoever called it then calls `pass_told_on`, which is `tell` with
   `push`. `tell`'s own lock and the store's are taken before both, so no command of `documents` calls `tell`.
+  A list of blocks never brings a text ahead of the changes that led to it: `put_in_line` puts those before it.
   One thread in `src/main.rs` joins the features: it has the documents follow each event, find their nodes
   again and keep themselves (`follow_changes`), pushes what is told to those who watch, has `review` follow the
   event, pushes what is to review in its files (`tell_to_review`) and has `review` keep itself (`keep_review`), and last
@@ -64,6 +65,16 @@ short form.
   documents (`restore_documents`, once, before it serves), and it leaves a newer core's store alone. A block that took
   the place of others keeps their numbers while they are away (`stands_for`). `shrink_block` shows them again by the
   rule of an undo, and no save forgets them before.
+- **An agent's block says who brought it and why, and one undo takes it back.** The tool `add_blocks` changes what the
+  document `main` shows and no file. The block keeps the agent's name and one line of why (`Brought`), on the wire and in
+  the store. An agent's add never has a shown block go away: where one shows a part of the lines, they are refused. No tool
+  takes a block out, and only tests call the command `remove_blocks`: the core does not know where the cursor is, and the
+  keys of a person whose block went would go into other code. All that one agent does to a list is one group of the
+  history (`Step::ByAnAgent`) until the person adds, takes out, types, saves, undoes or redoes. It forgets no group that was
+  undone, and a person goes on typing in their own group below it, but where it has a block of others away. An undo and a
+  redo pass over a group that turns nothing. No agent is told of a block whose file Git ignores, or whose rules cannot be
+  told. One thread in `src/main.rs` tells the windows (`wait_for_told`, then `pass_told_on`), as no window asked for the
+  change. There it moves no cursor and takes no key: the header says who and why, and the status row says it once.
 - **Only a person reviews.** `review` keeps for each file its hunks: the lines that agents wrote and no person typed in
   or accepted, with the reviewed lines they stand for. Each change goes through them once, in order
   (`follow_changes`), by the rule of its author. An undo and the disk review nothing. The review's lock is taken before
@@ -71,7 +82,8 @@ short form.
   the hunks of the saved text, and only the core that serves reads and writes it (`restore_review`, once, before it
   serves; `keep_review` after each event and look). The store's lock is taken before the review's.
 - **Only a person gives a task, and no program outlives it.** `tasks` starts an agent's program with the core's tools, or
-  for a question with those that read, and nothing else, and no settings of the repository; no tool and no command of the
+  for a question with those that read and those that list and show blocks, and nothing else, and no settings of the
+  repository; no tool and no command of the
   command line gives one. The instruction goes
   in by the program's input, never as an argument. The ticket and the program's own text for a fault go in no message, log or
   file. Only the end of its program ends a task. The lock of `tasks` is taken last, and no port or feature is called under it.
@@ -80,13 +92,15 @@ short form.
   program (`stop_every_task`) before the sessions end, after a panic too. An agent that has lost the core ends: a bridge
   that was given a ticket ends the program that started it, unless its input was closed. One without a ticket never does.
 - **The notes are the person's, and a line is given by its mark.** `notes` makes `.sorcerer-ide/notes.md` and beside it a
-  `.gitignore` that ignores the folder (`open_notes`). No tool of an agent takes a path in `.sorcerer-ide/` or names one. A
+  `.gitignore` that ignores the folder (`open_notes`). No tool of an agent takes a path in `.sorcerer-ide/` or names one,
+  and the two tools of the buffer know the document `main` alone. A
   line is a question or a task by the mark at its beginning, which a key puts there, and only `kernel/note_line.rs` reads
   one. `give_line` gives a line through `give_task`, and `give_at_code` gives what was asked in the code and puts it as the
   last line, only where the file is there. A task carries the fact that it stands in the notes (`say_it_is_noted`), said once
   its number is in the line. `write_ends`, on the thread that tells of the tasks, writes the end of those tasks and no other
   below their lines, the mark first, as an edit that takes the place of no typed text. The feature has no state and no lock.
-  A question's ticket has only the tools that read, and the core refuses its session every other.
+  A question's ticket has only the tools that read, `blocks` and `add_blocks`, and the core refuses its session every other.
+
 - **What is done to the files is kept for good, in order, and nobody is named for text they did not write.** `history`
   folds the events of `workspace` into changes (`follow_changes`): a person's typing is one at the save, or when an agent
   goes on from it, an agent's change is one at once, and what the disk did in one round of looks is one by nobody
@@ -208,8 +222,12 @@ rules.toml and docs/architecture.md in step.
 
 ## Changing code through the core
 
+
 Edit and Write are denied here (`.claude/settings.json`): every change to a file's text goes
-through the twelve `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTING.md).
+through the `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTING.md). Twelve of the
+fourteen read and change code. `blocks` lists what the person's buffer shows and `add_blocks` shows
+more there, and neither changes a file.
+
 
 - **No core serving, or the tools gone: say so and stop.** Ask the person to run
   `sorcerer-ide serve` and reconnect (`/mcp`); do not write the file another way.
@@ -247,6 +265,8 @@ through the twelve `mcp__sorcerer__` tools, and a core must be serving (CONTRIBU
   The command line's `replace`, `insert`, `delete`, `create`, `delete-file`, `rename`, `save`,
   `discard`, `stop`, `add` and `remove` (the last two change the core's state: they add a block to a
   document and take one out) are the person's too: an agent never runs them. `document` and `review` only read.
+  An agent shows code with `add_blocks`, which says who did it, and takes no block out.
+
 
 ## Adding code
 
