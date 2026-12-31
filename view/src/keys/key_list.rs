@@ -6,12 +6,13 @@ use crate::frame::KeyHint;
 use crate::keys::lookup::{Found, Press, begins_with, look_up, spelling_of};
 use crate::keys::mapping::{Binding, Bound, Layer};
 
-/// The most rows of the window the menu takes. A menu of 15 keys takes 14, and one of 3 takes
-/// 3. Of the 16 keys of the built-in mapping that go on from `space` the first 13 are so in sight, and the last row
-/// says how many more there are.
-pub const MENU_ROWS: usize = 14;
+/// The most rows of the window the menu takes. In a tall window a menu of 23 keys takes 22, and one of 3 takes
+/// 3. So all 16 keys of the built-in mapping that go on from `space` are in sight in a window of 19 rows or more.
+/// Where there are more keys than rows, the last row says how many are left out.
+pub const MENU_ROWS: usize = 22;
 
-/// The rows of the window that a list opened by hand leaves to the text, however many keys it has.
+/// The rows of the window that a list of keys leaves to the text, however many keys it has: the header, and two rows for
+/// the line with the cursor to be seen on.
 pub const ROWS_LEFT_TO_THE_TEXT: usize = 3;
 
 /// Whether a person has the list open. The menu is shown without that.
@@ -32,11 +33,12 @@ impl KeyListState {
 
     /// The most rows that a list of keys may take of a window of `height` rows. Opened by hand, it may take all
     /// but [`ROWS_LEFT_TO_THE_TEXT`]: 17 of 20, and none of 3. While it is closed the only list there can be is
-    /// the menu, which takes [`MENU_ROWS`] at most.
+    /// the menu, which leaves as much to the text and takes [`MENU_ROWS`] at most: 17 of 20, and 22 of 40.
     pub fn most_rows(self, height: usize) -> usize {
+        let but_for_the_text = height.saturating_sub(ROWS_LEFT_TO_THE_TEXT);
         match self {
-            KeyListState::Open => height.saturating_sub(ROWS_LEFT_TO_THE_TEXT),
-            KeyListState::Closed => height.min(MENU_ROWS),
+            KeyListState::Open => but_for_the_text,
+            KeyListState::Closed => but_for_the_text.min(MENU_ROWS),
         }
     }
 }

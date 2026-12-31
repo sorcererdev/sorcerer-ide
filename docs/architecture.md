@@ -1562,7 +1562,8 @@ for the view's tests); the core never names them.
   keeps the mark, so an open menu narrows at once, and the mark goes with the sequence. Keys that are text do not
   wait: the `j` of `j k` where a person types has no menu. A binding may have a `name` in the mapping file, which
   the list shows in place of the text of its actions. A list opened by hand (`show_keys`) takes the rows it needs
-  and leaves the text at least 3; the menu takes at most 14. The view works that out (`KeyListState::most_rows`)
+  and leaves the text at least 3; so does the menu, which takes at most 22. The view works that out
+  (`KeyListState::most_rows`)
   and the frame says it (`key_rows`), so the window has no limit of its own. `hide_keys` closes a list opened by
   hand and cannot run without one, so the built-in mapping has it on `escape`, above what `escape` does otherwise.
 
