@@ -20,6 +20,18 @@ pub enum CursorOfAWindow {
     In(BlockNumber),
 }
 
+impl CursorOfAWindow {
+    /// Whether the window has yet to tell where its cursor is, in a document that shows the blocks `shown`. What it told
+    /// last does not hold once that block is not shown any more, nor "in no block" once there is a block to be in.
+    fn is_out_of_date(&self, shown: &[BlockNumber]) -> bool {
+        match self {
+            CursorOfAWindow::NotToldYet => true,
+            CursorOfAWindow::InNoBlock => !shown.is_empty(),
+            CursorOfAWindow::In(block) => !shown.contains(block),
+        }
+    }
+}
+
 /// The windows that show a document now, each with its cursor.
 ///
 /// What is here is what a window told last, so it can be behind: the cursor may be in another block by now, and the word of
@@ -70,12 +82,15 @@ impl CursorsOfWindows {
         Ok(())
     }
 
-    /// Refuses that an agent takes `block` out of `document`: as `PersonIsIn` where the cursor of a window is in it, and as
-    /// `CursorNotKnown` where a window that shows the document has not told where its cursor is. It is not guessed that the
-    /// cursor is elsewhere, as the next key would go into other code.
+    /// Refuses that an agent takes `block` out of `document`, which shows the blocks `shown`: as `PersonIsIn` where the
+    /// cursor of a window is in it, and as `CursorNotKnown` where a window that shows the document has not told where its
+    /// cursor is now. It is not guessed that the cursor is elsewhere, as the next key would go into other code.
+    ///
+    /// The cursor was told in block 1, and block 3 took its place since: block 3 stays until the window tells again.
     pub fn let_go_of(
         &self,
         document: &DocumentName,
+        shown: &[BlockNumber],
         block: BlockNumber,
     ) -> Result<(), DocumentsRefusal> {
         let windows = self.windows.values().filter(|on| on.document == *document);
@@ -83,7 +98,7 @@ impl CursorsOfWindows {
         if cursors.contains(&CursorOfAWindow::In(block)) {
             return Err(DocumentsRefusal::PersonIsIn { block });
         }
-        if cursors.contains(&CursorOfAWindow::NotToldYet) {
+        if cursors.iter().any(|cursor| cursor.is_out_of_date(shown)) {
             return Err(DocumentsRefusal::CursorNotKnown { block });
         }
         Ok(())

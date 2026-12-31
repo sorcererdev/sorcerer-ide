@@ -78,10 +78,11 @@ fn without_those_shown(
         tells: Vec::new(),
         outcome: Vec::new(),
     };
+    let shown = held.order();
     let without = each_once(&request.blocks)
         .into_iter()
         .fold(start, |so_far, block| {
-            let may_go = cursors.let_go_of(&request.document, block);
+            let may_go = cursors.let_go_of(&request.document, &shown, block);
             so_far.without(documents, block, may_go)
         });
     let gone: Vec<BlockNumber> = without.outcome.iter().filter_map(removed).collect();

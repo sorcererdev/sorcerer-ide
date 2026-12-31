@@ -578,10 +578,34 @@ fn the_block_of_a_person_s_cursor_stays_and_the_others_go() {
 
     assert_eq!(answers[1], person_is_in(2));
     assert_eq!(core.order(), [2]);
-    goes_to(&core, window, CursorOfAWindow::InNoBlock);
+    close_window(&core.documents, window);
     core.agent_takes_out(&[2]);
     assert!(core.blocks().is_empty());
     assert_turned(&core.undo(), &[1, 2], &[]);
+}
+
+#[test]
+fn no_block_goes_while_the_block_that_a_window_told_of_is_not_shown_any_more() {
+    let core = Core::with_at_and_now();
+    let window = window_in(&core, 1);
+    let whole = core.show_the_whole_file(A_PATH);
+
+    assert_eq!(core.agent_takes_out(&[whole]), [cursor_not_known(whole)]);
+
+    goes_to(&core, window, CursorOfAWindow::In(BlockNumber(whole)));
+    assert_eq!(core.agent_takes_out(&[whole]), [person_is_in(whole)]);
+}
+
+#[test]
+fn no_block_goes_while_a_window_tells_of_no_block_and_there_is_one() {
+    let core = Core::with_at_and_now();
+    let window = window_in(&core, 1);
+    goes_to(&core, window, CursorOfAWindow::InNoBlock);
+
+    assert_eq!(
+        core.agent_takes_out(&[1, 2]),
+        [cursor_not_known(1), cursor_not_known(2)]
+    );
 }
 
 #[test]

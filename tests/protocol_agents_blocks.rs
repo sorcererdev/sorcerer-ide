@@ -224,10 +224,10 @@ fn a_closed_connection_holds_nothing_and_a_new_one_has_told_nothing() {
         let block = BlockNumber(1);
         let not_known = RemovedOrNot::Refused(DocumentsRefusal::CursorNotKnown { block });
         assert_eq!(core.agent_takes_out(1), [not_known]);
-        ask(&second, &cursor_in(None)).unwrap();
+        ask(&second, &cursor_in(Some(1))).unwrap();
         next(&second);
-        core.agent_takes_out(1);
-        assert!(blocks(&core).is_empty());
+        let person_is_in = RemovedOrNot::Refused(DocumentsRefusal::PersonIsIn { block });
+        assert_eq!(core.agent_takes_out(1), [person_is_in]);
     });
 }
 

@@ -1,6 +1,7 @@
 //! Following a place in the text through a change of which blocks there are: a block is divided, two are made
 //! one, or a block goes or is found again.
 
+use std::cell::OnceCell;
 use std::ops::Range;
 
 use sorcerer_ide::protocol::messages::WireBlock;
@@ -18,6 +19,32 @@ use crate::selections::text::LineStarts;
 pub(crate) struct ThroughTheList<'a> {
     before: &'a [WireBlock],
     after: &'a [WireBlock],
+    lines_before: LinesOfAList<'a>,
+    lines_after: LinesOfAList<'a>,
+}
+
+/// Where the lines of each block of a list start, found once for a block, when it is first asked for. The rows of one
+/// screen are often of one block, and to find them in 100,000 lines takes a millisecond.
+struct LinesOfAList<'a> {
+    blocks: &'a [WireBlock],
+    /// One for each block, in the same order.
+    found: Vec<OnceCell<LineStarts>>,
+}
+
+impl<'a> LinesOfAList<'a> {
+    fn of(blocks: &'a [WireBlock]) -> LinesOfAList<'a> {
+        LinesOfAList {
+            blocks,
+            found: blocks.iter().map(|_| OnceCell::new()).collect(),
+        }
+    }
+
+    /// Those of `block`, or `None` where the list does not have it.
+    fn starts_of(&self, block: &WireBlock) -> Option<&LineStarts> {
+        let is_it = |one: &WireBlock| one.number == block.number;
+        let index = self.blocks.iter().position(is_it)?;
+        Some(self.found[index].get_or_init(|| LineStarts::of(&block.text)))
+    }
 }
 
 /// A line of a file, counted from 1, and how many bytes into it a place is.
@@ -28,7 +55,12 @@ struct PlaceInFile {
 
 impl<'a> ThroughTheList<'a> {
     pub(crate) fn of(before: &'a [WireBlock], after: &'a [WireBlock]) -> ThroughTheList<'a> {
-        ThroughTheList { before, after }
+        ThroughTheList {
+            before,
+            after,
+            lines_before: LinesOfAList::of(before),
+            lines_after: LinesOfAList::of(after),
+        }
     }
 
     /// Where `at` is now: on the same line of the same text, or else as near to where it was as there is a
@@ -147,12 +179,12 @@ impl<'a> ThroughTheList<'a> {
     /// The same in each block that has the line, in that order. The end of a block that is divided is on the first line
     /// of the next one too.
     fn on_its_line_in_each(&self, was: &WireBlock, at: Position) -> impl Iterator<Item = Position> {
-        let place = PlaceInFile::of(was, at.byte, self.before);
+        let place = PlaceInFile::of(was, at.byte, &self.lines_before);
         let its_own = self.after.iter().filter(|one| one.number == was.number);
         its_own
             .chain(self.after)
             .filter(|one| are_of_one_text(one, was))
-            .filter_map(move |one| place.as_ref()?.in_block(one, self.after))
+            .filter_map(move |one| place.as_ref()?.in_block(one, &self.lines_after))
     }
 
     /// The same byte of the block with the same number, or the end of its text where that is nearer. A block
@@ -167,16 +199,16 @@ impl<'a> ThroughTheList<'a> {
 
     /// The start of the line nearest to its own among those of its file.
     fn on_the_nearest_line(&self, was: &WireBlock, at: Position) -> Option<Position> {
-        let line = PlaceInFile::of(was, at.byte, self.before)?.line;
+        let line = PlaceInFile::of(was, at.byte, &self.lines_before)?.line;
         let nearest_of = |one: &'a WireBlock| {
-            let last = one.lines.0 + LineStarts::of(&one.text).count() - 1;
-            (one, line.clamp(one.lines.0, last))
+            let last = one.lines.0 + self.lines_after.starts_of(one)?.count() - 1;
+            Some((one, line.clamp(one.lines.0, last)))
         };
         let of_its_file = self.shown().filter(|one| one.file == was.file);
         let (block, line) = of_its_file
-            .map(nearest_of)
+            .filter_map(nearest_of)
             .min_by_key(|(_, nearest)| (nearest.abs_diff(line), *nearest))?;
-        PlaceInFile { line, bytes_in: 0 }.in_block(block, self.after)
+        PlaceInFile { line, bytes_in: 0 }.in_block(block, &self.lines_after)
     }
 
     /// The first byte of the block that is number `index` in the order now, counted from 0, or of the next
@@ -198,22 +230,22 @@ impl<'a> ThroughTheList<'a> {
 impl PlaceInFile {
     /// Where byte `byte` of `block`, one of `blocks`, is in its file. The end of a text is on its last line,
     /// behind the line end.
-    fn of(block: &WireBlock, byte: usize, blocks: &[WireBlock]) -> Option<PlaceInFile> {
-        let starts = LineStarts::of(&block.text);
+    fn of(block: &WireBlock, byte: usize, list: &LinesOfAList) -> Option<PlaceInFile> {
+        let starts = list.starts_of(block)?;
         let index = starts.index_of(byte)?;
         let start = starts.start_of(index)?;
         Some(PlaceInFile {
             line: block.lines.0 + index,
-            bytes_in: byte - start + bytes_of_the_line_above(blocks, block, index),
+            bytes_in: byte - start + bytes_of_the_line_above(list.blocks, block, index),
         })
     }
 
     /// The same place in `block`, one of `blocks`, or `None` where that does not show the line. Bytes of the line
     /// that are in a block above are at its start.
-    fn in_block(&self, block: &WireBlock, blocks: &[WireBlock]) -> Option<Position> {
+    fn in_block(&self, block: &WireBlock, list: &LinesOfAList) -> Option<Position> {
         let index = self.line.checked_sub(block.lines.0)?;
-        let start = LineStarts::of(&block.text).start_of(index)?;
-        let above = bytes_of_the_line_above(blocks, block, index);
+        let start = list.starts_of(block)?.start_of(index)?;
+        let above = bytes_of_the_line_above(list.blocks, block, index);
         shows_a_text(block).then(|| Position {
             block: block.number,
             byte: start + self.bytes_in.saturating_sub(above),

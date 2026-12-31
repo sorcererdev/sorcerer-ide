@@ -759,8 +759,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   - `remove_blocks` leaves the block that a person's cursor is in, refused for itself as `person_is_in`. Each window
     says which block that is (`note_cursor`, the request `cursor_in`), from `open_window`, before it is given the document,
     to `close_window`, as its connection ends (`cursors.rs`). While one that shows the document has said nothing, each
-    block is refused as `cursor_not_known`. So it is with a window from before this, which never says it. The core uses
-    the cursor for nothing else, tells nobody of it and keeps it in no store. A person takes out any block.
+    block is refused as `cursor_not_known`. So it is with a window from before this, which never says it, and where what
+    was said last does not hold any more: that block is not shown now, or it was "in no block" and there is one. The core
+    uses the cursor for nothing else, tells nobody of it and keeps it in no store. A person takes out any block.
   - All that one agent does until a person does something in the document is one group (`Step::ByAnAgent`), so one undo
     takes it back: what it brought goes, and what it took out is shown again. A person's own add, removal, edit, save,
     undo or redo ends the group (`Groups::closed_to_agents`), as they have seen by then what is in it. What the agent
