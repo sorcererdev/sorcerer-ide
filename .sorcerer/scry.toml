@@ -120,7 +120,9 @@ that moves or writes over a store of a later format, or one that was set aside. 
 is away and stays in the document's one list: every walk that follows, finds or loses blocks takes it too, and
 nothing that is told, kept or judged between two blocks does. An undo or a redo that changes a text which no shown
 block has, and does not name its block in `stayed_away`, is a finding. One of a deleted definition is not: the
-question named what goes, and only its own blocks that could not come back are named."""
+question named what goes, and only its own blocks that could not come back are named. A block that took the place of
+others names them while they are away, and a save that forgets one of those is a finding. `shrink_block` shows them by
+the test of a turn: code of it that shows a text twice, or that hides a shown text, is one too."""
 
 [[rule]]
 id = "only-a-person-reviews"

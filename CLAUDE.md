@@ -57,7 +57,9 @@ short form.
   `FileRenamed` for the new path), `find_again` finds those of its blocks: it marks the nodes before it takes the
   documents' lock, as a key waits for that lock. An edit from before a guess that touched its block is made only on
   a line kept whole, and never in another block. Only the core that serves reads and writes the store of the
-  documents (`restore_documents`, once, before it serves), and it leaves a newer core's store alone.
+  documents (`restore_documents`, once, before it serves), and it leaves a newer core's store alone. A block that took
+  the place of others keeps their numbers while they are away (`stands_for`). `shrink_block` shows them again by the
+  rule of an undo, and no save forgets them before.
 - **Only a person reviews.** `review` keeps for each file its hunks: the lines that agents wrote and no person typed in
   or accepted, with the reviewed lines they stand for. Each change goes through them once, in order
   (`follow_changes`), by the rule of its author. An undo and the disk review nothing. The review's lock is taken before
