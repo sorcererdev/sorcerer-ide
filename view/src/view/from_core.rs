@@ -375,8 +375,9 @@ impl View {
             self.exchange.read_again_and_land(landings);
         } else {
             self.land_where_the_text_changed(landings);
-            // The core leaves a block that an undo has made blank where it is: it began with no text.
-            if turned.way == Way::Redo {
+            // The core leaves a block that an undo has made blank where it is: it began with no text. A redo that changed
+            // no text has made none blank, as that of an agent's removal.
+            if turned.way == Way::Redo && !changes.is_empty() {
                 self.go_on_from_a_blank_block();
             }
         }
@@ -514,6 +515,7 @@ impl View {
             }
             view.carry_the_places(before);
         });
+        self.exchange.the_document_was_read();
         self.note_the_line_again();
         if is_of_another_connection {
             self.keep_the_clicks_in_the_blocks_of_before();
@@ -864,12 +866,13 @@ impl View {
     /// The selections and what waits after the connection had closed: those in blocks that were here before.
     fn keep_them_in_the_blocks_of_before(&mut self) {
         let of_before = self.blocks_of_before();
-        let typed_for = self.place_typed_for();
+        let typed_for = [self.place_typed_for(), self.place_the_search_came_from()];
         (self.selections, self.search) = self
             .every_selection(|selections| selections.in_blocks(|block| of_before.contains(&block)));
         // What is typed while a view opens for the first time is for the text that comes.
         let had_a_text = self.files_before.is_some();
-        if had_a_text && typed_for.is_some_and(|place| !of_before.contains(&place.block)) {
+        let mut typed_for = typed_for.into_iter().flatten();
+        if had_a_text && typed_for.any(|place| !of_before.contains(&place.block)) {
             self.let_go_of_what_was_typed_for_it();
         }
     }
@@ -883,6 +886,13 @@ impl View {
         }
         let place = self.exchange.first_landing().or_else(|| self.first_head());
         place.filter(|place| !self.exchange.has_taken_out(place.block))
+    }
+
+    /// The place that a search which is being typed goes back to when it is given up. With an `escape` in line, what is
+    /// behind that was typed for there, though the cursor is at a match in another block.
+    fn place_the_search_came_from(&self) -> Option<Position> {
+        let came_from = &self.search.came_from()?.selections;
+        came_from.first().map(Selection::head)
     }
 
     /// The text that [`View::place_typed_for`] is in is not shown, and what waits in line was typed for it. It is

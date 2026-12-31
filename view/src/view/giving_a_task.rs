@@ -97,8 +97,11 @@ impl View {
     }
 
     /// The code at hand, or on the start page none. `None` where nobody can say: the document is not read yet, or no block
-    /// has a cursor.
+    /// has a cursor. Keys that were in line as their block went are about that code, and not about what is at the cursor now.
     fn what_is_at_hand(&self) -> Option<AboutWhat> {
+        if self.lets_go_of_edits() && self.block_taken_out_here().is_none() {
+            return Some(AboutWhat::CodeThatIsGone);
+        }
         let code = self.code_at_hand().map(AboutWhat::ThisCode);
         code.or_else(|| self.shows_the_start_page().then_some(AboutWhat::NoCode))
     }

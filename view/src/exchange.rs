@@ -190,7 +190,7 @@ pub(crate) struct Exchange {
     /// other block.
     taken_out: Vec<u64>,
     /// The block that the person here has left with no text, which the core may take out for that. It does not have to: one
-    /// that was typed into from empty and undone stays.
+    /// that was typed into from empty and undone stays. It is known until the document is read, which says it.
     left_blank: Option<u64>,
     paused: Option<Row>,
     /// The rows of the tree that the paused row waits for.
@@ -505,6 +505,12 @@ impl Exchange {
     /// among them went by the agent, and not for want of a text.
     pub(crate) fn an_agent_left(&mut self, order: &[u64]) {
         self.left_blank = self.left_blank.filter(|block| order.contains(block));
+    }
+
+    /// The document was read, which is asked for once a block is left blank. If the core took the block out for that, it is
+    /// not there any more, and else it has a block that whoever takes it out later takes out.
+    pub(crate) fn the_document_was_read(&mut self) {
+        self.left_blank = None;
     }
 
     /// Whether block number `block` goes, or went, because the person here asked for it.

@@ -1960,8 +1960,9 @@ for the view's tests); the core never names them.
     operator, count or sequence has begun. So a block that nobody is in goes with the list that says so, and the other goes as
     the cursor leaves it. The line that the cursor goes to is where it is with the block there.
   - It is read, searched and copied. An edit in it, or in a selection that reaches into it, is let go and the row goes on: after
-    `o` the letters go nowhere, and none of them is a command. The header says `taken out by task 1`. The status row says once
-    that the block went and which key brings it back, and why an edit did nothing.
+    `o` the letters go nowhere, and none of them is a command. A key that opens a prompt opens it, also from the line, or its
+    letters would be commands. The header says `taken out by task 1`. The status row says once that the block went and which
+    key brings it back, and why an edit did nothing.
   - An edit may be on its way as the block goes. The core refuses it as `no_such_block`, often before the list comes. That is
     let go in the same way, whoever took the block out.
   - The core has no such block, so it is asked nothing about it: `cursor_in` names none, a new block goes below the nearest one
@@ -1974,7 +1975,9 @@ for the view's tests); the core never names them.
   - A document that is read can come before the list that says what it leaves out. Where its list has a higher number than the
     window was told of, the block of the cursor stays in the same way, and the header says `taken out` with no name.
   - After another connection no list says who left a block out. One that went while there was none does not stay, and the
-    keys pressed before the document came change nothing, also behind an `escape` that closes a prompt or a panel first.
+    keys pressed before the document came change nothing, also behind an `escape` that closes a prompt or a panel first, or
+    that goes back from a match in another block. A prompt for a task that they open is about code that is gone: its line
+    stays, and nothing is given.
   - The header does not say `unsaved`. The core tells of a file's changes by the blocks that are shown, so the window would not
     hear that another author changed or saved it since.
   - Three limits are known. The keys of `k j x` are for what they come to: `k` leaves the block, which goes, and the `x` is for

@@ -5,9 +5,11 @@
 
 mod support;
 
+use std::time::Instant;
+
 use sorcerer_ide::documents::commands::remove_blocks::RemovedOrNot;
 use sorcerer_ide::documents::{BlockNumber, DocumentsRefusal};
-use sorcerer_ide::protocol::messages::Request;
+use sorcerer_ide::protocol::messages::{Message, Push, Request};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::{Input, Pointer};
@@ -266,6 +268,45 @@ fn a_task_about_the_block_is_refused_and_its_line_stays() {
     }
 }
 
+/// A save is on its way as the block goes, and behind it the key that opens the prompt. Every letter after it is for the
+/// line, and none is a command in the code.
+#[test]
+fn a_prompt_that_a_key_in_line_opens_is_open_all_the_same() {
+    for opens in ["space q", "space t", ":", "/", "space f", "space s s"] {
+        let mut desk = cursor_on_its_way();
+        press(&mut desk.view, "space w");
+        let save = desk.view.next_request().unwrap();
+        press(&mut desk.view, &format!("{opens} d d"));
+        take_block_2_out(&mut desk);
+        desk.link.ask(&save).unwrap();
+
+        desk.press("x");
+
+        let prompt = desk.view.frame().prompt;
+        assert_eq!(prompt.as_deref(), Some("ddx"), "{opens}");
+        assert_no_file_is_changed(&desk, opens);
+    }
+}
+
+/// The task was for the block that went while there was no connection, and not for the code that the cursor is at now.
+#[test]
+fn a_task_in_line_over_another_connection_is_given_for_no_other_code() {
+    for keys in ["space t f i x enter", "space q f i x enter"] {
+        let mut desk = cursor_on_its_way();
+        desk.lose_the_connection();
+        desk.core.agent_takes_out_the_block(BlockNumber(2));
+        desk.link = desk.core.watching_main();
+        desk.view.take(Input::LinkOpened);
+        press(&mut desk.view, keys);
+
+        desk.take_all_that_is_told();
+
+        assert_eq!(desk.view.frame().prompt.as_deref(), Some("fix"), "{keys}");
+        assert!(desk.core.task_agents.programs.started().is_empty());
+        assert_eq!(desk.view.status(), "the code of this task is gone");
+    }
+}
+
 // A block with no text
 
 /// Keys that put text into an empty block, or that would change the next one.
@@ -356,6 +397,54 @@ fn a_block_that_the_person_left_empty_stays_too() {
         let clock = desk.view.blocks()[2].text.clone();
         assert!(clock.contains(START), "{left_empty_by}: {clock}");
     }
+}
+
+/// The redo takes the block out again before the `x` has its turn. It has made no block blank.
+#[test]
+fn a_key_behind_the_redo_of_the_removal_goes_into_no_other_file() {
+    for keys in ["u ctrl-r x", "u ctrl-r i a b escape", "u ctrl-r u ctrl-r x"] {
+        let mut desk = cursor_on_its_way_into_an_empty_file();
+        take_block_2_out(&mut desk);
+
+        press(&mut desk.view, keys);
+        desk.take_all_that_is_told();
+
+        assert_no_file_is_changed(&desk, keys);
+    }
+}
+
+/// The deletion was made again, and the core left the empty block there. The push of its removal is missing, so the window
+/// learns of it from the document.
+#[test]
+fn a_block_left_empty_stays_too_where_the_document_says_that_it_went() {
+    for then in ["", " i t e x t escape"] {
+        let mut desk = cursor_on_its_way_into_an_empty_file();
+        desk.press(&format!("i a escape x u ctrl-r{then} k"));
+        go_to_block(&mut desk, 2);
+        press(&mut desk.view, "i");
+
+        take_block_2_out_with_no_word_of_it(&mut desk);
+        desk.press("Q W");
+
+        let last = desk.view.blocks().last().unwrap();
+        assert_eq!(last.file, A_PATH, "the document was read");
+        assert_eq!(block_of_the_cursor(&desk), 2, "{then}");
+        let clock = &desk.view.blocks()[2].text;
+        assert!(!clock.contains('Q') && !clock.contains('W'), "{clock}");
+    }
+}
+
+/// The list that comes behind the missing one is not the next, so the window reads the document.
+fn take_block_2_out_with_no_word_of_it(desk: &mut Desk) {
+    desk.core.agent_takes_out_the_block(BlockNumber(2));
+    desk.wait_until_the_core_has_answered();
+    while let Some(message) = desk.link.next(Some(Instant::now())).unwrap() {
+        if !matches!(message, Message::Push(Push::BlocksChanged { .. })) {
+            desk.view.take(Input::FromCore(message));
+        }
+    }
+    desk.core.add_at_the_bottom(A_PATH, NOW);
+    desk.take_all_that_is_told();
 }
 
 /// The question names `fn now`, and the block that showed it has gone since. A `y` deletes what was named or nothing, and
@@ -495,6 +584,9 @@ fn keys_behind_a_prompt_or_a_panel_that_was_open_over_another_connection_change_
     for (opened, keys) in [
         ("/ e n d", "escape x"),
         ("/ e n d", "enter x"),
+        // The match is in block 3, and the search came from block 2.
+        ("/ S T A R T", "escape x"),
+        ("space s s S T A R T", "escape x"),
         ("space s s", "escape d d"),
         ("space f", "escape i a b escape"),
         ("space t f i x", "escape x"),

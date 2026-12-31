@@ -820,7 +820,8 @@ fn run(action: &Action, view: &mut View) -> Ran {
 /// Whether `action` is there to change the text, with no operator waiting for it. To take a block out counts as
 /// that: a key for a block that is gone takes no other one out. An operator is not one of these until
 /// it has its text: it may still wait for a motion. Nor is a paste, which may have lost what it is to go over
-/// and then says so. Both let go of their edits themselves.
+/// and then says so. Both let go of their edits themselves. Nor is any action that opens a prompt: what is typed
+/// for its line would be commands in the code.
 fn is_an_edit(action: &Action, view: &View) -> bool {
     let is_none_yet = matches!(
         action,
@@ -830,6 +831,8 @@ fn is_an_edit(action: &Action, view: &View) -> bool {
             | Action::AddToDocument
             | Action::Find(_)
             | Action::NewFile
+            | Action::GiveTask
+            | Action::Agent(AgentAction::AskQuestion)
             | Action::PromptAccept
             | Action::ChooseNext
             | Action::ChoosePrevious
