@@ -75,7 +75,9 @@ pub fn add_blocks(
     Ok(answers)
 }
 
-pub(super) fn refuse_none_and_too_many(named: usize) -> Result<(), DocumentsRefusal> {
+/// Refuses a call that names no block, or more than 20. A caller that leaves some out before it calls `add_blocks` asks
+/// this first, as the limit is on what was named.
+pub fn refuse_none_and_too_many(named: usize) -> Result<(), DocumentsRefusal> {
     match named {
         0 => Err(DocumentsRefusal::NoBlocksNamed),
         1..=MOST_BLOCKS_IN_A_CALL => Ok(()),

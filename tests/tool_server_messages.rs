@@ -19,7 +19,7 @@ use sorcerer_ide::workspace::main::Workspace;
 use support::{A_PATH, MovedClock, VERSION_A, definitions_nobody_reads};
 
 const NOW_ID: &str = "106@5613ed51.76887934";
-const ALL_TOOLS: [&str; 15] = [
+const ALL_TOOLS: [&str; 14] = [
     "find",
     "search",
     "nodes",
@@ -34,7 +34,6 @@ const ALL_TOOLS: [&str; 15] = [
     "unsaved_files",
     "blocks",
     "add_blocks",
-    "remove_blocks",
 ];
 /// The first line Claude Code 2.1.337 sent in the experiment of §8.
 const DISCOVER_PROBE: &str = r#"{"jsonrpc":"2.0","id":"server-discover-probe-1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.337"}}}}"#;
@@ -408,7 +407,7 @@ Only the first line of a new text is indented for you: give every later line the
 Delete a node with `delete_node`, by the id you read. `delete_file` and `rename_file` act on the disk at once.
 When a call is refused, do what the refusal says.
 A change, or a new file, is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.
-The person reads code in a buffer of blocks. `blocks` lists it, `add_blocks` shows them code there with a few words that say why, and `remove_blocks` takes blocks out. None of the three changes a file.
+The person reads code in a buffer of blocks. `blocks` lists it, and `add_blocks` shows them code there with a few words that say why. Neither changes a file.
 Paths are given from the repository's root.";
     let descriptions = [
         "Find definitions or files anywhere in the repository by a few letters of their name. Gives the node id of each definition, for `read_node`.",
@@ -425,7 +424,6 @@ Paths are given from the repository's root.";
         "The files with changes not yet on the disk, whoever made them.",
         "The person's buffer: the blocks of code that they see, top first. Each has its number, file and lines, and who brought it and why where an agent did.",
         "Show code to the person: up to 20 definitions or whole files, added at the bottom of their buffer in the order you give. For each give `file`, the `node` id as `find`, `search` or `nodes` gave it (leave it out for the whole file), and `why`: a few words for the person, at most 120 characters, that say why they should read it. It changes no file. Code that is shown already is not added again.",
-        "Take blocks out of the person's buffer, by the numbers that `blocks` and `add_blocks` give. It changes no file, and the person can undo it.",
     ];
 
     let initialized = room.reply(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
@@ -540,8 +538,8 @@ fn the_schemas_of_find_and_search() {
 }
 
 #[test]
-fn the_schemas_of_the_three_tools_of_the_buffer() {
-    let room = room_granting(&["blocks", "add_blocks", "remove_blocks"]);
+fn the_schemas_of_the_two_tools_of_the_buffer() {
+    let room = room_granting(&["blocks", "add_blocks"]);
 
     let listed = room.reply(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
 
@@ -577,16 +575,6 @@ fn the_schemas_of_the_three_tools_of_the_buffer() {
     });
     assert_eq!(tools[1]["inputSchema"]["properties"]["blocks"], of_the_code);
     assert_eq!(tools[1]["inputSchema"]["required"], json!(["blocks"]));
-    assert_eq!(
-        tools[2]["inputSchema"]["properties"]["blocks"],
-        json!({
-            "type": "array",
-            "items": {"type": "integer"},
-            "minItems": 1,
-            "maxItems": 20,
-            "description": "The numbers of the blocks, 1 to 20 of them, such as [3, 7].",
-        })
-    );
 }
 
 #[test]

@@ -44,6 +44,9 @@ pub enum RemovedOrNot {
 /// in the same step is gone for good. Whoever serves passes on what is told: see `wait_for_told`.
 ///
 /// The whole call is refused as `add_blocks` is.
+///
+/// No tool calls this yet: where the block with the person's cursor went, the keys they press would go into other code,
+/// and the core does not know where the cursor is.
 pub fn remove_blocks(
     documents: &Documents,
     request: &RemoveBlocksRequest,

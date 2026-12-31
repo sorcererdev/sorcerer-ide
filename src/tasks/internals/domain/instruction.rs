@@ -26,9 +26,8 @@ or tests. Nobody answers questions while you work.";
 /// What an agent is told next that is to change something.
 const HOW_TO_CHANGE: &str = "\
 Change files only through these tools, and read the code before you change it. The person reviews each change that you \
-make, so change only what the task needs. When the task is to show code, show it and change no file. `remove_blocks` \
-takes blocks out of the buffer: do that only when the task asks for it. When you need to know something, end with that \
-question; else end with one or two sentences that say what you did.";
+make, so change only what the task needs. When the task is to show code, show it and change no file. When you need to \
+know something, end with that question; else end with one or two sentences that say what you did.";
 
 /// The same for one that is to answer.
 const HOW_TO_ANSWER: &str = "\

@@ -23,6 +23,7 @@ const STRUCT: &str = "pub struct FixedClock {";
 
 const READS: (&str, &str, &str) = (A_PATH, FN_NOW, "reads the time");
 const HOLDS: (&str, &str, &str) = (A_PATH, STRUCT, "holds the time");
+type DoneByAPerson = fn(&Core);
 
 /// Version A with `at` as block 1, and two files that nobody shows.
 fn with_at() -> Core {
@@ -338,7 +339,7 @@ fn a_person_s_step_between_two_calls_makes_two_groups() {
 /// The person has read what the agent brought by then, and one `u` is not to take that away with what came after it.
 #[test]
 fn whatever_a_person_does_between_two_calls_makes_two_groups() {
-    let what_a_person_does: [(&str, fn(&Core)); 6] = [
+    let what_a_person_does: [(&str, DoneByAPerson); 6] = [
         ("an add", |core| {
             core.add(TIMES, "file");
         }),

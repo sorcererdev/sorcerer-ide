@@ -73,20 +73,15 @@ fn property_of(tool: Tool, argument: &str) -> Value {
             "enum": Tool::KINDS_TO_FIND,
             "description": description,
         }),
-        (Tool::AddBlocks, "blocks") => up_to_20(code_to_show(), description),
-        (_, "blocks") => up_to_20(json!({"type": "integer"}), description),
+        (_, "blocks") => json!({
+            "type": "array",
+            "items": code_to_show(),
+            "minItems": 1,
+            "maxItems": MOST_BLOCKS_IN_A_CALL,
+            "description": description,
+        }),
         _ => json!({"type": "string", "description": description}),
     }
-}
-
-fn up_to_20(items: Value, description: &str) -> Value {
-    json!({
-        "type": "array",
-        "items": items,
-        "minItems": 1,
-        "maxItems": MOST_BLOCKS_IN_A_CALL,
-        "description": description,
-    })
 }
 
 /// One definition or file of `add_blocks`. Without `node` it is the whole file.

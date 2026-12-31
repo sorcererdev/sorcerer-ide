@@ -623,9 +623,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   line back, and closes the session when the connection ends. `answer_message` takes a session and
   one line and gives a reply or nothing, so tests need no socket. A tool call goes through
   `agents::may_call`, then one command or query of `workspace` with `Author::Session(n)`, or a search
-  in the list of `definitions`, or a command or query of `documents` with the name of the session. The fifteen
+  in the list of `definitions`, or a command or query of `documents` with the name of the session. The fourteen
   tools are `find`, `search`, `nodes`, `read_node`, `replace_node`, `insert_node`, `delete_node`, `create_file`,
-  `delete_file`, `rename_file`, `save_file`, `unsaved_files`, `blocks`, `add_blocks` and `remove_blocks`. It holds no
+  `delete_file`, `rename_file`, `save_file`, `unsaved_files`, `blocks` and `add_blocks`. It holds no
   rule about code: a refusal is `workspace`'s, put in words for an agent. The server's name is
   `sorcerer`, so Claude Code shows the tools as `mcp__sorcerer__nodes` and so on.
   - `find` (definitions or files by a name) and `search` (lines by a text) look in the whole repository, unsaved changes
@@ -635,11 +635,14 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
     character, is shown as `�`, so no text of a file looks like a row. The files that could not be read are named, three
     at most. Each definition has its node id, which `read_node` takes, and lines in no definition come with an example of
     the `lines` to give to `nodes`. A text with a line end is refused.
-  - `blocks`, `add_blocks` and `remove_blocks` (`call_buffer_tool.rs`) list and change what the person's buffer shows,
-    the document `main`, and no file. An agent of a question has the first two. An answer has a row for each block that
+  - `blocks` and `add_blocks` (`call_buffer_tool.rs`) list what the person's buffer shows, the document `main`, and add to
+    it. They change no file, and an agent of a question has both. An answer has a row for each block that
     was named, in that order, and says for each refusal what to do next; the call is an error only where each was refused.
-    `blocks` lists 200 at most. A file that Git ignores is refused before it is opened. The document of the notes cannot
-    be named, and a block of the editor's own files in `main` is neither listed, counted nor taken out.
+    More than 20 named are refused before anything is looked at. `blocks` lists 200 at most. A file that Git ignores is
+    refused before it is opened, and a block of one in `main` is neither listed nor counted, nor is one whose rules cannot
+    be told (`by_the_rules_of_git`). So it is with the editor's own files, and the document of the notes cannot be named.
+  - No tool takes a block out. Where the block with the cursor went, the cursor would go to another block, and the keys
+    that a person presses in that moment into other code. The core does not know where the cursor is, so it cannot tell.
   - A refusal is an ordinary answer with `isError` set. `arguments` that is not an object, and an
     unknown tool, are the MCP error -32602; a line that is not JSON is -32700; a line that is
     not a request (a `result` with no `method`, say) is -32600; any other method with an id is
@@ -741,7 +744,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   In a document with no shown block it does nothing. All that is said below of `remove_block`, its request, its push and
   what the view does after it, holds for this one. A block that is lost at the undo stays away, as any other.
 - **An agent changes the list too**, with `add_blocks` and `remove_blocks`, 1 to 20 blocks in a call. Each one named is
-  answered for itself, and the call is one change of the list, told of once with the agent's name.
+  answered for itself, and the call is one change of the list, told of once with the agent's name. No tool calls
+  `remove_blocks` yet (see `tool_server` above).
   - A new block keeps who brought it and why (`Brought`: the session, its name, and one line of 1 to 120 characters). A
     block that a person added has none, nor has the part that a finding divides off. A block that is shown already stays
     as it is.

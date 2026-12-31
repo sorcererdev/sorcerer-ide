@@ -55,10 +55,9 @@ fn a_question_is_given_with_the_reading_tools_only() {
 }
 
 #[test]
-fn a_question_may_show_code_and_not_take_any_away() {
+fn a_question_may_show_code() {
     let may = Tool::READING;
     assert!(may.contains(&Tool::Blocks) && may.contains(&Tool::AddBlocks));
-    assert!(!may.contains(&Tool::RemoveBlocks));
 
     let core = NotesCore::with(QUESTION);
     core.gives("who reads it");

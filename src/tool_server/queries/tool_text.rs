@@ -91,7 +91,7 @@ pub enum ToolOutcome {
     Saved { file: FilePath, events: Vec<Event> },
     /// The files with unsaved edits.
     Unsaved(Vec<UnsavedFile>),
-    /// What `blocks`, `add_blocks` or `remove_blocks` did.
+    /// What `blocks` or `add_blocks` did.
     Buffer(BufferAnswer),
     /// The session was not given this tool.
     NotAllowed(Tool),
@@ -129,8 +129,6 @@ pub enum ArgumentFault {
     MoreThanOneLine,
     /// `blocks` of `add_blocks` is not a list of a file, a node and a reason each.
     NotCodeToShow,
-    /// `blocks` of `remove_blocks` is not a list of whole numbers.
-    NotBlockNumbers,
 }
 
 impl ToolOutcome {
@@ -587,9 +585,6 @@ fn fault_text(fault: &ArgumentFault) -> String {
             "`blocks` must be a list such as [{\"file\": \"src/main.rs\", \"node\": \"106@5613ed51.76887934\", \
              \"why\": \"reads the time\"}]. Each has `file` and `why`, and `node` for less than the whole file."
                 .to_string()
-        }
-        ArgumentFault::NotBlockNumbers => {
-            "`blocks` must be a list of block numbers, such as [3, 7].".to_string()
         }
     }
 }
