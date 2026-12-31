@@ -12,6 +12,75 @@ may do is an explicit, named command.
 This repository is the core: the part that holds the code, the edits, the history and the agent
 sessions, and that windows, the command line and agents talk to.
 
+## Getting started
+
+The window runs on macOS. In this repository:
+
+```sh
+cargo install --path .         # the core
+cargo install --path window    # the window
+sorcerer-ide serve             # in one terminal, and leave it running
+sorcerer-ide-window            # in a second terminal
+```
+
+What you see is one **buffer**. You fill it with **blocks**: a function, a type, a section of a document, or a whole
+file. You edit them there, and saving writes each back to its own file. The text has Vim's keys. Press `space` and wait
+to see what you can do next; `escape` gives up what you began.
+
+### Find code and put it in the buffer
+
+| Key | What it does |
+|---|---|
+| `space e` | opens the tree of the files |
+| `space a` | finds a definition by a few letters of its name |
+| `space f` | finds a file by its name |
+| `space s p` | searches the text of all files |
+| `space s s` | searches the lines in the buffer |
+| `space z` | shows the whole file of a block, and goes back |
+| `space x` | takes the block out of the buffer; its file stays as it is |
+
+### The tree of the files
+
+| Key | What it does |
+|---|---|
+| `j` and `k` | go down and up |
+| `enter` on a folder or a file | opens it or closes it; a file opens into its definitions |
+| `enter` on a definition | puts it in the buffer, or takes it out again |
+| `cmd-enter` | puts the whole file, or the definition, in the buffer |
+| `o` | does the same as `cmd-enter`, and takes you to the code |
+| `h` | closes the folder or the file, or goes out to the one around it |
+| `q` or `space e` | closes the tree |
+
+A `●` beside a row says that all of it is in the buffer, and a `◦` that a part of it is. A click does what `enter` does.
+
+### Edit and save
+
+| Key | What it does |
+|---|---|
+| `i`, then `escape` | types, and stops typing |
+| `u` and `ctrl-r` | undo and redo, also for blocks that you added or took out |
+| `space w` | saves |
+| `space n` | makes a new file |
+| `space h` | shows older versions of the definition; `enter` brings one back |
+
+### Work with an agent
+
+This starts your own `claude` program, which has to be installed and logged in.
+
+| Key | What it does |
+|---|---|
+| `space t` | gives an agent a task about the code at the cursor |
+| `space q` | asks a question, which changes no code |
+| `space r` | lists the tasks and what they changed: `a` accepts, `x` rejects, `enter` goes to the code |
+| `space k` and `space b` | keep the change at the cursor, or take it back |
+| `space p` | opens your notes, and goes back to the code |
+| `space v` | shows the code and your notes side by side |
+
+In your notes `space q` begins a question and `space t` a task. `enter` gives the line to an agent, and what it says
+comes below.
+
+[CONTRIBUTING.md](CONTRIBUTING.md#running-the-window) has every key in detail, and how to change them.
+
 ## Status
 
 Early. What is here is the layout, the rules that keep it, the generators that add to it, and a
