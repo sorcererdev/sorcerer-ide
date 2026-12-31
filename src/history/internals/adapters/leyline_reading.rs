@@ -3,6 +3,7 @@
 //! This is where Leyline's words become the feature's again.
 
 use std::collections::BTreeMap;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -16,19 +17,30 @@ use crate::history::internals::adapters::histories_folder::HistoriesFolder;
 use crate::history::internals::adapters::leyline_versions::{
     OpenRecord, not_opened, not_recorded, records_in,
 };
+use crate::history::internals::adapters::record_opening::{HowFar, Opening};
 use crate::history::internals::domain::kept_version::{
-    CameToBe, DefinitionNamed, GoesOnFrom, KeptVersion, MadeBy, TextOfAVersion, VersionId,
+    Before, CameToBe, DefinitionNamed, GoesOnFrom, KeptVersion, MadeBy, TextOfAVersion, VersionId,
 };
 use crate::history::internals::domain::not_kept::NotKept;
 use crate::history::internals::ports::kept_versions::KeptVersions;
 use crate::workspace::FilePath;
 
 /// The same record that `LeylineVersions` writes, open a second time: who reads does not wait for a write, which can take
-/// 35 ms, nor for another program that writes. Only the first opening does.
+/// 35 ms, nor for another program that writes. Only the opening does, and nobody waits for that longer than 100 ms.
 pub struct LeylineReading {
     histories: HistoriesFolder,
     root: PathBuf,
-    open: Mutex<Option<OpenRecord>>,
+    connection: Mutex<Connection>,
+}
+
+/// How far the reading of the record is. While one thread opens it no other one does.
+#[derive(Default)]
+enum Connection {
+    #[default]
+    Closed,
+    /// It took too long for whoever asked.
+    Opening(Opening),
+    Open(Box<OpenRecord>),
 }
 
 impl LeylineReading {
@@ -36,7 +48,7 @@ impl LeylineReading {
         LeylineReading {
             histories,
             root: root.to_path_buf(),
-            open: Mutex::default(),
+            connection: Mutex::default(),
         }
     }
 
@@ -46,21 +58,61 @@ impl LeylineReading {
         &self,
         read: impl FnOnce(&LocalRecord) -> Result<T, RecordError>,
     ) -> Result<Option<T>, NotKept> {
-        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-        let still_there = open.take().filter(|open| open.is_still_of(&self.root));
-        let used = match still_there {
-            Some(open) => open,
-            None => {
-                let known = records_in(&self.histories)?.of_project(&self.root);
-                if let Known::New { .. } = known.map_err(not_opened)? {
-                    return Ok(None);
-                }
-                OpenRecord::of(&self.histories, &self.root)?
-            }
+        let connection = self.connection.lock();
+        let mut connection = connection.unwrap_or_else(PoisonError::into_inner);
+        let Some(open) = self.taken_open(&mut connection)? else {
+            return Ok(None);
         };
-        let found = read(&used.record).map_err(not_recorded)?;
-        *open = Some(used);
+        let found = read(&open.record).map_err(not_recorded)?;
+        *connection = Connection::Open(open);
         Ok(Some(found))
+    }
+
+    /// The open record, taken out of `connection`. `None` where the project has none, as one that was deleted meanwhile.
+    ///
+    /// Where it takes longer to open than a person is to wait, that is refused and the opening goes on. There is one at a
+    /// time, and the next question takes it up.
+    fn taken_open(&self, connection: &mut Connection) -> Result<Option<Box<OpenRecord>>, NotKept> {
+        if let Some(open) = self.open_by_now(connection) {
+            return Ok(Some(open));
+        }
+        if !self.has_a_record()? {
+            return Ok(None);
+        }
+        let opening = match mem::take(connection) {
+            Connection::Opening(opening) => opening,
+            _ => Opening::begun(&self.histories, &self.root),
+        };
+        match opening.in_a_moment() {
+            HowFar::Ended(opened) => opened.map(Some),
+            HowFar::NotYet(opening) => {
+                *connection = Connection::Opening(opening);
+                Err(in_use_just_now())
+            }
+        }
+    }
+
+    fn has_a_record(&self) -> Result<bool, NotKept> {
+        let known = records_in(&self.histories)?.of_project(&self.root);
+        Ok(!matches!(known.map_err(not_opened)?, Known::New { .. }))
+    }
+
+    /// The record that is open, or that an earlier question had opened and did not wait for, taken out of `connection`. What
+    /// opening goes on stays in `connection`, and what is of no use any more goes: a record that is not the project's now, and
+    /// the trouble that an opening met, which can be over since.
+    fn open_by_now(&self, connection: &mut Connection) -> Option<Box<OpenRecord>> {
+        let open = match mem::take(connection) {
+            Connection::Closed => return None,
+            Connection::Open(open) => open,
+            Connection::Opening(opening) => match opening.by_now() {
+                HowFar::Ended(opened) => opened.ok()?,
+                HowFar::NotYet(opening) => {
+                    *connection = Connection::Opening(opening);
+                    return None;
+                }
+            },
+        };
+        open.is_still_of(&self.root).then_some(open)
     }
 }
 
@@ -129,8 +181,8 @@ impl<'a> StepsRead<'a> {
                 continue;
             };
             let by = self.who(&note.author, &mut authors)?;
-            let from = self.from(kept)?;
-            versions.extend(as_version(kept, note, by, from));
+            let before = self.before(kept)?;
+            versions.extend(as_version(kept, note, by, before));
         }
         Ok(versions)
     }
@@ -152,18 +204,27 @@ impl<'a> StepsRead<'a> {
         Ok(by)
     }
 
-    /// The step before of the same definition. Where there is none it is the one that this was copied or split off from.
-    fn from(&self, kept: &KeptStep) -> Result<Option<GoesOnFrom>, RecordError> {
+    /// The step before of the same definition. Where there is none it is the one that this was copied or split off from. One
+    /// at a path that no file of a repository can have is not shown.
+    fn before(&self, kept: &KeptStep) -> Result<Before, RecordError> {
         let parents = kept.step.parents.as_slice();
         let of_link = |link: Link| parents.iter().find(|parent| parent.link == link);
         let Some(parent) = of_link(Link::Went).or_else(|| of_link(Link::CameFrom)) else {
-            return Ok(None);
+            return Ok(Before::Nothing);
         };
         let place = match self.places.get(&parent.step) {
             Some(place) => Some(place.clone()),
             None => self.record.step(&parent.step)?.map(|kept| kept.step.place),
         };
-        Ok(place.as_ref().and_then(|place| goes_on_from(parent, place)))
+        let from = place.as_ref().and_then(|place| goes_on_from(parent, place));
+        Ok(from.map_or(Before::NotShown, Before::Version))
+    }
+}
+
+/// Our own thread that records can have it for a moment too.
+fn in_use_just_now() -> NotKept {
+    NotKept::TryAgain {
+        why: "it is in use just now. Ask again in a moment".to_string(),
     }
 }
 
@@ -175,12 +236,7 @@ fn the_note_to_tell(kept: &KeptStep) -> Option<&Note> {
     known.or(kept.notes.first())
 }
 
-fn as_version(
-    kept: &KeptStep,
-    note: &Note,
-    by: MadeBy,
-    from: Option<GoesOnFrom>,
-) -> Option<KeptVersion> {
+fn as_version(kept: &KeptStep, note: &Note, by: MadeBy, before: Before) -> Option<KeptVersion> {
     Some(KeptVersion {
         id: VersionId::new(kept.id.0),
         is: definition_at(&kept.step.place)?,
@@ -188,7 +244,7 @@ fn as_version(
         at: at_unix_milliseconds(note.at_unix_ms),
         by,
         came: came_to_be(&note.cause),
-        from,
+        before,
     })
 }
 

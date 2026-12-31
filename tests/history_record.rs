@@ -251,9 +251,38 @@ fn a_record_of_a_newer_format_is_left_alone_and_the_core_works_on() {
     let IsKept::NotKept { why } = is_it_kept(&next.history) else {
         panic!("it is kept");
     };
-    assert!(why.contains("format 999"), "{why}");
+    assert!(
+        why.starts_with("a newer version of the editor wrote it. It has the format 999, "),
+        "{why}"
+    );
+    assert!(why.ends_with("record.db"), "{why}");
     assert_eq!(next.disk.read(A).unwrap(), "three");
     assert!(fs::read(&record).unwrap() == newer);
+}
+
+/// A window cuts off the end of a long reason, so the path is there.
+#[test]
+fn a_record_that_is_broken_says_that_first_and_where_it_is_last() {
+    let folders = Folders::new();
+    let first = folders.core_with(&[(A, "one")]);
+    saved(&first, A, "two");
+    drop(first);
+    let record = folders.file_of_the_record();
+    fs::write(&record, "this is no record").unwrap();
+
+    let next = folders.core_with(&[(A, "two")]);
+    next.writes(PERSON, A, "three");
+    next.saves(A);
+    record_the_next(&next.history);
+
+    let IsKept::NotKept { why } = is_it_kept(&next.history) else {
+        panic!("it is kept");
+    };
+    assert!(
+        why.starts_with("it is broken or is no history. It was not touched: "),
+        "{why}"
+    );
+    assert!(why.ends_with("record.db"), "{why}");
 }
 
 /// The system would let the core write on in a file that nobody can find any more. Windows lets nobody delete a file that

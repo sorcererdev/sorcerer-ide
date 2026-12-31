@@ -190,6 +190,16 @@ impl TestVersions {
         self.0.has(Trouble::IsFull);
     }
 
+    /// Whoever reads back what is kept finds it in use after `times` more reads.
+    pub fn is_in_use_after_reads(&self, times: usize) {
+        self.0.is_in_use_after_reads(times);
+    }
+
+    /// How often somebody tried to read back what is kept.
+    pub fn reads_tried(&self) -> usize {
+        self.0.reads_tried()
+    }
+
     pub fn is_of_a_newer_format(&self) {
         self.0.has(Trouble::IsOfANewerFormat);
     }

@@ -288,6 +288,9 @@ impl Asked {
 struct TextsRead {
     read: BTreeMap<VersionId, Option<String>>,
     lines: usize,
+    /// Whether no other text is read: enough lines were, or one text could not be read. Each of up to 100 others could have
+    /// the person wait as long as that one did.
+    is_at_the_end: bool,
 }
 
 impl TextsRead {
@@ -297,15 +300,18 @@ impl TextsRead {
         if let Some(text) = self.read.get(&id) {
             return text.clone();
         }
-        if self.lines > MOST_LINES_READ {
+        if self.is_at_the_end {
             return None;
         }
-        let text = match history.kept.text_of(id) {
+        let kept = history.kept.text_of(id);
+        self.is_at_the_end = kept.is_err();
+        let text = match kept {
             Ok(TextOfAVersion::Text(text)) => Some(text),
             Ok(TextOfAVersion::Gone) => Some(String::new()),
             Ok(TextOfAVersion::NotThere) | Err(_) => None,
         };
         self.lines += text.as_ref().map_or(0, |text| text.lines().count());
+        self.is_at_the_end |= self.lines > MOST_LINES_READ;
         self.read.insert(id, text.clone());
         text
     }
@@ -315,7 +321,7 @@ impl TextsRead {
             return None;
         }
         let after = self.of(history, version.id)?;
-        let before = match &version.from {
+        let before = match version.goes_on_from() {
             Some(from) => self.of(history, from.id)?,
             None => String::new(),
         };

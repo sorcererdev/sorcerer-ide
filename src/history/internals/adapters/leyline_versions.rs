@@ -114,7 +114,7 @@ fn id_of_the_record(records: &Records, root: &Path) -> Option<RecordId> {
 
 /// With a record that cannot be opened no change can be kept, whichever it is.
 pub(super) fn not_opened(error: RecordError) -> NotKept {
-    let why = error.to_string();
+    let why = why_text(&error);
     if error.helps_to_try_again() {
         NotKept::TryAgain { why }
     } else {
@@ -125,11 +125,35 @@ pub(super) fn not_opened(error: RecordError) -> NotKept {
 /// The record was opened, so an error for good is mostly one of this change. The first two are of the record: a newer
 /// program may have carried it over to its own format meanwhile.
 pub(super) fn not_recorded(error: RecordError) -> NotKept {
-    let why = error.to_string();
+    let why = why_text(&error);
     match error {
         RecordError::Newer { .. } | RecordError::Damaged(_) => NotKept::NoStore { why },
         _ if error.helps_to_try_again() => NotKept::TryAgain { why },
         _ => NotKept::Refused { why },
+    }
+}
+
+/// The error for a person. What they need first is first, and the long path of the record is last, as a window cuts off the
+/// end of a title.
+fn why_text(error: &RecordError) -> String {
+    match error {
+        RecordError::Newer {
+            file,
+            format,
+            known,
+        } => format!(
+            "a newer version of the editor wrote it. It has the format {format}, and this one reads up to {known}. \
+             It was not touched: {file}"
+        ),
+        RecordError::NotARecord(file) => {
+            format!("it is broken or is no history. It was not touched: {file}")
+        }
+        RecordError::Damaged(what) => format!("it is damaged. Keep its file: {what}"),
+        RecordError::BadList { file, why } => format!(
+            "the file that says of which project it is cannot be read. The history is another file, beside it. Once \
+             this one is taken away, a project with Git is known again, and one without Git begins anew: {file} ({why})"
+        ),
+        other => other.to_string(),
     }
 }
 

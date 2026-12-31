@@ -201,6 +201,7 @@ impl HistoryPanel {
             HistoryStep::OpenOrClose => self.open_or_close(),
             HistoryStep::ReadAgain(place) => {
                 self.place = place;
+                self.why_not = None;
                 let most = self.read.as_ref().map(|read| read.most);
                 self.awaited = Some(Awaited::Versions {
                     most: most.unwrap_or(VERSIONS_AT_FIRST),
@@ -422,9 +423,14 @@ impl HistoryPanel {
     fn title(&self) -> String {
         match (&self.why_not, &self.read) {
             (Some(why), _) => format!("history: {why}"),
-            (None, Some(read)) => read.title.clone(),
-            (None, None) => format!("history: {READING}"),
+            (None, Some(read)) if !self.is_read_anew_from_nothing() => read.title.clone(),
+            (None, _) => format!("history: {READING}"),
         }
+    }
+
+    /// Whether the last answer had no version and another one is awaited. Its reason may not hold any more.
+    fn is_read_anew_from_nothing(&self) -> bool {
+        matches!(self.awaited, Some(Awaited::Versions { .. })) && self.rows().is_empty()
     }
 
     fn row_of(&self, line: &Line) -> PanelRow {

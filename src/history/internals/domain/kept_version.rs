@@ -65,8 +65,17 @@ pub struct KeptVersion {
     pub at: SystemTime,
     pub by: MadeBy,
     pub came: CameToBe,
-    /// `None` for the first one, that came from nowhere.
-    pub from: Option<GoesOnFrom>,
+    pub before: Before,
+}
+
+/// What there was before a version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Before {
+    /// This is the first one, that came from nowhere.
+    Nothing,
+    Version(GoesOnFrom),
+    /// There was one, and nothing may be said of it: it was in a file that Git ignores now, or nobody can say where.
+    NotShown,
 }
 
 /// What the store has as the text of a version.
@@ -119,20 +128,31 @@ impl DefinitionNamed {
 impl KeptVersion {
     /// What the definition was called and where it was before, where that is another place than from this version on.
     pub fn moved_from(&self) -> Option<&DefinitionNamed> {
-        let was = self.from.as_ref().map(|from| &from.was)?;
+        let was = &self.goes_on_from()?.was;
         (*was != self.is).then_some(was)
     }
 
     pub fn is_a_guess(&self) -> bool {
-        self.from.as_ref().is_some_and(|from| from.is_a_guess)
+        self.goes_on_from().is_some_and(|from| from.is_a_guess)
     }
 
-    /// Whether nothing is said of what was there before, as nobody saw this come: so no line of it is a new one.
+    /// Whether nothing is said of what was there before: nobody saw this come, or that is not to be shown. So no line of it
+    /// is a new one.
     pub fn has_nothing_to_compare_with(&self) -> bool {
-        let nobody_saw_it = matches!(
-            self.came,
-            CameToBe::FirstSeen | CameToBe::ReadAnew | CameToBe::WhileNotParsing
-        );
-        self.from.is_none() && nobody_saw_it
+        match self.before {
+            Before::Version(_) => false,
+            Before::NotShown => true,
+            Before::Nothing => matches!(
+                self.came,
+                CameToBe::FirstSeen | CameToBe::ReadAnew | CameToBe::WhileNotParsing
+            ),
+        }
+    }
+
+    pub fn goes_on_from(&self) -> Option<&GoesOnFrom> {
+        match &self.before {
+            Before::Version(from) => Some(from),
+            Before::Nothing | Before::NotShown => None,
+        }
     }
 }

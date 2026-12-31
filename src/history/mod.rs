@@ -14,7 +14,7 @@ pub use internals::domain::change_to_keep::{
 };
 pub use internals::domain::history_refusal::HistoryRefusal;
 pub use internals::domain::kept_version::{
-    CameToBe, DefinitionNamed, GoesOnFrom, KeptVersion, MadeBy, VersionId,
+    Before, CameToBe, DefinitionNamed, GoesOnFrom, KeptVersion, MadeBy, VersionId,
 };
 pub use internals::domain::line::{IsKept, MOST_IN_LINE};
 pub use internals::domain::lines_counted::LinesCounted;

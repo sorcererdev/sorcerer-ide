@@ -2230,7 +2230,11 @@ fn a_person_asks_for_the_versions_of_the_definition_on_a_line() {
         .position(|line| line.contains("fn now("))
         .unwrap();
 
-    let told = repository.run(&["history", &format!("{A_PATH}:{line}")]);
+    // On a busy machine the opening of the record can take over 100 ms, and then a person asks again.
+    let mut tries = (0..50).map(|_| repository.run(&["history", &format!("{A_PATH}:{line}")]));
+    let told = tries
+        .find(|told| !told.out.contains("in use just now"))
+        .unwrap();
 
     let rows: Vec<&str> = told.out.lines().collect();
     assert_eq!(rows.len(), 3, "{told:?}");
@@ -2243,4 +2247,33 @@ fn a_person_asks_for_the_versions_of_the_definition_on_a_line() {
     assert!(rows[2].contains("there when the history began"), "{rows:?}");
     repository.run(&["stop"]);
     next.ended_well();
+}
+
+/// To open the record would wait 5 seconds for the other program, and neither the person nor the end of the core does. The
+/// second core holds no file, so nothing of its own waits to be recorded.
+#[test]
+fn a_question_while_another_program_has_the_histories_holds_up_nobody() {
+    let repository = Repository::with_version_a();
+    let first = repository.serve();
+    now_saved_as(&repository, NOW_COMMENTED);
+    repository.run(&["stop"]);
+    first.ended_well();
+    let next = repository.serve();
+    let _in_use = HistoriesInUse::of(&repository);
+    let begun = Instant::now();
+
+    let told = repository.run(&["history", &format!("{A_PATH}:1")]);
+    repository.run(&["stop"]);
+    next.ended_well();
+
+    assert!(
+        begun.elapsed() < Duration::from_secs(4),
+        "{:?}",
+        begun.elapsed()
+    );
+    assert!(
+        told.out
+            .contains("it is in use just now. Ask again in a moment"),
+        "{told:?}"
+    );
 }

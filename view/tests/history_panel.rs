@@ -630,6 +630,29 @@ fn with_no_history_the_title_says_why() {
     assert!(has_the_panel(&view));
 }
 
+/// The reason may not hold any more, whether it came as an answer or as a refusal.
+#[test]
+fn a_reason_goes_while_it_is_read_again() {
+    let said_why = says(WireHistory {
+        why: Some("it is in use just now".to_string()),
+        ..history_of(Vec::new())
+    });
+    for answer in [said_why, refused_by_an_older_core("history")] {
+        let mut view = view_of_one();
+        press(&mut view, "space h");
+        view.next_request();
+        view.take(answer);
+        assert_ne!(panel(&view).title, "history: reading…");
+
+        press(&mut view, "g r");
+
+        assert_eq!(panel(&view).title, "history: reading…");
+        view.next_request();
+        view.take(says(history_of(vec![version(1)])));
+        assert_eq!(panel(&view).title, "history of one in a.rs: 1 version");
+    }
+}
+
 #[test]
 fn an_older_core_is_said_in_words_for_a_person() {
     let mut view = view_of_one();

@@ -10,4 +10,5 @@ pub mod leyline_names;
 pub mod leyline_reading;
 pub mod leyline_versions;
 pub mod person_of_a_test;
+pub mod record_opening;
 // spellbook:end files-of-a-folder

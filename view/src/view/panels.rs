@@ -1,6 +1,7 @@
 //! The three panels, of which one at most is open: what agents changed, over the document, the tree of the files,
 //! beside it, and the versions of a definition, over it too. Which one is open, how it opens and closes, and the columns
 //! that this leaves for the text.
+
 use crate::actions::action::PanelAction;
 use crate::actions::row::Ran;
 use crate::frame::Panel;

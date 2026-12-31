@@ -26,6 +26,10 @@ struct Held {
     refused: Option<String>,
     /// A change of this file ends in a panic.
     panics_at: Option<String>,
+    /// How often it was read back, also where that was refused.
+    reads_tried: usize,
+    /// The last of those reads that is not refused, where the test has one be the last.
+    readable_until: Option<usize>,
 }
 
 /// What is wrong with the store.
@@ -61,9 +65,25 @@ impl InMemoryVersions {
 
     /// The changes that are kept, for who reads them back, or the trouble that the store has.
     pub fn readable(&self) -> Result<Vec<ReadyChange>, NotKept> {
-        let held = self.locked();
+        let mut held = self.locked();
+        held.reads_tried += 1;
+        if held
+            .readable_until
+            .is_some_and(|last| held.reads_tried > last)
+        {
+            refuse_in_trouble(Trouble::IsInUse)?;
+        }
         refuse_in_trouble(held.trouble)?;
         Ok(held.kept.clone())
+    }
+
+    pub fn is_in_use_after_reads(&self, times: usize) {
+        let mut held = self.locked();
+        held.readable_until = Some(held.reads_tried + times);
+    }
+
+    pub fn reads_tried(&self) -> usize {
+        self.locked().reads_tried
     }
 
     fn locked(&self) -> MutexGuard<'_, Held> {

@@ -1360,11 +1360,20 @@ bring one back is not built yet.
 - **What has no history says why, in words for a person:** a file that Git ignores now, whatever was kept of it before; the
   editor's own files; a definition that is new or was renamed and not saved; a store that cannot be read. A version from
   before a rename whose old path is ignored now is left out, and `version_lines` refuses it as it does one that is not there.
+  The one after it goes on from what is not shown (`Before::NotShown`): it has no counts and no line that is new, as nobody
+  is to be named for lines that they did not write.
 - **They wait for no write.** The adapter `LeylineReading` has a connection of its own to the record, and SQLite lets a reader
-  go on beside a writer. Only the opening of it can wait, 5 s at most, where another program holds the record just then.
-  A question begins no record. For a file of 6,000 lines with 100 versions the answer takes about 40 ms, most of it for the
+  go on beside a writer. Only to open it can take long: 5 s where another program holds the record just then, and up to 2 s
+  while our own thread records a change of 60 long files. So a thread of its own opens it (`record_opening.rs`), who asks
+  waits 100 ms at most, and then the answer says that it is in use just now. There is one opening at a time: the next
+  question takes up the one that goes on, and the end of the core does not wait for it. An opening whose record is deleted
+  meanwhile may begin an empty one, and else a question begins none. Once one text of an answer could not be read no other one
+  is tried, and the versions after it have no counts.
+- **What an answer takes.** For a file of 6,000 lines with 100 versions about 40 ms, most of it for the
   cut of the two texts into definitions, which run at the same time; the lines of a version of that file take 2 ms. Counts are
-  left out for texts of over 1,000 lines, and for the oldest versions once 20,000 lines were read.
+  left out for texts of over 1,000 lines, and for the oldest versions once 20,000 lines were read. Rare cases take longer, and
+  an edit that is typed right after waits for them too: 150 ms for 1,000 versions, 160 ms for 100 versions of one line of
+  1.9 MB, 185 ms for a file of 48,000 lines that is not saved, and 75 ms where the person has 300 other histories.
 - **Who may ask.** The window (`History` and `VersionLines` of the protocol) and the command line (`history <file>:<line>`). No
   tool of an agent gives any of it.
 
@@ -1803,14 +1812,16 @@ for the view's tests); the core never names them.
   moment that the key had its turn. No row of actions pauses for it: what is pressed for the rows is kept in the panel
   itself and done once they are there, and `close_panel` closes it at any moment. Each opening has a number, and an answer
   for another one, or for none, changes nothing. An edit that is typed right after the panel closed waits for the answer
-  that is on its way, as one request is in flight at a time: about 40 ms for the longest file.
+  that is on its way, as one request is in flight at a time: about 40 ms for a file of 6,000 lines with 100 versions, and
+  longer in the rare cases that are named with [the core's half](#what-history-is-as-built).
   The rows are a list that was read once. A save, a push or an agent's change moves none of them: `read_again` does, and
   `row down` on the last one where the core has older ones, which asks for 1,000 in the place of 100. The cursor and the open
   row then stay on their versions. One row is open at a time, with the whole text of that version and what it changed in it.
   Where that goes by, the version's own row stands in the first line, so the row that a key acts on is always seen. Every row
   is cut to the columns of the window (`columns.rs`). `today` is the day on which the list was read, and the days are those
   of the person's zone. A refusal stands in the title, or below the open row, also that of an older core, which does not know
-  the request; what was read stays there when the connection closes. Nothing here changes code.
+  the request; what was read stays there when the connection closes. While it is read again after an answer with no version
+  the title says `reading…`, as the old reason may not hold any more. Nothing here changes code.
 
   **The tree of the files is a panel beside the document** (`tree.rs`, `tree_rows.rs`, `view/browsing.rs`). `tree` opens
   it. The frame then has a `Side`, and no cursor in the text: the keys are for the tree until `close_panel` takes it off

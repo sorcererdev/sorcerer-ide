@@ -6,7 +6,7 @@ use crate::history::internals::adapters::in_memory_versions::InMemoryVersions;
 use crate::history::internals::adapters::leyline_names::LeylineNames;
 use crate::history::internals::domain::change_to_keep::{By, How, ReadyChange, WasThere};
 use crate::history::internals::domain::kept_version::{
-    CameToBe, DefinitionNamed, GoesOnFrom, KeptVersion, MadeBy, TextOfAVersion, VersionId,
+    Before, CameToBe, DefinitionNamed, GoesOnFrom, KeptVersion, MadeBy, TextOfAVersion, VersionId,
 };
 use crate::history::internals::domain::not_kept::NotKept;
 use crate::history::internals::ports::definition_names::DefinitionNames;
@@ -150,7 +150,7 @@ fn told(
         at: said.at,
         by: said.by.clone(),
         came: said.came,
-        from,
+        before: from.map_or(Before::Nothing, Before::Version),
     };
     Told { version, text }
 }

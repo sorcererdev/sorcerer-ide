@@ -34,8 +34,9 @@ pub struct VersionLines {
 /// The `version_lines` query: the whole text of the version, each line with whether it was there in the version before, and
 /// the lines of that one which are gone.
 ///
-/// Where nobody saw the version come, as with one that was there when the history first heard of the file, no line is
-/// marked as new. The end of a definition has the lines that went. A version of a file that Git ignores now is refused as
+/// Where nobody saw the version come, as with one that was there when the history first heard of the file, and where the one
+/// before it is of a file that Git ignores now, no line is marked as new. The end of a definition
+/// has the lines that went. A version of a file that Git ignores now is refused as
 /// `NoSuchVersion`.
 ///
 /// A query changes nothing and never calls a command, so it can run while a command is running and while a change is
@@ -64,7 +65,7 @@ fn text_before(history: &History, version: &KeptVersion) -> Result<Option<String
     if version.has_nothing_to_compare_with() {
         return Ok(None);
     }
-    let Some(from) = &version.from else {
+    let Some(from) = version.goes_on_from() else {
         return Ok(Some(String::new()));
     };
     Ok(match text_of(history, from.id)? {

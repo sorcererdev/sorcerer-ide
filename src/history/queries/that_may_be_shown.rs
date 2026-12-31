@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::history::internals::domain::kept_version::KeptVersion;
+use crate::history::internals::domain::kept_version::{Before, KeptVersion};
 use crate::history::main::History;
 use crate::history::queries::is_never_kept::is_never_kept;
 use crate::workspace::FilePath;
@@ -11,7 +11,7 @@ use crate::workspace::FilePath;
 /// editor's own.
 ///
 /// `src/a.rs` was `secret.env` before, and since then there is a rule for that: its versions from then are left out, and the
-/// one after them goes on from nothing. Each path is judged once.
+/// one after them goes on from what is not shown. Each path is judged once.
 ///
 /// A query changes nothing and never calls a command.
 pub(in crate::history) fn that_may_be_shown(
@@ -24,14 +24,21 @@ pub(in crate::history) fn that_may_be_shown(
         .filter(|one| shown.contains(&one.is.file));
     of_shown_files
         .map(|one| KeptVersion {
-            from: one.from.filter(|from| shown.contains(&from.was.file)),
+            before: without_what_was_hidden(one.before, &shown),
             ..one
         })
         .collect()
 }
 
+fn without_what_was_hidden(before: Before, shown: &BTreeSet<FilePath>) -> Before {
+    match before {
+        Before::Version(from) if !shown.contains(&from.was.file) => Before::NotShown,
+        before => before,
+    }
+}
+
 fn paths_of(version: &KeptVersion) -> impl Iterator<Item = &FilePath> {
-    let before = version.from.iter().map(|from| &from.was.file);
+    let before = version.goes_on_from().map(|from| &from.was.file);
     std::iter::once(&version.is.file).chain(before)
 }
 

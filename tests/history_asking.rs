@@ -3,6 +3,8 @@
 mod support;
 
 use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::tell::tell;
@@ -28,8 +30,17 @@ const B: &str = "src/b.rs";
 
 const ONE_AND_TWO: &str = "/// Says one.\nfn one() {\n    1;\n}\n\nfn two() {\n    2;\n}\n";
 
-/// The answer for a line of a file.
+const IN_USE: &str = "the history cannot be read: it is in use just now. Ask again in a moment";
+
+/// The answer for a line of a file. On a busy machine the opening of a record can take over 100 ms, and then a person asks
+/// again.
 fn asked(core: &HistoryCore, path: &str, line: usize) -> VersionsFound {
+    let mut tries = (0..100).map(|_| asked_once(core, path, line));
+    let is_read = |found: &VersionsFound| found.why.as_deref() != Some(IN_USE);
+    tries.find(is_read).expect("the record is opened")
+}
+
+fn asked_once(core: &HistoryCore, path: &str, line: usize) -> VersionsFound {
     tries_to_ask(core, path, line, 100).unwrap()
 }
 
@@ -326,6 +337,19 @@ fn with_nothing_kept_it_says_why() {
     assert!(why.starts_with("the history is not kept now: "), "{why}");
 }
 
+/// Each of the others could take as long. The file, its text and the versions are read, and then the first text is not.
+#[test]
+fn after_one_text_that_cannot_be_read_no_other_is_tried() {
+    let core = with_three_saves();
+    core.versions.is_in_use_after_reads(3);
+    let before = core.versions.reads_tried();
+
+    let found = asked(&core, A, 3);
+
+    assert_eq!(core.versions.reads_tried() - before, 4);
+    assert_eq!(told(&found), ["Ann Saved", "Ann Saved", "? FirstSeen"]);
+}
+
 #[test]
 fn a_version_shows_its_whole_text_with_what_it_changed() {
     let core = with_three_saves();
@@ -375,6 +399,12 @@ fn on_disk(files: &[(&str, &str)]) -> OnDisk {
     OnDisk {
         core,
         _folder: folder,
+    }
+}
+
+impl OnDisk {
+    fn histories(&self) -> PathBuf {
+        self._folder.path().join("histories")
     }
 }
 
@@ -445,4 +475,69 @@ fn the_real_record_gives_the_text_of_each_version() {
         changed[1..3],
         ["-    let mut sum = 0;", "+    let mut sum = 1;"]
     );
+}
+
+/// Its versions from then are not told, and nobody is said to have written what was there before.
+#[test]
+fn a_version_that_goes_on_from_a_file_that_git_ignores_now_has_no_line_that_is_new() {
+    let on_disk = on_disk(&[(B, SUM)]);
+    let core = &on_disk.core;
+    saved(core, B, &SUM.replace("= 0", "= 1"));
+    core.renames(PERSON, B, A);
+    core.has_the_line_kept();
+    core.disk.ignore(B);
+
+    let found = asked(core, A, 1);
+
+    assert_eq!(told(&found), ["Ann Saved"]);
+    let lines = lines_of(core, &found, 0);
+    assert_eq!(lines.len(), 7);
+    assert!(lines.iter().all(|line| line.starts_with(' ')), "{lines:?}");
+}
+
+/// Stands for another program that has the folder of the histories in use until this is dropped. An opening waits 5 s for
+/// that.
+fn in_use(on_disk: &OnDisk) -> fs::File {
+    let lock = fs::File::create(on_disk.histories().join("lock")).unwrap();
+    lock.try_lock().unwrap();
+    lock
+}
+
+#[test]
+fn a_record_that_is_in_use_is_said_at_once_and_read_as_soon_as_it_is_free() {
+    let on_disk = on_disk(&[(A, SUM)]);
+    let core = &on_disk.core;
+    saved(core, A, &SUM.replace("= 0", "= 1"));
+    let lock = in_use(&on_disk);
+    let begun = Instant::now();
+
+    let refused = [asked_once(core, A, 1), asked_once(core, A, 1)];
+
+    assert!(begun.elapsed() < Duration::from_secs(4));
+    for found in refused {
+        assert!(found.versions.is_empty());
+        assert_eq!(found.why.unwrap(), IN_USE);
+    }
+    drop(lock);
+    let found = asked(core, A, 1);
+    assert_eq!(told(&found), ["Ann Saved +1 -1", "? FirstSeen"]);
+}
+
+/// The opening goes on, and the question does not wait for it. Windows lets nobody delete a file that is open.
+#[cfg(unix)]
+#[test]
+fn a_record_that_is_deleted_while_it_is_opened_is_not_there() {
+    let on_disk = on_disk(&[(A, SUM)]);
+    let core = &on_disk.core;
+    saved(core, A, &SUM.replace("= 0", "= 1"));
+    let _lock = in_use(&on_disk);
+    assert_eq!(asked_once(core, A, 1).why.unwrap(), IN_USE);
+    let entries = fs::read_dir(on_disk.histories()).unwrap();
+    let paths = entries.map(|entry| entry.unwrap().path());
+    let folder = paths.into_iter().find(|path| path.is_dir()).unwrap();
+    fs::remove_dir_all(folder).unwrap();
+
+    let found = asked_once(core, A, 1);
+
+    assert_eq!(found.why.unwrap(), "nothing is in the history of this yet");
 }
