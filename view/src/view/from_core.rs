@@ -19,6 +19,7 @@ use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::through_the_list::ThroughTheList;
+use crate::shown_document::RowSeen;
 use crate::tasks::Tasks;
 use crate::to_review::{Marks, SaidToReview};
 use crate::view::View;
@@ -478,7 +479,12 @@ impl View {
         let before = self.document.copy().clone();
         let edits_that_went = self.edits_that_went_text(reply);
         self.keeping_the_head_in_the_window(|view| {
+            let seen = view.document.rows_to_hold(view.first_head());
             view.document.take_reply(reply, view.colors.as_ref());
+            // Another core may give the numbers anew, so nothing says there which row is which.
+            if had_opened {
+                view.hold_the_first_that_is_left(&seen, &before);
+            }
             view.carry_the_places(before);
         });
         self.note_the_line_again();
@@ -721,14 +727,31 @@ impl View {
         let before = self.document.copy().clone();
         let done = by.and_then(|by| self.what_an_agent_did_text(by, order, blocks));
         self.keeping_the_head_in_the_window(|view| {
+            let seen = view.document.rows_to_hold(view.first_head());
             let colors = view.colors.as_ref();
             let told = view.document.take_list(list, order, blocks, colors);
             if told == Told::Taken {
+                view.hold_the_first_that_is_left(&seen, &before);
                 view.carry_the_places(before);
                 view.done_by_an_agent = done.or(view.done_by_an_agent.take());
             }
             told
         })
+    }
+
+    /// The blocks have changed, and those of before are `before`: has the first of the rows `seen` that is shown still be
+    /// where it was in the window, or as near to that as the rows allow. That is the row of the cursor, or with that out of
+    /// sight, or its block gone, the first row that was seen of a block that is left. Nobody has scrolled, so nothing is
+    /// counted.
+    ///
+    /// With a block of 40 lines taken out above, the cursor on line 20 of the block below stays on row 4 of the window.
+    fn hold_the_first_that_is_left(&mut self, seen: &[RowSeen], before: &DocumentCopy) {
+        let through = ThroughTheList::of(before.blocks(), self.document.blocks());
+        let left = seen.iter().find(|row| through.still_shows(row.at));
+        let now_at = left.and_then(|row| Some((through.place(row.at)?, row.rows_above)));
+        if let Some((at, rows_above)) = now_at {
+            self.document.begin_above(at, rows_above);
+        }
     }
 
     /// Whether the status row says how many blocks there are, and nothing of what somebody did.

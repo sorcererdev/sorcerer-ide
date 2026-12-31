@@ -46,6 +46,14 @@ struct HeldPlace {
     top: usize,
 }
 
+/// A row of text that is seen: the place of the cursor on it, or its start, and how many rows it is below the top row of
+/// the window.
+#[derive(Clone, Copy)]
+pub(crate) struct RowSeen {
+    pub(crate) at: Position,
+    pub(crate) rows_above: usize,
+}
+
 impl ShownDocument {
     /// Changes the text as `reply` says, lays out again what is not as it was, and pulls the window
     /// back to where the rows now allow.
@@ -353,11 +361,27 @@ impl ShownDocument {
 
     /// Has the window begin `rows` above the row of `position`, or as near to that as the rows allow. A place that no
     /// row shows moves nothing.
-    fn begin_above(&mut self, position: Position, rows: usize) {
+    pub(crate) fn begin_above(&mut self, position: Position, rows: usize) {
         if let Some(row) = self.text().row_at(position) {
             let total = self.layout.total_rows();
             self.scroll = self.scroll.beginning_at(row.saturating_sub(rows), total);
         }
+    }
+
+    /// The rows of text that are seen, for one of them to be held where it is while the list of blocks changes: first that
+    /// of `cursor`, if it is seen, and then each one from the top on.
+    pub(crate) fn rows_to_hold(&self, cursor: Option<Position>) -> Vec<RowSeen> {
+        let text = self.text();
+        let top = self.scroll.top();
+        let of_the_cursor = cursor.and_then(|cursor| self.seen_at(cursor));
+        // What stands on the top row is under the header.
+        let from_the_top = (1..self.scroll.rows_shown()).filter_map(|rows_above| {
+            let row = text.text_row(top + rows_above)?;
+            Some((row.at(row.start()), rows_above))
+        });
+        let seen = of_the_cursor.into_iter().chain(from_the_top);
+        seen.map(|(at, rows_above)| RowSeen { at, rows_above })
+            .collect()
     }
 
     /// How many rows a person has scrolled the window in all, down less up, as [`Frame::scrolled`] has it.

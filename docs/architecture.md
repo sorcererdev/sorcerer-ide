@@ -1805,9 +1805,15 @@ for the view's tests); the core never names them.
   the agent had brought one of them itself. A question and a notice are shown before it, and the close of the connection
   takes it away. After the undo or the redo of an agent's step it is a notice, `2 blocks went: ctrl-r brings them back`. The
   list is taken as any other: no block that comes takes the cursor, but in a document that had none, where the cursor is at
-  its first byte. An agent's blocks go below all others, so nothing in sight moves. Where one goes that was above the cursor,
-  the rows below it move up on the screen with the cursor's line among them, and the window moves only as far as it must to
-  have the cursor in it.
+  its first byte. An agent's blocks go below all others, so nothing in sight moves.
+
+  **Any list leaves the line that the person is on in its row of the window**, whoever changed it, and so does a document
+  that is read again on the same connection (`hold_the_first_that_is_left`). It is the line of the cursor, or with that out
+  of sight, or its block gone, the first row seen of a block that is left. With a block of 40 lines taken out above, the
+  cursor on row 4 is on row 4 after it. So is the line that is typed on when its block is divided and gets a header of its
+  own. Where too few rows are left above the line it goes up by as much as it must, as the window begins with the first row
+  there is. Where the cursor's own block went, its new place is brought in sight if the old one was. Nobody has scrolled, so
+  `Frame::scrolled` is as it was and nothing slides.
 
   **The tasks stand first in that panel, and only their headers go with what the core tells** (`tasks.rs`,
   `task_header.rs`). Each is a header, the newest on top, with the rows of its group behind it or with none: `starting`,
