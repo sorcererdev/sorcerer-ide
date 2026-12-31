@@ -1,5 +1,7 @@
 //! What a person does in the panel of what agents changed, and what the core says to it.
 
+use std::collections::BTreeSet;
+
 use sorcerer_ide::protocol::messages::{
     Answer, Reply, WireBlock, WireBlockChange, WireReviewGroup, WireReviewRow, WireRowRefused,
     WireRowSeen, WireTask,
@@ -18,6 +20,8 @@ use crate::review_rows::joined_text;
 use crate::review_step::{Decision, PlaceInAFile, ReviewStep, place_of};
 use crate::to_review::SaidToReview;
 use crate::view::View;
+use crate::view::deciding_here::CHANGED_JUST_NOW;
+
 use crate::view::given_indents::DoneWith;
 
 /// Shown when the core answers with something else than was asked for, which it never does.
@@ -181,6 +185,12 @@ impl View {
             (ReviewStep::CodeOfTask(task), Reply::Ok(Answer::ToReview { groups })) => {
                 self.go_to_the_code_of(task, groups);
             }
+            (
+                ReviewStep::DecideHere { decision, marks },
+                Reply::Ok(Answer::ToReview { groups }),
+            ) => {
+                self.decide_on_the_marked(decision, &marks, groups);
+            }
             (ReviewStep::GiveLine(_), Reply::Ok(Answer::TaskGiven { .. })) => {}
             (ReviewStep::NodesOf(place), Reply::Ok(Answer::NodesToAdd(nodes))) => {
                 match place.node_to_add(nodes) {
@@ -228,7 +238,7 @@ impl View {
         changed: &[WireRowSeen],
     ) -> Vec<String> {
         let Some(panel) = self.keys.review_panel_mut() else {
-            return Vec::new();
+            return self.files_decided_on(done, changed);
         };
         panel.mark_as_changed(changed);
         let files = panel.take_out(decision, done);
@@ -236,6 +246,16 @@ impl View {
             self.exchange.let_go_of_the_keys_in_line();
         }
         files
+    }
+
+    /// The files of the rows `done`, which were decided on in the text. With no panel to mark those that `changed`, the
+    /// status row says it.
+    fn files_decided_on(&mut self, done: &[WireRowSeen], changed: &[WireRowSeen]) -> Vec<String> {
+        if !changed.is_empty() {
+            self.stop_reviewing_saying(CHANGED_JUST_NOW.to_string());
+        }
+        let files: BTreeSet<String> = done.iter().map(|row| row.file.clone()).collect();
+        files.into_iter().collect()
     }
 
     /// Has the task go from the panel, which the core does not have any more.

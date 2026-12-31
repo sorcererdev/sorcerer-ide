@@ -7,7 +7,8 @@ use crate::keys::lookup::{Found, Press, begins_with, look_up, spelling_of};
 use crate::keys::mapping::{Binding, Bound, Layer};
 
 /// The most rows of the window the menu takes. In a tall window a menu of 23 keys takes 22, and one of 3 takes
-/// 3. So all 16 keys of the built-in mapping that go on from `space` are in sight in a window of 19 rows or more.
+/// 3. So all 19 keys of the built-in mapping that go on from `space` are in sight in a window of 22 rows or more, and
+/// the 20 of the notes in one of 23.
 /// Where there are more keys than rows, the last row says how many are left out.
 pub const MENU_ROWS: usize = 22;
 

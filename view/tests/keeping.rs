@@ -1,0 +1,212 @@
+//! Keeping and taking back what an agent changed where the cursor is, with no panel.
+
+mod support;
+
+use sorcerer_ide::protocol::messages::Request;
+use sorcerer_ide::review::queries::to_review::to_review;
+use sorcerer_ide_view::buffers::Buffer;
+use sorcerer_ide_view::frame::Row;
+use sorcerer_ide_view::sorcerer_ide;
+use sorcerer_ide_view::to_review::Margin;
+use support::two_buffers::{NOTES, TwoBuffers};
+use support::{A_PATH, TestCore, VERSION_A, head};
+
+const FN_AT: &str = "pub fn at(time: SystemTime) -> Self {";
+const FN_NOW: &str = "fn now(&self) -> SystemTime {";
+
+fn changed_by_an_agent(first_line: &str, text: &str) -> TwoBuffers {
+    let mut two = TwoBuffers::over_version_a();
+    two.core.agent_replaces(A_PATH, first_line, text);
+    two.core.wait_until_all_is_told_of(A_PATH);
+    two.take_what_has_come();
+    two.take_until(Buffer::Code, |code| {
+        code.frame().status.contains("to review")
+    });
+    two
+}
+
+fn text(two: &TwoBuffers) -> String {
+    two.view(Buffer::Code).blocks()[0].text.clone()
+}
+
+fn status(two: &TwoBuffers) -> String {
+    two.buffers.view().status().into_owned()
+}
+
+/// The numbers of the lines with a mark, among those in the window.
+fn marked_lines(two: &TwoBuffers) -> Vec<usize> {
+    let marked = |row: &Row| match row {
+        Row::Line { line, margin, .. } if *margin != Margin::Nothing => Some(*line),
+        _ => None,
+    };
+    two.buffers.frame().rows.iter().filter_map(marked).collect()
+}
+
+/// How many changes the core has to review.
+fn changes_left(two: &TwoBuffers) -> usize {
+    let groups = to_review(&two.core.review).groups;
+    let rows = groups.iter().flat_map(|group| &group.rows);
+    rows.map(|row| row.hunks.len()).sum()
+}
+
+const NOW_WITH_A_NOTE: &str =
+    "fn now(&self) -> SystemTime {\n        // A note.\n        self.time\n    }";
+
+#[test]
+fn space_k_accepts_the_change_under_the_cursor_and_its_bar_goes() {
+    let mut two = changed_by_an_agent(FN_NOW, NOW_WITH_A_NOTE);
+    two.press("] c");
+    assert_eq!(marked_lines(&two).len(), 1);
+
+    two.press("space k");
+    two.take_until(Buffer::Code, |code| {
+        !code.frame().status.contains("to review")
+    });
+
+    assert_eq!(marked_lines(&two), Vec::<usize>::new());
+    assert!(text(&two).contains("// A note."));
+    assert_eq!(changes_left(&two), 0);
+}
+
+#[test]
+fn space_b_rejects_it_and_u_brings_it_back() {
+    let mut two = changed_by_an_agent(FN_NOW, NOW_WITH_A_NOTE);
+    let with_the_note = text(&two);
+    two.press("] c");
+
+    two.press("space b");
+    assert_eq!(text(&two), VERSION_A);
+    assert_eq!(changes_left(&two), 0);
+
+    two.press("u");
+    assert_eq!(text(&two), with_the_note);
+    assert_eq!(status(&two), "undid a reject in fixed_clock.rs");
+}
+
+/// The panel has a row for the whole definition. Here only the change that the person points at goes.
+#[test]
+fn of_two_changes_in_one_function_the_other_stays() {
+    let mut two = changed_by_an_agent(
+        FN_NOW,
+        "fn now(&self) -> SystemTime {\n        // A note.\n        self.time\n        // Another.\n    }",
+    );
+    assert_eq!(changes_left(&two), 2);
+    two.press("] c space b");
+
+    assert!(!text(&two).contains("// A note."));
+    assert!(text(&two).contains("// Another."));
+    assert_eq!(changes_left(&two), 1);
+}
+
+#[test]
+fn a_selection_takes_all_that_is_marked_in_it() {
+    let mut two = changed_by_an_agent(
+        FN_NOW,
+        "fn now(&self) -> SystemTime {\n        // A note.\n        self.time\n        // Another.\n    }",
+    );
+    two.press("] c V j j space b");
+
+    assert_eq!(text(&two), VERSION_A);
+    assert_eq!(two.mode(), Some("normal"));
+}
+
+#[test]
+fn on_a_line_of_the_persons_it_says_so_and_sends_nothing() {
+    let mut two = changed_by_an_agent(FN_NOW, NOW_WITH_A_NOTE);
+    let sent = two.code.requests_seen().len();
+
+    for keys in ["space k", "space b"] {
+        two.press(keys);
+        assert_eq!(status(&two), "nothing of an agent here", "{keys}");
+    }
+
+    assert_eq!(two.code.requests_seen().len(), sent);
+    assert_eq!(changes_left(&two), 1);
+}
+
+/// The key was pressed for the text that the person had read, and the agent has written another one there meanwhile.
+#[test]
+fn a_change_that_became_another_meanwhile_is_left() {
+    for keys in ["space k", "space b"] {
+        let mut two = changed_by_an_agent(FN_NOW, NOW_WITH_A_NOTE);
+        two.press("] c");
+
+        two.press_at_once(keys);
+        two.core.agent_replaces(
+            A_PATH,
+            FN_NOW,
+            &NOW_WITH_A_NOTE.replace("A note", "A second note"),
+        );
+        two.settle();
+
+        assert_eq!(
+            status(&two),
+            "it changed just now: look again, and press the keys once more",
+            "{keys}"
+        );
+        assert!(text(&two).contains("A second note"), "{keys}");
+        assert_eq!(changes_left(&two), 1, "{keys}");
+    }
+}
+
+#[test]
+fn lines_that_were_taken_out_come_back_at_their_mark() {
+    let mut two = changed_by_an_agent(FN_AT, "pub fn at(time: SystemTime) -> Self {\n    }");
+    assert!(!text(&two).contains("Self { time }"));
+
+    two.press("] c space b");
+
+    assert_eq!(text(&two), VERSION_A);
+}
+
+/// To reject all of a new file is to delete it, which only the panel does, after a question.
+#[test]
+fn a_file_that_an_agent_made_is_for_the_panel() {
+    let mut two = TwoBuffers::over_version_a();
+    two.core.agent_makes_a_file("made.rs", "fn made() {}\n");
+    two.core.add_at_the_bottom("made.rs", "fn made() {}");
+    two.take_until(Buffer::Code, |code| code.blocks().len() == 2);
+    two.take_until(Buffer::Code, |code| {
+        code.frame().status.contains("to review")
+    });
+
+    two.press("G space b");
+
+    assert_eq!(status(&two), "the whole file is new: space r decides on it");
+    assert_eq!(two.view(Buffer::Code).blocks()[1].text, "fn made() {}\n");
+}
+
+/// Two answers are in no definition, and so in one row of the panel. Only the one with the cursor goes.
+#[test]
+fn in_the_notes_space_b_takes_an_answer_out() {
+    let core = TestCore::with_version_a();
+    core.disk.write(NOTES, "- [?] who?\n- [?] why?\nend\n");
+    let mut two = TwoBuffers::over(core);
+    two.press("space p enter j enter");
+    for (program, answer) in ["Nobody.", "Because."].into_iter().enumerate() {
+        two.core.task_agents.connects(program);
+        two.core.task_agents.is_done(program, answer);
+        two.take_until(Buffer::Notes, |notes| {
+            notes.blocks()[0].text.contains(answer)
+        });
+    }
+    let answered = "- [?x1] who?\n  Nobody.\n- [?x2] why?\n  Because.\nend\n";
+    assert_eq!(two.text_of_the_notes(), answered);
+    two.take_until(Buffer::Notes, |notes| {
+        notes.frame().status.contains("2 to review")
+    });
+
+    two.press("g g j space b");
+
+    let without = "- [?x1] who?\n- [?x2] why?\n  Because.\nend\n";
+    assert_eq!(two.text_of_the_notes(), without);
+    two.press("u");
+    assert_eq!(two.text_of_the_notes(), answered);
+    assert!(
+        !two.code
+            .requests_seen()
+            .iter()
+            .any(|request| matches!(request, Request::Reject { .. }))
+    );
+    assert_eq!(head(two.view(Buffer::Code)), 0);
+}

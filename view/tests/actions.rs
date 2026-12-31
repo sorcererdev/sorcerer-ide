@@ -140,6 +140,8 @@ fn one_of_every_action() -> Vec<Action> {
             AgentAction::InsertTask,
             AgentAction::GiveLine,
             AgentAction::CodeOfTask(3),
+            AgentAction::KeepHere,
+            AgentAction::TakeBackHere,
         ]
         .map(Action::Agent),
     );

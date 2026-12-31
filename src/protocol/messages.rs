@@ -610,6 +610,10 @@ pub struct WireHunk {
     pub first_line: usize,
     pub new: Vec<String>,
     pub old: Vec<String>,
+    /// What a row of this hunk alone would have as its `seen`: a person who has read only this one can accept or reject
+    /// it, and nothing else of its definition.
+    #[serde(default)]
+    pub seen: String,
 }
 
 /// A row as a person has read it, to be accepted or rejected: [`WireReviewRow::as_seen`].

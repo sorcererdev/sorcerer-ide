@@ -183,6 +183,8 @@ fn the_list_names_the_agent_the_definition_and_the_lines() {
                 first_line: 36,
                 new: vec![COMMENT.to_string()],
                 old: vec![],
+                // The row has this hunk alone.
+                seen: row.seen.clone(),
             }],
             seen: row.seen.clone(),
         }],

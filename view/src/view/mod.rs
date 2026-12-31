@@ -3,6 +3,7 @@
 // spellbook:region view-files-of-a-folder (from view/src/view/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod browsing;
 pub mod composing;
+pub mod deciding_here;
 pub mod deleting;
 pub mod finding;
 pub mod for_actions;

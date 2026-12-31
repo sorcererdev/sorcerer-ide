@@ -10,6 +10,7 @@ use sorcerer_ide::protocol::messages::{
 use crate::choosing::WHOLE_FILE;
 use crate::out_of_date::is_up_to_date;
 use crate::selections::position::Position;
+use crate::view::deciding_here::MarkHere;
 
 /// One request about what is to review, and what its answer is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +36,11 @@ pub(crate) enum ReviewStep {
     GiveLine(LineToGive),
     /// The list, for the first change of this task.
     CodeOfTask(u64),
+    /// The list, for the changes that are marked where the cursor is, to be accepted or rejected.
+    DecideHere {
+        decision: Decision,
+        marks: Vec<MarkHere>,
+    },
 }
 
 /// What a person decides of a row.
@@ -67,7 +73,10 @@ impl ReviewStep {
     pub(crate) fn request(&self, document: &str) -> Request {
         let document = document.to_string();
         match self {
-            ReviewStep::Read | ReviewStep::Find(_) | ReviewStep::CodeOfTask(_) => Request::ToReview,
+            ReviewStep::Read
+            | ReviewStep::Find(_)
+            | ReviewStep::CodeOfTask(_)
+            | ReviewStep::DecideHere { .. } => Request::ToReview,
             ReviewStep::GiveLine(line) => line.request(document),
             ReviewStep::StopTask(task) => Request::StopTask { task: *task },
             ReviewStep::ForgetTask(task) => Request::ForgetTask { task: *task },

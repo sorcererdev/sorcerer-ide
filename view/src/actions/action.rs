@@ -222,6 +222,10 @@ pub enum AgentAction {
     GiveLine,
     /// Goes to the first change to review that the agent of the task with this number made.
     CodeOfTask(u64),
+    /// Accepts the changes of agents that are marked on the lines with the selections.
+    KeepHere,
+    /// Rejects them: the lines of before come back.
+    TakeBackHere,
 }
 
 /// One thing the editor can be asked to do.
@@ -381,6 +385,8 @@ static PLAIN: &[(&str, Action)] = &[
     ("delete_definition", Action::DeleteDefinition),
     ("give_task", Action::GiveTask),
     ("other_buffer", Action::OtherBuffer),
+    ("keep_here", Action::Agent(AgentAction::KeepHere)),
+    ("take_back_here", Action::Agent(AgentAction::TakeBackHere)),
     (
         "insert_question",
         Action::Agent(AgentAction::InsertQuestion),

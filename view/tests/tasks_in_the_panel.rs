@@ -94,6 +94,7 @@ fn a_function(name: &str, line: usize) -> WireReviewRow {
             first_line: line,
             new: vec!["new\n".to_string()],
             old: vec![],
+            seen: format!("hunk {line}"),
         }],
         seen: format!("{name} {line}"),
     }

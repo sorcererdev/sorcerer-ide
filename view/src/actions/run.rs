@@ -163,6 +163,9 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::Agent(AgentAction::CodeOfTask(_)) => {
             view.prompt().is_none() && view.buffer() == Buffer::Code
         }
+        Action::Agent(AgentAction::KeepHere | AgentAction::TakeBackHere) => {
+            has_a_cursor && view.prompt().is_none()
+        }
         Action::Agent(_) => {
             has_a_cursor && view.prompt().is_none() && view.buffer() == Buffer::Notes
         }

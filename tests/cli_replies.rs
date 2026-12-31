@@ -855,6 +855,7 @@ fn row_to_review(
             first_line: lines.0,
             new: vec!["a\n".to_string(); came],
             old: vec!["b\n".to_string(); went],
+            seen: "0".repeat(32),
         }],
         seen: "0".repeat(32),
     }

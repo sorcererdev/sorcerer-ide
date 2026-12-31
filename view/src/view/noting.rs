@@ -9,7 +9,7 @@ use crate::actions::action::{Action, AgentAction};
 use crate::actions::row::Ran;
 use crate::actions::typing::Typing;
 use crate::out_of_date::why_out_of_date;
-use crate::review_step::{LineToGive, ReviewStep};
+use crate::review_step::{Decision, LineToGive, ReviewStep};
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 
@@ -46,6 +46,8 @@ impl View {
             AgentAction::InsertTask => self.mark_a_line(NoteKind::Task),
             AgentAction::GiveLine => self.give_the_line(),
             AgentAction::CodeOfTask(task) => self.ask_for_the_code_of(task),
+            AgentAction::KeepHere => self.decide_here(Decision::Accept),
+            AgentAction::TakeBackHere => self.decide_here(Decision::Reject),
         }
     }
 

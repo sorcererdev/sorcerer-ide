@@ -53,6 +53,7 @@ fn hunk(number: u64, first_line: usize, old: &[&str], new: &[&str]) -> WireHunk 
         first_line,
         new: lines(new),
         old: lines(old),
+        seen: format!("hunk {number}"),
     }
 }
 

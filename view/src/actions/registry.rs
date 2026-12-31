@@ -232,6 +232,16 @@ static REGISTRY: &[Entry] = &[
         "Shows the notes, and from the notes the code. The rest of its row runs there.",
     ),
     entry(
+        "keep_here",
+        "",
+        "Accepts what agents changed on the lines with the cursor or the selection.",
+    ),
+    entry(
+        "take_back_here",
+        "",
+        "Rejects what agents changed on the lines with the cursor or the selection: the old lines come back.",
+    ),
+    entry(
         "insert_question",
         "",
         "Marks a line of the notes as a question for an agent: a blank line, or a new one below the cursor's.",

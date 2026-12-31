@@ -60,6 +60,8 @@ keys."space z" = { do = "whole_file", name = "the whole file, and back" }
 keys."space d" = { do = "delete_definition", name = "delete this definition" }
 keys."space t" = { do = "give_task", name = "give an agent a task" }
 keys."space r" = { do = "review", name = "review what agents changed" }
+keys."space k" = { do = "keep_here", name = "keep this change" }
+keys."space b" = { do = "take_back_here", name = "take this change back" }
 keys."space p" = { do = "other_buffer", name = "your notes, and back" }
 keys."space w" = { do = "save", name = "save" }
 keys."space s s" = { do = "search_lines", name = "search: lines" }
@@ -204,6 +206,8 @@ keys."P" = ["paste before", "set mode normal"]
 keys."cmd-c" = ["cancel", "set mode normal", "collapse head"]
 keys."cmd-x" = ["cancel", "set mode normal", "collapse head"]
 keys."cmd-v" = ["insert_clipboard", "set mode normal"]
+keys."space k" = { do = ["keep_here", "set mode normal", "collapse head"], name = "keep this change" }
+keys."space b" = { do = ["take_back_here", "set mode normal", "collapse head"], name = "take this change back" }
 keys."i w" = ["select inside_word", "set mode visual"]
 keys."a w" = ["select around_word", "set mode visual"]
 keys."i (" = ["select inside (", "set mode visual"]

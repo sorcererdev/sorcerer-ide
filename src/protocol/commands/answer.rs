@@ -1008,11 +1008,13 @@ fn wire_row_is(what: RowIs) -> WireRowIs {
 }
 
 fn wire_hunk(hunk: Hunk) -> WireHunk {
+    let Seen(seen) = Seen::of(std::slice::from_ref(&hunk));
     WireHunk {
         number: hunk.number.0,
         first_line: hunk.first_line,
         new: hunk.new,
         old: hunk.old,
+        seen: seen.to_string(),
     }
 }
 
