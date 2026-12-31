@@ -9,13 +9,14 @@ use sorcerer_ide::agents::queries::may_call::{MayCallRequest, may_call};
 use sorcerer_ide::agents::{Claimed, Grant, Permission};
 use sorcerer_ide::documents::Place;
 use sorcerer_ide::notes::NotesRefusal;
+use sorcerer_ide::notes::commands::give_at_code::give_at_code;
 use sorcerer_ide::notes::commands::write_ends::write_ends;
-use sorcerer_ide::tasks::commands::give_task::give_task;
-use sorcerer_ide::tasks::{Asked, TasksRefusal};
+use sorcerer_ide::tasks::commands::give_task::{GiveTaskRequest, give_task};
+use sorcerer_ide::tasks::{Asked, Noted, State, Task, TasksRefusal};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{Author, Event};
-use support::notes_core::{NOTES, NotesCore};
-use support::task_core::{answers, in_now};
+use support::notes_core::{NOTES, NotesCore, notes_over};
+use support::task_core::{TaskCore, answers, in_now};
 
 const QUESTION: &str = "The clock is read twice.\n\n- [?] who reads it?\n  and when?\nMore.\n";
 
@@ -298,13 +299,127 @@ fn an_undo_after_the_answer_takes_back_what_was_typed_and_not_the_answer() {
 }
 
 #[test]
-fn a_task_given_in_the_code_writes_nothing_into_the_notes() {
+fn a_task_that_only_stands_in_the_code_writes_nothing_into_the_notes() {
     let core = NotesCore::with("- [~1] of yesterday\n");
+    give_task(
+        &core.tasks.tasks,
+        &at_the_code(&core, Asked::AChange, "better"),
+    )
+    .unwrap();
+    core.is_answered(0, "It is better.");
+    assert_eq!(core.text(), "- [~1] of yesterday\n");
+}
+
+/// The request for `instruction` on the first line of `a.md`, which is code here.
+fn at_the_code(core: &NotesCore, asked: Asked, instruction: &str) -> GiveTaskRequest {
     core.tasks.core.disk.write("a.md", "some text\n");
     let added = core.tasks.core.try_to_add("a.md", None, Place::Bottom);
     added.unwrap();
-    let request = in_now(&core.tasks.core, 0..4, "make it better");
-    give_task(&core.tasks.tasks, &request).unwrap();
+    GiveTaskRequest {
+        asked,
+        ..in_now(&core.tasks.core, 0..4, instruction)
+    }
+}
+
+fn gives_at_the_code(core: &NotesCore, asked: Asked, instruction: &str) -> Task {
+    let request = at_the_code(core, asked, instruction);
+    let task = give_at_code(&core.notes, &request).unwrap();
+    core.tasks.core.follow();
+    task
+}
+
+#[test]
+fn a_task_given_at_the_code_stands_as_the_last_line_and_gets_its_answer() {
+    let core = NotesCore::with("a wish\n");
+    let task = gives_at_the_code(&core, Asked::AChange, "make it better");
+    assert_eq!((task.number.0, task.noted), (1, Noted::Yes));
+    let line = "a wish\n- [~1] make it better  @ a.md:1\n";
+    assert_eq!(core.text(), line);
+    assert_eq!(core.tasks.core.disk.read(NOTES).as_deref(), Some(line));
+
     core.is_answered(0, "It is better.");
+    assert_eq!(
+        core.text(),
+        "a wish\n- [x1] make it better  @ a.md:1\n  It is better.\n"
+    );
+}
+
+#[test]
+fn a_question_at_the_code_is_for_the_tools_that_read() {
+    let core = NotesCore::with("");
+    gives_at_the_code(&core, Asked::AnAnswer, "why so?");
+    assert_eq!(core.text(), "- [?~1] why so?  @ a.md:1\n");
+    assert_eq!(
+        may_the_agent_call(&core, 0, "replace_node"),
+        Permission::Refused
+    );
+    let told = core.tasks.programs.started()[0].input.clone();
+    assert!(told.contains("- file: a.md"), "{told}");
+}
+
+/// The last line of the notes has no line end, and stays the line that it is.
+#[test]
+fn a_line_goes_below_a_last_line_that_has_no_line_end() {
+    let core = NotesCore::with("- [ ] mine");
+    gives_at_the_code(&core, Asked::AChange, "yours");
+    assert_eq!(core.text(), "- [ ] mine\n- [~1] yours  @ a.md:1");
+}
+
+#[test]
+fn all_the_lines_of_an_instruction_belong_to_one_marked_line() {
+    let core = NotesCore::with("");
+    let odd = "\n \u{7}\n- [ ] do\u{1b} é this  \r\n- [~1] and that\n\n# so";
+    gives_at_the_code(&core, Asked::AChange, odd);
+    assert_eq!(
+        core.text(),
+        "- [~1] - [ ] do é this  @ a.md:1\n  - [~1] and that\n  \n  # so\n"
+    );
+    core.is_answered(0, "Done.");
+    assert_eq!(
+        core.text(),
+        "- [x1] - [ ] do é this  @ a.md:1\n  - [~1] and that\n  \n  # so\n  Done.\n"
+    );
+}
+
+#[test]
+fn an_older_line_with_the_number_of_a_task_at_the_code_is_opened() {
+    let core = NotesCore::with("- [~1] of yesterday\n");
+    gives_at_the_code(&core, Asked::AChange, "better");
+    core.is_answered(0, "It is better.");
+    assert_eq!(
+        core.text(),
+        "- [ ] of yesterday\n- [x1] better  @ a.md:1\n  It is better.\n"
+    );
+}
+
+/// The notes were away from the disk when it was given, and are there again. The line of an earlier run in them has the
+/// number of the new task, and gets nothing of it.
+#[test]
+fn a_task_whose_line_could_not_be_written_works_and_is_answered_nowhere() {
+    let core = NotesCore::with("- [~1] of yesterday\n");
+    core.tasks.core.disk.delete(NOTES);
+    let task = gives_at_the_code(&core, Asked::AChange, "better");
+    assert_eq!(task.noted, Noted::No);
+    core.tasks.core.disk.write(NOTES, "- [~1] of yesterday\n");
+    core.is_answered(0, "It is better.");
+    assert_eq!(core.tasks.task(1).state, State::Done);
     assert_eq!(core.text(), "- [~1] of yesterday\n");
+}
+
+#[test]
+fn where_there_are_no_notes_none_are_made() {
+    let tasks = TaskCore::new();
+    let notes = notes_over(&tasks);
+    let task = give_at_code(&notes, &in_now(&tasks.core, 44..44, "make it better")).unwrap();
+    assert_eq!(task.noted, Noted::No);
+    assert_eq!(tasks.core.disk.read(NOTES), None);
+}
+
+#[test]
+fn a_task_that_is_refused_has_no_line() {
+    let core = NotesCore::with("a wish\n");
+    let request = at_the_code(&core, Asked::AChange, "  ");
+    let refused = give_at_code(&core.notes, &request);
+    assert_eq!(refused, Err(TasksRefusal::BadInstruction));
+    assert_eq!(core.text(), "a wish\n");
 }

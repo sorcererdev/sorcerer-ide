@@ -5,6 +5,7 @@
 pub mod end_news;
 pub mod forget_task;
 pub mod give_task;
+pub mod say_it_is_noted;
 pub mod stop_every_task;
 pub mod stop_task;
 pub mod wait_for_news;

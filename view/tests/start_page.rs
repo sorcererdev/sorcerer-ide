@@ -186,13 +186,13 @@ fn a_block_from_another_window_takes_the_page_away() {
 
 #[test]
 fn the_page_does_not_move_under_a_list() {
-    let mut view = empty_view(BUILT_IN, 20);
+    let mut view = empty_view(BUILT_IN, 24);
     let at_first = page(&view);
 
-    // The menu takes 17 rows of the 20 here. Under the whole list of keys there is nothing left of the page.
+    // The page begins on row 7 of the 24. Under the whole list of keys there is nothing left of it.
 
     for (keys, lines_left) in [
-        ("space", 1),
+        ("space", 2),
         ("escape", 12),
         ("space ?", 0),
         ("space ?", 12),

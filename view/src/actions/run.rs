@@ -21,6 +21,7 @@ use crate::register::is_a_register;
 use crate::selections::selection::Selection;
 use crate::view::View;
 use crate::waiting::WaitingOperator;
+use sorcerer_ide::protocol::messages::WireAsked;
 
 /// Whether `action` can run now: it has what it needs. `move down` needs a cursor, so it cannot run
 /// where no text is shown, `select inside (` needs a pair around a cursor or after it, `copy`
@@ -160,7 +161,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
             view.prompt().is_none() && !view.has_a_panel_open()
         }
         Action::Panel(action) => view.has_the_panel_open_for(*action),
-        Action::Agent(AgentAction::CodeOfTask(_)) => {
+        Action::Agent(AgentAction::CodeOfTask(_) | AgentAction::AskQuestion) => {
             view.prompt().is_none() && view.buffer() == Buffer::Code
         }
         Action::Agent(AgentAction::KeepHere | AgentAction::TakeBackHere) => {
@@ -687,6 +688,7 @@ impl ToAnOperator<'_> {
             | Action::Find(_)
             | Action::NewFile
             | Action::GiveTask
+            | Action::Agent(AgentAction::AskQuestion)
             | Action::OtherBuffer
             | Action::Cancel
             | Action::PlaceCursor
@@ -785,7 +787,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::RemoveAllFromDocument => return view.take_every_block_out(),
         Action::WholeFile => return view.show_the_whole_file_or_go_back(),
         Action::DeleteDefinition => return view.ask_whether_to_delete(),
-        Action::GiveTask => return view.ask_for_an_instruction(),
+        Action::GiveTask => return view.ask_for_an_instruction(WireAsked::AChange),
         Action::OtherBuffer => return Ran::GoesOnInTheOtherBuffer,
         Action::AnswerYes => return view.do_what_was_asked_about(),
         Action::ChooseNext => {

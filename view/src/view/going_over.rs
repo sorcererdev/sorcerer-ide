@@ -56,6 +56,11 @@ impl View {
         }
     }
 
+    /// The person went to the notes, where the answers to what they asked here are.
+    pub(crate) fn have_the_answers_seen(&mut self) {
+        self.tasks.have_the_answers_seen();
+    }
+
     /// Saves the notes, where there are any to save and a core to save them.
     pub(crate) fn save_the_notes(&mut self) {
         if self.has_opened() && !self.blocks().is_empty() {

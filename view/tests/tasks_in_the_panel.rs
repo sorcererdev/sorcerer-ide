@@ -42,6 +42,7 @@ fn task(number: u64, title: &str) -> WireTask {
         why: None,
         words: String::new(),
         session: None,
+        noted: false,
     }
 }
 
@@ -605,6 +606,7 @@ fn a_q_behind_the_last_a_closes_the_panel() {
 fn what_begins_a_line_closes_the_panel_first() {
     for (keys, begun_with) in [
         ("space t", ""),
+        ("space q", ""),
         ("space a", ""),
         ("space f", ""),
         ("space n", "src/"),

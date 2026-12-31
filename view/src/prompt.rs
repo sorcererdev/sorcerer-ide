@@ -2,7 +2,7 @@
 //! or that of the document's lines, what finds a definition of the repository, the text to look for, what an agent is
 //! to do, or the path of a new file.
 
-use sorcerer_ide::protocol::messages::{WireNodeToAdd, WireWhat};
+use sorcerer_ide::protocol::messages::{WireAsked, WireNodeToAdd, WireWhat};
 
 use crate::actions::action::Action;
 use crate::choosing::{Accepted, Choosing};
@@ -35,7 +35,7 @@ enum AsksFor {
     /// A line of the document. Its list is no part of the prompt, as it follows from the text of the document.
     ALine,
     /// An instruction for an agent, about this code. `None` once the code is gone.
-    ATask(Option<CodeOfATask>),
+    ATask(WireAsked, Option<CodeOfATask>),
     /// The path of a file to make.
     ANewFile,
 }
@@ -74,10 +74,10 @@ impl Prompt {
     }
 
     /// The prompt whose line is an instruction for an agent, about `code`. Nothing is typed yet.
-    pub(crate) fn for_a_task(code: CodeOfATask) -> Prompt {
+    pub(crate) fn for_a_task(asked: WireAsked, code: CodeOfATask) -> Prompt {
         Prompt {
             line: String::new(),
-            asks_for: AsksFor::ATask(Some(code)),
+            asks_for: AsksFor::ATask(asked, Some(code)),
         }
     }
 
@@ -101,7 +101,7 @@ impl Prompt {
             AsksFor::ABlockToAdd(_)
             | AsksFor::APlaceInTheRepository(_)
             | AsksFor::ALine
-            | AsksFor::ATask(_)
+            | AsksFor::ATask(..)
             | AsksFor::ANewFile => "",
         }
     }
@@ -128,7 +128,7 @@ impl Prompt {
     pub(crate) fn has_a_list(&self) -> bool {
         match self.asks_for {
             AsksFor::ABlockToAdd(_) | AsksFor::APlaceInTheRepository(_) | AsksFor::ALine => true,
-            AsksFor::AnAction | AsksFor::AText | AsksFor::ATask(_) | AsksFor::ANewFile => false,
+            AsksFor::AnAction | AsksFor::AText | AsksFor::ATask(..) | AsksFor::ANewFile => false,
         }
     }
 
@@ -154,7 +154,15 @@ impl Prompt {
 
     /// Whether the line is an instruction for an agent.
     pub(crate) fn is_for_a_task(&self) -> bool {
-        matches!(self.asks_for, AsksFor::ATask(_))
+        self.asked().is_some()
+    }
+
+    /// Whether its agent is to change something or to answer. `None` where the line is no instruction.
+    pub(crate) fn asked(&self) -> Option<WireAsked> {
+        match self.asks_for {
+            AsksFor::ATask(asked, _) => Some(asked),
+            _ => None,
+        }
     }
 
     /// Whether the line is the path of a new file.
@@ -165,7 +173,7 @@ impl Prompt {
     /// The code that a task is given for. `None` when it is gone, and where the line asks for something else.
     pub(crate) fn code_of_the_task(&self) -> Option<&CodeOfATask> {
         match &self.asks_for {
-            AsksFor::ATask(code) => code.as_ref(),
+            AsksFor::ATask(_, code) => code.as_ref(),
             _ => None,
         }
     }
@@ -177,7 +185,7 @@ impl Prompt {
         changed: impl FnOnce(CodeOfATask) -> Option<CodeOfATask>,
     ) -> Prompt {
         let asks_for = match self.asks_for {
-            AsksFor::ATask(code) => AsksFor::ATask(code.and_then(changed)),
+            AsksFor::ATask(asked, code) => AsksFor::ATask(asked, code.and_then(changed)),
             other => other,
         };
         Prompt { asks_for, ..self }
@@ -194,7 +202,7 @@ impl Prompt {
     fn on_one_line(&self, text: &str) -> String {
         let mut lines = text.split(['\r', '\n']);
         match self.asks_for {
-            AsksFor::ATask(_) if text.contains(['\r', '\n']) => {
+            AsksFor::ATask(..) if text.contains(['\r', '\n']) => {
                 let lines = lines.map(str::trim).filter(|line| !line.is_empty());
                 lines.collect::<Vec<_>>().join(" ")
             }

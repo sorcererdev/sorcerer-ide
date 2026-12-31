@@ -164,6 +164,9 @@ pub enum Request {
         finding: u64,
         range: (usize, usize),
         instruction: String,
+        /// What the agent is to do. A client that does not say it wants a change.
+        #[serde(default)]
+        asked: WireAsked,
     },
     /// Start an agent on a marked line of the person's notes, a question or a task. `range` is that line, or a part of it
     /// that is not empty. It is answered as `GiveTask` is, and the number of the task is in the mark then. Read as JSON:
@@ -526,6 +529,15 @@ pub struct WireReviewGroup {
     pub task: Option<u64>,
 }
 
+/// What the agent of a task is to do: `a_change` or `an_answer`. The agent of a question gets only the tools that read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireAsked {
+    #[default]
+    AChange,
+    AnAnswer,
+}
+
 /// A task that a person gave to an agent, as it is now.
 ///
 /// The first task of a core, given with the cursor in `now`, is `{"number":1,"title":"make now monotonic",
@@ -552,6 +564,10 @@ pub struct WireTask {
     pub words: String,
     /// The agent's session, once it is known.
     pub session: Option<u64>,
+    /// Whether it stands in the person's notes, on the line whose mark has its number. What became of it is written below
+    /// that line.
+    #[serde(default)]
+    pub noted: bool,
 }
 
 /// An agent that changed something. The numbers of the sessions begin again with each run of the core, so session 1 of

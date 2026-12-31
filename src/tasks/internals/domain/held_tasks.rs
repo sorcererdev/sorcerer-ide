@@ -6,7 +6,7 @@ use crate::agents::{ConversationId, ProgramEnd, StopHow, ToolCalled, WhyFailed};
 use crate::workspace::SessionNumber;
 
 use super::refusal::TasksRefusal;
-use super::task::{State, Task, TaskNumber, Why};
+use super::task::{Noted, State, Task, TaskNumber, Why};
 
 /// How many tasks may be at work at one time.
 pub const MOST_AT_ONCE: usize = 4;
@@ -209,6 +209,14 @@ impl<Program: Clone> HeldTasks<Program> {
             return Err(TasksRefusal::StillWorking { task: number });
         }
         self.tasks.remove(&number);
+        Ok(())
+    }
+
+    /// A line of the person's notes has the number of the task now.
+    pub fn was_noted(&mut self, number: TaskNumber) -> Result<(), TasksRefusal> {
+        let held = self.tasks.get_mut(&number);
+        let held = held.ok_or(TasksRefusal::NoSuchTask { task: number })?;
+        held.task.noted = Noted::Yes;
         Ok(())
     }
 

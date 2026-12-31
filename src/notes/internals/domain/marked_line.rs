@@ -88,17 +88,32 @@ pub fn notes_above(notes: &str, at: usize) -> &str {
 /// What an agent said last, as it is written at the end of a line. Two lines `It is.` and `Twice.` are
 /// `\n  It is.\n  Twice.`, and words that are all blanks are nothing.
 pub fn answer_below(words: &str) -> String {
-    let shown = |line: &str| -> String {
-        let letters = line
-            .chars()
-            .filter(|letter| *letter == '\t' || !letter.is_control());
-        let line: String = letters.collect();
-        format!("\n{BELONGS}{}", line.trim_end())
-    };
+    let shown = |line: &str| format!("\n{BELONGS}{}", without_control(line));
     words.trim().lines().map(shown).collect()
 }
 
 /// Why a task failed, as it is written at the end of a line.
 pub fn failure_below(why: &str) -> String {
     format!("\n{FAILED}{why}")
+}
+
+/// The line for what was asked for at `place` in the code, and below it those that belong to it. The instruction
+/// `read it once\nand test it` is `- [~3] read it once  @ src/a.rs:35` and `  and test it`. Whatever a line of the
+/// instruction begins with, it is none of its own here.
+pub fn line_given_at_the_code(mark: NoteMark, instruction: &str, place: &str) -> String {
+    let mut lines = instruction
+        .lines()
+        .map(without_control)
+        .skip_while(|line| line.trim().is_empty());
+    let first = lines.next().unwrap_or_default();
+    let below: String = lines.map(|line| format!("\n{BELONGS}{line}")).collect();
+    format!("{}{}  {place}{below}", mark.text(), first.trim())
+}
+
+/// `line` with no control character but the tab, and no blanks at its end.
+fn without_control(line: &str) -> String {
+    let letters = line
+        .chars()
+        .filter(|letter| *letter == '\t' || !letter.is_control());
+    letters.collect::<String>().trim_end().to_string()
 }

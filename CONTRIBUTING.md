@@ -216,6 +216,10 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   the mark gets the number of the task, `- [?~3] `, and what the agent says comes below the line, `- [?x3] `. A `!` in the
   mark says that it failed, and why is below; `enter` gives it again. The agent of a question has only the tools that
   read. `enter` on a task that is done goes to the code that it changed.
+- `space q` in the code asks a question about what `space t` would give a task about. What you ask or give in the code stands
+  as the last line of your notes too, with its place: `- [?~3] why now  @ src/clock.rs:35`. The status row says when the
+  answer to a question is there. `enter` on such a line, once it is done, goes to what was changed, or else to that place.
+  If you never opened your notes there are none, and `space r` has the answer.
 
 
 These keys work outside typing. `u` after `space x` or `space d` brings the block back, and after `space X` all of them,

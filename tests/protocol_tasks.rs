@@ -9,8 +9,8 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::ask::ask;
 use sorcerer_ide::protocol::commands::push_tasks::push_tasks;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireBlock, WirePlace, WireRefusal, WireReviewGroup,
-    WireTask,
+    Answer, Message, Push, Reply, Request, WireAsked, WireBlock, WirePlace, WireRefusal,
+    WireReviewGroup, WireTask,
 };
 use sorcerer_ide::tasks::commands::stop_every_task::stop_every_task;
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
@@ -59,6 +59,7 @@ fn give(block: &WireBlock, instruction: &str) -> Request {
         finding: block.finding,
         range: (at, at),
         instruction: instruction.to_string(),
+        asked: WireAsked::AChange,
     }
 }
 
@@ -144,7 +145,7 @@ fn a_task_in_json() {
     let expected = |state: &str, tool: Value, words: &str, session: Value| {
         json!({"number": 1, "title": "make now monotonic", "file": A_PATH, "lines": [35, 37],
             "instruction": "make now monotonic", "given_at": 0, "state": state, "tool": tool,
-            "why": null, "words": words, "session": session})
+            "why": null, "words": words, "session": session, "noted": false})
     };
     let reply = Reply::Ok(Answer::TaskGiven { task });
     let starting = expected("starting", Value::Null, "", Value::Null);
@@ -155,6 +156,25 @@ fn a_task_in_json() {
     let working = expected("working", json!("nodes"), "Hm.", json!(session.get()));
     let in_json = json!({"push": "tasks", "working": 1, "tasks": [working]});
     assert_eq!(serde_json::to_value(push).unwrap(), in_json);
+}
+
+/// What the program of a task may call, by the names on its command line.
+fn may_change_files(core: &WatchedCore, program: usize) -> bool {
+    let arguments = core.programs.started()[program].arguments.join(" ");
+    arguments.contains("replace_node")
+}
+
+#[test]
+fn a_give_task_of_before_is_a_change_and_a_question_only_reads() {
+    let (core, block) = with_version_a();
+    let mut asked = json!({"ask": "give_task", "document": "main", "block": 1, "version": block.version,
+        "last_change": 0, "range": [1_037, 1_037], "instruction": "make now monotonic"});
+    given(&core, serde_json::from_value(asked.clone()).unwrap());
+    asked["asked"] = json!("an_answer");
+    given(&core, serde_json::from_value(asked).unwrap());
+
+    assert!(may_change_files(&core, 0));
+    assert!(!may_change_files(&core, 1));
 }
 
 fn next_after_a_watch(core: &WatchedCore) -> Message {

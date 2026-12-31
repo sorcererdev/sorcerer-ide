@@ -16,7 +16,7 @@ use crate::tasks::internals::domain::held_tasks::ToolsAtTheEnd;
 use crate::tasks::internals::domain::instruction::{GivenAt, Instruction};
 use crate::tasks::internals::domain::refusal::TasksRefusal;
 use crate::tasks::internals::domain::shared_tasks::SharedTasks;
-use crate::tasks::internals::domain::task::{State, Task, TaskNumber};
+use crate::tasks::internals::domain::task::{Noted, State, Task, TaskNumber};
 use crate::tasks::main::Tasks;
 use crate::workspace::SessionNumber;
 
@@ -99,6 +99,7 @@ impl<'a> Slot<'a> {
             state: State::Starting,
             words: String::new(),
             session: None,
+            noted: Noted::No,
             conversation: None,
         };
         let number = tasks.shared.change(|held| held.take_a_slot(new))?;

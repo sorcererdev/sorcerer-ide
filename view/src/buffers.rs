@@ -159,6 +159,7 @@ impl Buffers {
     fn show_the_notes(&mut self) {
         self.shown = Buffer::Notes;
         self.notes_are_wanted = true;
+        self.code.have_the_answers_seen();
         self.view_mut().ask_for_missing_notes();
     }
 

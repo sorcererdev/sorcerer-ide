@@ -303,3 +303,108 @@ fn enter_in_the_panel_on_an_answer_goes_to_it_in_the_notes() {
     assert_eq!(code.context("panel"), Some("closed"));
     assert_eq!(code.blocks().len(), 1);
 }
+
+// --- What was begun in the code ---
+
+/// The code with the cursor on line 35, in `now`, and `text` as the notes, which were not shown yet.
+fn in_now_with_notes(text: &str) -> TwoBuffers {
+    let core = TestCore::with_version_a();
+    core.disk.write(NOTES, text);
+    let mut two = TwoBuffers::over(core);
+    two.press("3 5 G");
+    two
+}
+
+fn code_says(end: &str) -> impl Fn(&View) -> bool + '_ {
+    move |view| view.frame().status.ends_with(end)
+}
+
+#[test]
+fn space_q_in_the_code_asks_and_the_answer_stands_in_the_notes() {
+    let mut two = in_now_with_notes("a wish\n");
+    two.press("space q w h y");
+    let frame = two.buffers.frame();
+    assert_eq!(frame.choices.unwrap().label, "question: ");
+    assert_eq!(frame.prompt.as_deref(), Some("why"));
+    two.press("enter");
+    two.take_until(Buffer::Code, code_says("1 task working"));
+    let told = two.core.task_agents.told(0);
+    assert!(told.contains("- lines: 35-37"), "{told}");
+    assert!(told.ends_with("The question:\nwhy\n"), "{told}");
+
+    two.core.task_agents.connects(0);
+    two.core.task_agents.is_done(0, "It is so.");
+    two.take_until(Buffer::Code, code_says("task 1 answered: space p"));
+    // It stays there while the person goes on in the code.
+    two.press("j k i escape");
+    assert!(code_says("task 1 answered: space p")(
+        two.view(Buffer::Code)
+    ));
+
+    two.press("space p");
+    assert_eq!(
+        two.text_of_the_notes(),
+        "a wish\n- [?x1] why  @ src/platform/adapters/fixed_clock.rs:35\n  It is so.\n"
+    );
+    two.press("space p");
+    assert!(code_says("main  1 block")(two.view(Buffer::Code)));
+}
+
+#[test]
+fn enter_on_a_question_of_the_code_goes_to_its_place() {
+    let mut two = in_now_with_notes("");
+    two.press("space q w h y enter");
+    two.core.task_agents.connects(0);
+    two.core.task_agents.is_done(0, "It is so.");
+    two.take_until(Buffer::Code, code_says("space p"));
+
+    two.press("g g space p enter");
+
+    assert_eq!(two.buffers.shown(), Buffer::Code);
+    let code = two.view(Buffer::Code);
+    assert!(code.blocks()[0].text[head(code)..].starts_with("fn now(&self)"));
+}
+
+#[test]
+fn enter_on_a_done_task_of_the_code_goes_to_what_it_changed() {
+    let mut two = in_now_with_notes("");
+    two.press("space t n a m e space i t enter");
+    assert_eq!(
+        two.core.task_agents.connects(0),
+        SessionNumber::FIRST,
+        "the changes below are of its session"
+    );
+    two.core.agent_replaces(A_PATH, FN_AT, FN_AT_TIME);
+    two.core.task_agents.is_done(0, "It has another name.");
+    two.press("space p");
+    two.take_until(Buffer::Notes, has("another name"));
+
+    two.press("enter");
+    two.take_what_has_come();
+
+    let code = two.view(Buffer::Code);
+    assert!(code.blocks()[0].text[head(code)..].starts_with("pub fn at_time"));
+}
+
+/// An earlier run gave the same number for something else.
+#[test]
+fn a_done_line_of_an_earlier_run_is_not_that_of_a_task_of_the_code() {
+    let mut two = in_now_with_notes("- [x1] tidy up  @ src/a.rs:35\n");
+    two.press("space q w h y enter space p g g enter");
+    assert_eq!(two.buffers.shown(), Buffer::Notes);
+    assert!(status(&two).starts_with("what its agent changed is not known"));
+}
+
+/// A person who never looked at the notes has none made, and the answer is with the task.
+#[test]
+fn with_no_notes_the_answer_is_in_the_panel() {
+    let mut two = TwoBuffers::over_version_a();
+    two.press("space q w h y enter");
+    two.core.task_agents.connects(0);
+    two.core.task_agents.is_done(0, "It is so.");
+    two.take_until(Buffer::Code, code_says("task 1 answered: space r"));
+    assert_eq!(two.core.disk.read(NOTES), None);
+
+    two.press("space r q");
+    assert!(code_says("main  1 block")(two.view(Buffer::Code)));
+}

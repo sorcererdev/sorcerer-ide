@@ -102,3 +102,9 @@ pub const NOTES_FILE: &str = ".sorcerer-ide/notes.md";
 pub fn belongs_to_the_line_above(line: &str) -> bool {
     line.starts_with(BELONGS)
 }
+
+/// Where in the code a line of the notes was given, as it stands behind its text: `@ src/a.rs:35` for line 35. The core
+/// writes it, and the window knows by it that a line is the one of a task.
+pub fn place_in_the_code(file: &str, line: usize) -> String {
+    format!("@ {file}:{line}")
+}

@@ -223,6 +223,7 @@ impl View {
     /// read, and is let go, a click too.
     fn show_the_rows(&mut self, groups: &[WireReviewGroup]) {
         self.exchange.let_go_of_all_in_line();
+        self.tasks.have_the_answers_seen();
         let read = ReviewPanel::of(groups, self.tasks.listed(), self.local_time);
         let panel = match self.keys.review_panel() {
             Some(before) => read.in_the_place_of(before),
@@ -280,17 +281,24 @@ impl View {
         row: &WireReviewRow,
         groups: &[WireReviewGroup],
     ) {
-        let Some(place) = place_of(row, groups) else {
-            self.in_the_panel(ReviewPanel::mark_the_row_at_the_cursor);
-            return self.exchange.let_go_of_the_keys_in_line();
-        };
+        match place_of(row, groups) {
+            Some(place) => self.go_to_the_place(place),
+            None => {
+                self.in_the_panel(ReviewPanel::mark_the_row_at_the_cursor);
+                self.exchange.let_go_of_the_keys_in_line();
+            }
+        }
+    }
+
+    /// Goes to `place` in the block that shows it, or has a block of it added first.
+    pub(super) fn go_to_the_place(&mut self, place: PlaceInAFile) {
         match place.in_one_of(self.blocks()) {
             Some(position) => {
                 self.close_the_panel();
                 self.exchange.the_paused_row_has_moved_a_head();
                 self.land(&[Landing::at(position)]);
             }
-            None if row.file == NOTES_FILE => {
+            None if place.file() == NOTES_FILE => {
                 self.close_the_panel();
                 self.go_over_to_line(place.line());
             }

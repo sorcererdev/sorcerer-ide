@@ -13,8 +13,8 @@ use sorcerer_ide::protocol::commands::ask::ask;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireAgent, WireBlock, WireHunk, WirePlace, WireRefusal,
-    WireReviewGroup, WireReviewRow, WireRowIs, WireRowSeen,
+    Answer, Message, Push, Reply, Request, WireAgent, WireAsked, WireBlock, WireHunk, WirePlace,
+    WireRefusal, WireReviewGroup, WireReviewRow, WireRowIs, WireRowSeen,
 };
 use sorcerer_ide::review::commands::follow_changes::follow_changes;
 use sorcerer_ide::review::commands::keep_review::keep_review;
@@ -218,6 +218,7 @@ fn a_session_of_an_earlier_run_is_of_no_task() {
         finding: block.finding,
         range: (0, 0),
         instruction: "x".to_string(),
+        asked: WireAsked::AChange,
     };
     let given = answer(&core.protocol, give);
     assert!(

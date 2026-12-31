@@ -522,7 +522,8 @@ impl View {
     }
 
     /// The status, and behind it how many places in the blocks shown are to review, and how many tasks agents are at work
-    /// on: `main  1 block  5 to review  1 task working`. A question stands alone.
+    /// on: `main  1 block  5 to review  1 task working`. Last is where the answer to a question is. A question to the person
+    /// stands alone.
     fn status_with_what_is_to_review(&self) -> String {
         let status = self.status().into_owned();
         if self.question().is_some() {
@@ -532,8 +533,9 @@ impl View {
         let to_review = (places > 0).then(|| format!("{places} to review"));
         let at_work = self.tasks.at_work();
         let working = (at_work > 0).then(|| format!("{} working", count_text(at_work, "task")));
-        let said = [Some(status), to_review, working].into_iter().flatten();
-        said.collect::<Vec<_>>().join("  ")
+        let answered = self.tasks.where_the_answer_is();
+        let said = [Some(status), to_review, working, answered];
+        said.into_iter().flatten().collect::<Vec<_>>().join("  ")
     }
 
     /// Whether the opening exchange is done.

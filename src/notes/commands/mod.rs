@@ -2,6 +2,7 @@
 //! takes the feature and a request, and returns its outcome.
 
 // spellbook:region files-of-a-folder (from src/notes/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod give_at_code;
 pub mod give_line;
 pub mod open_notes;
 pub mod write_ends;

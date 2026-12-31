@@ -1033,6 +1033,7 @@ fn given() -> Input {
             why: None,
             words: String::new(),
             session: None,
+            noted: false,
         },
     })
 }

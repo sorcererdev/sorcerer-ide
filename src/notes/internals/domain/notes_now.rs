@@ -38,6 +38,28 @@ impl NotesNow {
         self.edit(line.end..line.end, text)
     }
 
+    /// Opens each line that was given as `task`, but the line `but`. Such a line is of an earlier run of the core, and what
+    /// becomes of the task of this run would else be written below it.
+    pub fn older_ones_opened(&self, task: u64, but: Option<usize>) -> Vec<TextEdit> {
+        let lines = self.lines().into_iter();
+        let older = lines.filter(|line| line.mark.state == NoteState::Given(task));
+        older
+            .filter(|line| Some(line.number) != but)
+            .map(|line| self.with_the_state(&line, NoteState::Open))
+            .collect()
+    }
+
+    /// Writes `line` as the last one.
+    pub fn at_the_end(&self, line: &str) -> TextEdit {
+        let text = &self.read.text;
+        let written = if text.is_empty() || text.ends_with('\n') {
+            format!("{line}\n")
+        } else {
+            format!("\n{line}")
+        };
+        self.edit(text.len()..text.len(), written)
+    }
+
     fn edit(&self, range: Range<usize>, text: String) -> TextEdit {
         let version = self.read.version.to_string();
         TextEdit {

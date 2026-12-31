@@ -2,14 +2,17 @@
 
 use std::ops::Range;
 
-use sorcerer_ide::kernel::note_line::{NOTES_FILE, NoteKind, NoteMark, NoteState};
-use sorcerer_ide::protocol::messages::{WireBlock, WireReviewGroup, WireTask};
+use sorcerer_ide::kernel::note_line::{
+    NOTES_FILE, NoteKind, NoteMark, NoteState, place_in_the_code,
+};
+use sorcerer_ide::protocol::messages::{WireAsked, WireBlock, WireReviewGroup, WireTask};
 
 use crate::actions::action::{Action, AgentAction};
 use crate::actions::row::Ran;
 use crate::actions::typing::Typing;
 use crate::out_of_date::why_out_of_date;
-use crate::review_step::{Decision, LineToGive, ReviewStep};
+use crate::review_step::{Decision, LineToGive, PlaceInAFile, ReviewStep};
+use crate::tasks::is_over;
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 
@@ -48,6 +51,7 @@ impl View {
             AgentAction::CodeOfTask(task) => self.ask_for_the_code_of(task),
             AgentAction::KeepHere => self.decide_here(Decision::Accept),
             AgentAction::TakeBackHere => self.decide_here(Decision::Reject),
+            AgentAction::AskQuestion => self.ask_for_an_instruction(WireAsked::AnAnswer),
         }
     }
 
@@ -91,18 +95,27 @@ impl View {
         }
         let line = &here.block.text[here.bytes.clone()];
         let (mark, asked) = NoteMark::read(line).ok_or_else(|| ONLY_A_NOTE.to_string())?;
-        match (mark.state, mark.kind) {
-            (NoteState::Given(task), _) if self.is_at_work_on_the_notes(task) => {
+        match mark.state {
+            NoteState::Given(task) if self.is_at_work_on_the_notes(task) => {
                 Err(AT_WORK_ALREADY.to_string())
             }
-            (NoteState::Open | NoteState::Failed(_) | NoteState::Given(_), _) => {
+            NoteState::Open | NoteState::Failed(_) | NoteState::Given(_) => {
                 Ok(WhatToDo::Give(LineToGive::of(here.block, here.bytes)))
             }
-            (NoteState::Done(_), NoteKind::Question) => Err(ANSWERED_ALREADY.to_string()),
-            (NoteState::Done(task), NoteKind::Task) if self.is_known(task, asked) => {
-                Ok(WhatToDo::ShowItsCode(task))
+            NoteState::Done(task) => self.what_came_of(task, mark.kind, asked),
+        }
+    }
+
+    /// Where `enter` leads on the done line of `task`, whose text is `asked`. A question of the notes changed nothing and
+    /// has no place in the code. One that was asked in the code has.
+    fn what_came_of(&self, task: u64, kind: NoteKind, asked: &str) -> Result<WhatToDo, String> {
+        match (self.known_task(task, asked), kind) {
+            (Some(known), NoteKind::Question) if known.file == NOTES_FILE => {
+                Err(ANSWERED_ALREADY.to_string())
             }
-            (NoteState::Done(_), NoteKind::Task) => Err(NOT_KNOWN_ANY_MORE.to_string()),
+            (Some(_), _) => Ok(WhatToDo::ShowItsCode(task)),
+            (None, NoteKind::Question) => Err(ANSWERED_ALREADY.to_string()),
+            (None, NoteKind::Task) => Err(NOT_KNOWN_ANY_MORE.to_string()),
         }
     }
 
@@ -116,21 +129,26 @@ impl View {
     }
 
     fn is_at_work_on_the_notes(&self, number: u64) -> bool {
-        let is_over = |task: &WireTask| matches!(&*task.state, "done" | "stopped" | "failed");
         self.task_of_the_notes(number)
             .is_some_and(|task| !is_over(task))
     }
 
-    /// Whether task `number` of this run of the core is the one that the line with the text `asked` was given as. Another
+    /// Task `number` of this run of the core, if it is the one that the line with the text `asked` was given as. Another
     /// run gave the same numbers to other lines.
-    fn is_known(&self, number: u64, asked: &str) -> bool {
-        self.task_of_the_notes(number)
-            .is_some_and(|task| task.instruction.starts_with(asked.trim()))
+    fn known_task(&self, number: u64, asked: &str) -> Option<&WireTask> {
+        let is_the_same = |task: &&WireTask| {
+            if task.file == NOTES_FILE {
+                task.instruction.starts_with(asked.trim())
+            } else {
+                has_the_title_and_the_place(asked, task)
+            }
+        };
+        self.task_of_the_notes(number).filter(is_the_same)
     }
 
     fn task_of_the_notes(&self, number: u64) -> Option<&WireTask> {
         let mut listed = self.tasks.listed().iter();
-        listed.find(|task| task.number == number && task.file == NOTES_FILE)
+        listed.find(|task| task.number == number && (task.noted || task.file == NOTES_FILE))
     }
 
     // --- The code of a task ---
@@ -144,13 +162,25 @@ impl View {
     }
 
     /// Goes to the first change of `task` in `groups`, the list as it is now. What its agent wrote into the notes is no
-    /// code.
+    /// code. Where it has left none, a task that was given in the code leads to the place it was given at.
     pub(super) fn go_to_the_code_of(&mut self, task: u64, groups: &[WireReviewGroup]) {
         let of_the_task = groups.iter().filter(|group| group.task == Some(task));
         let mut rows = of_the_task.flat_map(|group| &group.rows);
-        match rows.find(|row| row.file != NOTES_FILE) {
-            Some(row) => self.go_to_where_it_is_now(row, groups),
+        if let Some(row) = rows.find(|row| row.file != NOTES_FILE) {
+            return self.go_to_where_it_is_now(row, groups);
+        }
+        let mut listed = self.tasks.listed().iter();
+        let given = listed.find(|other| other.number == task && other.file != NOTES_FILE);
+        match given.map(PlaceInAFile::where_it_was_given) {
+            Some(place) => self.go_to_the_place(place),
             None => self.stop_reviewing_saying(format!("task {task} has left nothing to review")),
         }
     }
+}
+
+/// Whether `asked`, the text of a line, is that of `task`, which was given in the code: `read it once  @ src/a.rs:35`. The
+/// title has no control character, so a tab does not count.
+fn has_the_title_and_the_place(asked: &str, task: &WireTask) -> bool {
+    let place = place_in_the_code(&task.file, task.lines.0);
+    asked.replace('\t', "").starts_with(&task.title) && asked.contains(&place)
 }

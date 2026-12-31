@@ -1141,14 +1141,21 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   8 KiB at most. It then writes the number into the mark, as the person, and saves. When the mark cannot be written, as the
   line is gone by then, the task is stopped. A line at work and one that is done are refused. A number says that an agent is
   at work only when `tasks` has that task now: after another start of the core the line can be given again.
-- **`write_ends`** writes what became of each task whose number is in a mark: `x3` and the agent's last words below the line,
+- **`give_at_code`** gives what a person asks for in the code, through `give_task`, and then writes it as the last line of the
+  notes, with where it was asked: `- [?~3] why now  @ src/clock.rs:35`. Further lines of the instruction stand below it with
+  two blanks before them. Where there is no notes file it makes none, and the answer is with the task alone.
+- **A task says whether its line stands in the notes** (`say_it_is_noted`, `noted` on the wire). Both commands say it once the
+  mark is written, and never before. A line that had the same number from an earlier run of the core is opened again in the
+  edit that writes the new one, so it never gets the answer of another task.
+- **`write_ends`** writes what became of each task that is noted: `x3` and the agent's last words below the line,
   as the task's session, or `!3` and the reason, as the person. After a stop the line is open again. The mark goes first,
   and is written anew when somebody changed it in between, so nothing is written twice. The answer goes in at a point and
   takes the place of no text. A task whose line is gone keeps its answer in the list of the tasks. The thread
   `pass_tasks_on` of `src/main.rs` calls it after each news, before it tells the windows. The answers are lines that an
   agent wrote, so they have a bar and are to review.
 - **On the wire.** `open_notes` and `give_line {document, block, version, last_change, finding, range}`, which is answered
-  as `give_task` is. No tool and no command of the command line has them.
+  as `give_task` is. `give_task` has `asked`, `a_change` or `an_answer`, and one without it is a change. No tool and no
+  command of the command line has them.
 
 ## What `definitions` is, as built
 
@@ -1390,7 +1397,13 @@ for the view's tests); the core never names them.
   **A line of the notes is marked, given and read where it stands** (`view/noting.rs`). `insert_question` and `insert_task`
   put a mark in as typed text. `give_line` sends the line of the cursor and waits only until the core has started the agent;
   the number and the answer come as changes of the text, like any other. On a task that is done it hands `code_of_task` to
-  the view of the code, which goes to the first change to review that the task's agent made.
+  the view of the code, which goes to the first change to review that the task's agent made. Where there is none, a task or a
+  question that was given in the code leads to the place it was given at.
+
+  **A question is asked in the code as a task is given there.** `ask_question` opens the prompt of `give_task` with another
+  label, and its agent has only the tools that read. As nothing in the code shows that such a question is over, the status
+  row does: `task 3 answered: space p`, or `space r` where no notes have it. It says so until the person goes there
+  (`tasks.rs`).
 
   **What is marked under the cursor is decided on there** (`view/deciding_here.rs`). `keep_here` and `take_back_here` note
   the marks of the lines and the last change of the text as the key is pressed, ask the core for the list, and accept or

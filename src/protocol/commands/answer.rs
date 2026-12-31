@@ -35,6 +35,7 @@ use crate::kernel::hash::Hash;
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::kernel::node_id::NodeId;
 use crate::notes::NotesRefusal;
+use crate::notes::commands::give_at_code::give_at_code;
 use crate::notes::commands::give_line::{GiveLineRequest, give_line};
 use crate::notes::commands::open_notes::open_notes;
 use crate::protocol::commands::pass_told_on::pass_told_on;
@@ -42,10 +43,10 @@ use crate::protocol::commands::push_tasks::{push_tasks, wire_task};
 use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
-    Answer, Reply, Request, WireAgent, WireBeside, WireBlock, WireBlockChange, WireBlockEdit,
-    WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument, WireEdit, WireEntry,
-    WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk, WireMade, WireNode,
-    WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup,
+    Answer, Reply, Request, WireAgent, WireAsked, WireBeside, WireBlock, WireBlockChange,
+    WireBlockEdit, WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument, WireEdit,
+    WireEntry, WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk, WireMade,
+    WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup,
     WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireUnsaved,
     WireWhat,
 };
@@ -57,7 +58,7 @@ use crate::review::{
     AgentNow, Hunk, HunkNumber, ReviewRefusal, Row, RowIs, RowSeen, Seen, ToReview,
 };
 use crate::tasks::commands::forget_task::forget_task;
-use crate::tasks::commands::give_task::{About, GiveTaskRequest, give_task};
+use crate::tasks::commands::give_task::{About, GiveTaskRequest};
 use crate::tasks::commands::stop_task::stop_task;
 use crate::tasks::queries::tasks_now::tasks_now;
 use crate::tasks::{Asked, Task, TaskNumber, TasksRefusal};
@@ -315,6 +316,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             finding,
             range: (start, end),
             instruction,
+            asked,
         } => {
             let place = PlaceInBlockRequest {
                 document: document_name(&document)?,
@@ -329,7 +331,10 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
                 &GiveTaskRequest {
                     place,
                     instruction,
-                    asked: Asked::AChange,
+                    asked: match asked {
+                        WireAsked::AChange => Asked::AChange,
+                        WireAsked::AnAnswer => Asked::AnAnswer,
+                    },
                     about: About::ThePlace,
                 },
             )
@@ -575,7 +580,7 @@ fn definition_around(
 /// `GiveTask`: an agent started on what the person asks for. Those who watch are told of the task, and of all that
 /// becomes of it, by the thread that waits for the news of the tasks.
 fn give_a_task(protocol: &Protocol, request: &GiveTaskRequest) -> Result<Answer, Refused> {
-    let task = give_task(&protocol.tasks, request).map_err(tasks_refusal)?;
+    let task = give_at_code(&protocol.notes, request).map_err(tasks_refusal)?;
     Ok(Answer::TaskGiven {
         task: wire_task(task),
     })

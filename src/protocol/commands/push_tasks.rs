@@ -5,7 +5,7 @@ use std::time::UNIX_EPOCH;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{Push, WireTask};
 use crate::tasks::queries::tasks_now::tasks_now;
-use crate::tasks::{State, Task};
+use crate::tasks::{Noted, State, Task};
 
 /// The `push_tasks` command: pushes every task as it is now to every connection that watches, whichever document it
 /// watches.
@@ -44,6 +44,7 @@ pub(super) fn wire_task(task: Task) -> WireTask {
         },
         words: task.words,
         session: task.session.map(|session| session.get()),
+        noted: task.noted == Noted::Yes,
     }
 }
 

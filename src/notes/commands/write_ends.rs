@@ -6,7 +6,7 @@ use crate::notes::internals::domain::notes_now::NotesNow;
 use crate::notes::internals::domain::places::notes_file;
 use crate::notes::main::Notes;
 use crate::tasks::queries::tasks_now::tasks_now;
-use crate::tasks::{State, Task};
+use crate::tasks::{Noted, State, Task};
 use crate::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::queries::file_text::file_text;
@@ -15,8 +15,8 @@ use crate::workspace::{Author, FilePath, Refusal, TextEdit};
 /// How often a mark is written while the person changes it.
 const TRIES: usize = 3;
 
-/// The `write_ends` command: for each task of the notes that is over, the mark of its line and what its agent said last
-/// below that. It is called after each piece of news of the tasks, and writes each end once.
+/// The `write_ends` command: for each task that stands in the notes and is over, the mark of its line and what its agent
+/// said last below that. It is called after each piece of news of the tasks, and writes each end once.
 ///
 /// `- [?~3] which clock?` becomes `- [?x3] which clock?` with the answer below it, each line after two blanks. The answer
 /// is written as the agent, so that it is marked and can be taken back as its code can. A task that failed has the reason
@@ -31,15 +31,10 @@ pub fn write_ends(notes: &Notes) {
     let tasks = tasks_now(&notes.tasks);
     let over = tasks
         .iter()
-        .filter(|task| task.place.file == file && task.state.is_over());
+        .filter(|task| task.noted == Noted::Yes && task.state.is_over());
     let written = over.filter(|task| write_the_end(notes, &file, task));
     if written.count() > 0 {
-        let request = SaveFileRequest {
-            file: Some(file.clone()),
-            author: Author::Person,
-        };
-        // Notes that cannot be saved stay unsaved, and the person is told of that as for any other file.
-        drop(save_file(&notes.workspace, &request));
+        save_the_notes(notes);
     }
 }
 
@@ -119,4 +114,15 @@ fn edit(notes: &Notes, edit: TextEdit, author: Author) -> Result<(), Refusal> {
     }
     let edits = vec![edit];
     edit_text(&notes.workspace, &EditTextRequest { edits, author }).map(|_| ())
+}
+
+/// Notes that cannot be saved stay unsaved, and the person is told of that as for any other file.
+pub(super) fn save_the_notes(notes: &Notes) {
+    if let Ok(file) = notes_file() {
+        let request = SaveFileRequest {
+            file: Some(file),
+            author: Author::Person,
+        };
+        drop(save_file(&notes.workspace, &request));
+    }
 }

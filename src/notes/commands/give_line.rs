@@ -2,18 +2,18 @@
 
 use crate::documents::queries::place_in_block::{PlaceInBlockRequest, place_in_block};
 use crate::kernel::note_line::{NoteKind, NoteState};
-use crate::notes::commands::write_ends::write_ends;
+use crate::notes::commands::write_ends::{save_the_notes, write_ends};
 use crate::notes::internals::domain::marked_line::MarkedLine;
 use crate::notes::internals::domain::notes_now::NotesNow;
 use crate::notes::internals::domain::places::notes_file;
 use crate::notes::internals::domain::refusal::NotesRefusal;
 use crate::notes::main::Notes;
 use crate::tasks::commands::give_task::{About, GiveTaskRequest, give_task};
+use crate::tasks::commands::say_it_is_noted::say_it_is_noted;
 use crate::tasks::commands::stop_task::stop_task;
 use crate::tasks::queries::tasks_now::tasks_now;
-use crate::tasks::{Asked, Task, TaskNumber, TasksRefusal};
+use crate::tasks::{Asked, Noted, Task, TaskNumber, TasksRefusal};
 use crate::workspace::commands::edit_text::{EditTextRequest, edit_text};
-use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::queries::file_text::file_text;
 use crate::workspace::{Author, FilePath, Refusal};
 
@@ -48,10 +48,12 @@ pub fn give_line(notes: &Notes, request: &GiveLineRequest) -> Result<Task, Notes
         stop_task(&notes.tasks, task.number)?;
         return Err(refusal.into());
     }
+    say_it_is_noted(&notes.tasks, task.number)?;
     // The task may be over before its number was there to be found.
     write_ends(notes);
-    save_the_notes(notes, found.notes.file);
-    Ok(task)
+    save_the_notes(notes);
+    let noted = Noted::Yes;
+    Ok(Task { noted, ..task })
 }
 
 /// A marked line, and the notes that it is in.
@@ -111,37 +113,23 @@ fn refuse_one_that_is_not_open(notes: &Notes, found: &Found) -> Result<(), Notes
 
 fn is_at_work(notes: &Notes, file: &FilePath, task: u64) -> bool {
     let tasks = tasks_now(&notes.tasks);
+    let of_the_notes = |other: &Task| other.noted == Noted::Yes || other.place.file == *file;
     let found = tasks
         .iter()
-        .find(|other| other.number.0 == task && other.place.file == *file);
+        .find(|other| other.number.0 == task && of_the_notes(other));
     found.is_some_and(|task| !task.state.is_over())
 }
 
 /// Writes the number into the mark. Any other line that was given under this number is of an earlier run, and is opened
 /// in the same change: the answer would else be written under it.
 fn write_the_number(notes: &Notes, found: &Found, task: TaskNumber) -> Result<(), Refusal> {
+    let line = &found.line;
     let given = NoteState::Given(task.0);
-    let edits = found.notes.lines().into_iter().filter_map(|line| {
-        if line.number == found.line.number {
-            Some(found.notes.with_the_state(&line, given))
-        } else if line.mark.state == given {
-            Some(found.notes.with_the_state(&line, NoteState::Open))
-        } else {
-            None
-        }
-    });
+    let mut edits = found.notes.older_ones_opened(task.0, Some(line.number));
+    edits.push(found.notes.with_the_state(line, given));
     let request = EditTextRequest {
-        edits: edits.collect(),
+        edits,
         author: Author::Person,
     };
     edit_text(&notes.workspace, &request).map(|_| ())
-}
-
-/// Notes that cannot be saved stay unsaved, and the person is told of that as for any other file.
-fn save_the_notes(notes: &Notes, file: FilePath) {
-    let request = SaveFileRequest {
-        file: Some(file),
-        author: Author::Person,
-    };
-    drop(save_file(&notes.workspace, &request));
 }

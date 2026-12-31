@@ -226,6 +226,9 @@ pub enum AgentAction {
     KeepHere,
     /// Rejects them: the lines of before come back.
     TakeBackHere,
+    /// Opens the prompt for a question to an agent, about what is selected or the definition around the first head. It is
+    /// given as `GiveTask` gives a task, and its agent changes nothing.
+    AskQuestion,
 }
 
 /// One thing the editor can be asked to do.
@@ -384,6 +387,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("whole_file", Action::WholeFile),
     ("delete_definition", Action::DeleteDefinition),
     ("give_task", Action::GiveTask),
+    ("ask_question", Action::Agent(AgentAction::AskQuestion)),
     ("other_buffer", Action::OtherBuffer),
     ("keep_here", Action::Agent(AgentAction::KeepHere)),
     ("take_back_here", Action::Agent(AgentAction::TakeBackHere)),

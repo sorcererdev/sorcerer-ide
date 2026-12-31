@@ -59,6 +59,7 @@ keys."space X" = { do = "remove_all_from_document", name = "remove all blocks" }
 keys."space z" = { do = "whole_file", name = "the whole file, and back" }
 keys."space d" = { do = "delete_definition", name = "delete this definition" }
 keys."space t" = { do = "give_task", name = "give an agent a task" }
+keys."space q" = { do = "ask_question", name = "ask an agent a question" }
 keys."space r" = { do = "review", name = "review what agents changed" }
 keys."space k" = { do = "keep_here", name = "keep this change" }
 keys."space b" = { do = "take_back_here", name = "take this change back" }
@@ -347,6 +348,7 @@ keys."ctrl-d" = { do = "row half_window_down", name = "half a window down" }
 keys."ctrl-u" = { do = "row half_window_up", name = "half a window up" }
 # What begins a line to type closes the panel first. The line would else be typed into the panel, where an `a` accepts.
 keys."space t" = { do = ["close_panel", "give_task"], name = "close, and give an agent a task" }
+keys."space q" = { do = ["close_panel", "ask_question"], name = "close, and ask an agent a question" }
 keys."space a" = { do = ["close_panel", "find_definition"], name = "close, and find a definition" }
 keys."space f" = { do = ["close_panel", "find_file"], name = "close, and open a file" }
 keys."space n" = { do = ["close_panel", "new_file", "set mode normal"], name = "close, and make a new file" }
@@ -391,6 +393,7 @@ keys."space r" = { do = ["close_panel", "review"], name = "close, and review" }
 keys."space p" = { do = ["close_panel", "other_buffer"], name = "close, and go to the notes" }
 # What begins a line to type closes the tree first, as in the other panel.
 keys."space t" = { do = ["close_panel", "give_task"], name = "close, and give an agent a task" }
+keys."space q" = { do = ["close_panel", "ask_question"], name = "close, and ask an agent a question" }
 keys."space a" = { do = ["close_panel", "find_definition"], name = "close, and find a definition" }
 keys."space f" = { do = ["close_panel", "find_file"], name = "close, and open a file" }
 keys."space n" = { do = ["close_panel", "new_file", "set mode normal"], name = "close, and make a new file" }

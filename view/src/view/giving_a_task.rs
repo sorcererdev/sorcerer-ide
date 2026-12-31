@@ -1,10 +1,11 @@
 //! Giving an agent a task: the prompt for the instruction, the code that it is about, and what the core answers.
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Reply, Request, WireBlock, WireBlockChange, WireDefinition, WireRefusal,
+    Answer, Reply, Request, WireAsked, WireBlock, WireBlockChange, WireDefinition, WireRefusal,
+    WireTask,
 };
 
-use crate::actions::action::Action;
+use crate::actions::action::{Action, AgentAction};
 use crate::actions::row::Ran;
 use crate::actions::run::cannot_run_text;
 use crate::code_of_a_task::CodeOfATask;
@@ -78,16 +79,19 @@ impl View {
     ///
     /// A count is for nothing here and is given up. An indent that nobody typed after goes out first, as the text that a
     /// task is about is the one that a person sees.
-    pub(crate) fn ask_for_an_instruction(&mut self) -> Ran {
+    pub(crate) fn ask_for_an_instruction(&mut self, asked: WireAsked) -> Ran {
         if self.take_out_the_indents(DoneWith::All) {
             return Ran::PausesAndRunsAgain;
         }
         self.drop_what_waits();
         let Some(code) = self.code_at_hand() else {
-            self.give_notice(cannot_run_text(&Action::GiveTask));
+            self.give_notice(cannot_run_text(&match asked {
+                WireAsked::AChange => Action::GiveTask,
+                WireAsked::AnAnswer => Action::Agent(AgentAction::AskQuestion),
+            }));
             return Ran::GivesUp;
         };
-        self.set_prompt(Some(Prompt::for_a_task(code)));
+        self.set_prompt(Some(Prompt::for_a_task(asked, code)));
         Ran::GoesOn
     }
 
@@ -113,10 +117,14 @@ impl View {
     /// What the window shows of the prompt of a task: what it is about, and above that why it was not given, or that there
     /// is no core. `None` while no such prompt is open.
     pub(super) fn choices_of_a_task(&self) -> Option<Choices> {
-        let prompt = self.prompt().filter(|prompt| prompt.is_for_a_task())?;
+        let prompt = self.prompt()?;
+        let label = match prompt.asked()? {
+            WireAsked::AChange => format!("task for {}: ", self.code_text(prompt)),
+            WireAsked::AnAnswer => "question: ".to_string(),
+        };
         let said = self.said_over_the_prompt().map(Choice::that_says);
         Some(Choices {
-            label: format!("task for {}: ", self.code_text(prompt)),
+            label,
             rows: said.into_iter().collect(),
         })
     }
@@ -219,6 +227,7 @@ impl View {
                 finding,
                 range: (code.bytes.start, code.bytes.end),
                 instruction: prompt.line().to_string(),
+                asked: prompt.asked().unwrap_or_default(),
             },
         })
     }
@@ -267,7 +276,7 @@ impl View {
                 self.name_the_definition(found.as_ref());
             }
             (AboutATask::WhichDefinition, Reply::Ok(_)) => self.name_the_definition(None),
-            (AboutATask::Give, Reply::Ok(Answer::TaskGiven { .. })) => self.set_prompt(None),
+            (AboutATask::Give, Reply::Ok(Answer::TaskGiven { task })) => self.has_given(sent, task),
             (AboutATask::Give, Reply::Ok(_)) => {
                 self.not_given_saying(NO_ANSWER_ABOUT_THE_TASK.to_string());
             }
@@ -279,6 +288,19 @@ impl View {
     fn would_ask_the_same(&self, sent: &Request) -> bool {
         let now = self.request_about_the_task(AboutATask::WhichDefinition);
         now.is_ok_and(|now| now == *sent)
+    }
+
+    /// The core has started an agent on `sent`, as `task`. The end of a question is said in the status row, as nothing in the
+    /// code shows it.
+    fn has_given(&mut self, sent: &Request, task: &WireTask) {
+        let asked = match sent {
+            Request::GiveTask { asked, .. } => *asked,
+            _ => WireAsked::AChange,
+        };
+        if asked == WireAsked::AnAnswer {
+            self.tasks.await_the_answer_to(task.number);
+        }
+        self.set_prompt(None);
     }
 
     /// Looks again, unless a person has asked for something else meanwhile: then the core is asked anew after that.

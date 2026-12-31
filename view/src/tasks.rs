@@ -10,6 +10,8 @@ pub(crate) struct Tasks {
     listed: Vec<WireTask>,
     at_work: usize,
     forgotten: BTreeSet<u64>,
+    /// The questions that were asked in the code here, and whose end the person did not go to see yet.
+    awaited: BTreeSet<u64>,
 }
 
 impl Tasks {
@@ -34,4 +36,40 @@ impl Tasks {
     pub(crate) fn at_work(&self) -> usize {
         self.at_work
     }
+
+    // --- Questions that were asked in the code ---
+
+    pub(crate) fn await_the_answer_to(&mut self, number: u64) {
+        self.awaited.insert(number);
+    }
+
+    /// Where the answer to the newest awaited question is: `task 3 answered: space p` where it stands in the notes, and
+    /// `task 3 answered: space r` where it is with the task alone. One that failed has its reason there. `None` while none of
+    /// them is over, and for one that the person stopped.
+    pub(crate) fn where_the_answer_is(&self) -> Option<String> {
+        let mut newest_first = self.listed.iter().rev();
+        let (task, how) = newest_first.find_map(|task| {
+            let how = match task.state.as_str() {
+                "done" => "answered",
+                "failed" => "failed",
+                _ => return None,
+            };
+            self.awaited.contains(&task.number).then_some((task, how))
+        })?;
+        let key = if task.noted { "space p" } else { "space r" };
+        Some(format!("task {} {how}: {key}", task.number))
+    }
+
+    /// The person went to where the answers are, so those that have come are said no more.
+    pub(crate) fn have_the_answers_seen(&mut self) {
+        let over = self.listed.iter().filter(|task| is_over(task));
+        for task in over {
+            self.awaited.remove(&task.number);
+        }
+    }
+}
+
+/// Whether no agent is at work on `task` any more.
+pub(crate) fn is_over(task: &WireTask) -> bool {
+    matches!(&*task.state, "done" | "stopped" | "failed")
 }
