@@ -793,6 +793,14 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     with the numbers of the document's blocks in their order, and in full each block that is new, found again,
     elsewhere or labeled otherwise. When an edge moved, or a block is new or went, it has every block of the
     file. When nothing changed, nothing is told.
+- **A list never brings a text ahead of its changes.** A block can be taken through a change before that is
+  announced, as when an agent makes change 2 while the nodes are looked for after change 1. The `BlocksChanged` of
+  that finding has the text of both. So where a list is put in line, the changes that the blocks it has in full went
+  through and that nobody was told of are put before it, and none is told again when it is announced. It holds for
+  every list, whatever command it came of. A window then takes each text by the changes that led to it, and the
+  cursor stays on its line. For a block that was lost, or whose path another file has by a rename, no change leads to
+  the new text.
+
 - **A read does not wait for the thread that follows.** `document_text`, and so `open_document`, takes
   the blocks through the changes that wait, in a copy, and keeps nothing (`text_and_changes`). The
   blocks of one file are of one moment, and each block's text, lines, version and last change go

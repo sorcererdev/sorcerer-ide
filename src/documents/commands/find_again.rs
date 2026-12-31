@@ -14,7 +14,8 @@ use crate::workspace::{FilePath, MarkedFile, NodesFound};
 ///
 /// 1. Mark the nodes of the file, with no lock held, as a key waits for the documents' lock and marking
 ///    takes milliseconds.
-/// 2. Take that lock, and take the blocks through the changes that wait. Those are still told later.
+/// 2. Take that lock, and take the blocks through the changes that wait. Those are told before a list that has the
+///    text of them, and otherwise once they are announced.
 /// 3. Ask where the blocks are in the marked file, and put them there.
 ///
 /// Between 1 and 2 a key or an agent's command may have changed the file. The blocks are then at another

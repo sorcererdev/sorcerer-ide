@@ -393,6 +393,17 @@ impl Document {
         Document { blocks, ..self }
     }
 
+    /// Counts every change that the blocks `in_full` have followed as told, and gives what those did that nobody was
+    /// told of yet (see `Block::tell_its_changes`), in the order of the changes.
+    pub fn tell_the_changes_of(&mut self, in_full: &[BlockNow]) -> Vec<BlockChange> {
+        let is_in_full = |block: &Block| in_full.iter().any(|one| one.number == block.number());
+        let blocks = self.blocks.iter_mut();
+        let to_tell = blocks.filter(|block| block.has_changes_to_tell() && is_in_full(block));
+        let mut changes: Vec<BlockChange> = to_tell.flat_map(Block::tell_its_changes).collect();
+        changes.sort_by_key(|change| change.number);
+        changes
+    }
+
     /// The document with `moved` put in place of each block of `file`, shown or away, and what it gave of
     /// those that are shown. Nobody is told what became of an away block.
     fn with_each_block_of(

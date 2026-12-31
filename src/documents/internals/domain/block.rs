@@ -140,8 +140,8 @@ pub struct Block {
     /// later ones already, ahead of their announcement.
     told: WholeLines,
     /// The changes followed and not yet told, oldest first. Each is taken out when it is announced
-    /// and `follow_changes` is called, and all of them by `catch_up`, so they pile up if nobody ever
-    /// calls either.
+    /// and `follow_changes` is called, or before that with a list that has this block in full,
+    /// and all of them by `catch_up`. So they pile up if nobody ever calls any of these.
     untold: VecDeque<Arc<Step>>,
 }
 
@@ -894,6 +894,21 @@ impl Block {
             untold: VecDeque::new(),
             ..self
         }
+    }
+
+    /// Whether this block followed a change that nobody was told of yet.
+    pub fn has_changes_to_tell(&self) -> bool {
+        !self.untold.is_empty()
+    }
+
+    /// Counts every change that this block has followed as told, and gives what those did to it that nobody was
+    /// told of yet, oldest first. Of a block that is nowhere nothing is told, as in `follow`.
+    pub fn tell_its_changes(&mut self) -> Vec<BlockChange> {
+        let is_told_of = self.bytes().is_some();
+        self.told = self.measured.clone();
+        let untold = std::mem::take(&mut self.untold);
+        let told = untold.iter().filter(|_| is_told_of);
+        told.map(|step| step.change.clone()).collect()
     }
 
     /// The block with its `text`, which is on `lines` and holds the changes up to `last_change`.

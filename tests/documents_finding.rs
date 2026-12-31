@@ -381,6 +381,38 @@ fn a_function_typed_below_now_becomes_a_block() {
     assert_eq!(told, [changed(&[1, 2], &blocks)]);
 }
 
+/// An agent gives `now` another name, and a moment later puts a line in it. The second change is made before the
+/// documents follow the first, whose finding has the name to tell and the text of both.
+#[test]
+fn a_list_is_told_after_each_change_that_its_text_has() {
+    let (core, _) = Core::with_now();
+    let renamed = "fn at_last(&self) -> SystemTime {";
+    core.agent_replaces(
+        A_PATH,
+        FN_NOW,
+        &format!("{renamed}\n        self.time\n    }}"),
+    );
+    let with_a_line = format!("{renamed}\n        // The time given.\n        self.time\n    }}");
+    core.agent_replaces(A_PATH, renamed, &with_a_line);
+    let announced = core.announced.take();
+
+    let told_of_the_first = told_after(&core.documents, &announced[..1]);
+    let told_of_the_second = told_after(&core.documents, &announced[1..]);
+
+    let [
+        DocumentEvent::BlockChanged { change: first, .. },
+        DocumentEvent::BlockChanged { change: second, .. },
+        DocumentEvent::BlocksChanged { blocks, .. },
+    ] = &told_of_the_first[..]
+    else {
+        panic!("{told_of_the_first:?}")
+    };
+    assert_eq!(first.new, second.old);
+    assert_eq!(blocks[0].version, second.new);
+    assert_eq!(blocks[0].last_change, LastChange::Numbered(second.number));
+    assert_eq!(told_of_the_second, []);
+}
+
 #[test]
 fn a_function_typed_above_now_becomes_a_block_above_it() {
     let (core, now) = Core::with_now();
@@ -2316,6 +2348,7 @@ impl Watching {
                 lost.text.clear();
             }
             DocumentEvent::BlocksChanged { order, blocks, .. } => {
+                self.assert_had_the_changes_of(&blocks);
                 let in_full = |number: &BlockNumber| {
                     let mut told = blocks.iter().chain(&self.0);
                     told.find(|block| block.number == *number).cloned()
@@ -2326,6 +2359,17 @@ impl Watching {
                     .collect();
             }
             _ => {}
+        }
+    }
+    /// Checks that no block of a list has a text ahead of the changes that were told of it. A window would not know
+    /// where in that text its cursor is.
+    fn assert_had_the_changes_of(&self, told: &[BlockNow]) {
+        let is_shown = |block: &&BlockNow| block.state == BlockState::Shown;
+        for block in told.iter().filter(is_shown) {
+            let mut held = self.0.iter().filter(is_shown);
+            if let Some(held) = held.find(|held| held.number == block.number) {
+                assert!(held.last_change >= block.last_change, "{held:?} {block:?}");
+            }
         }
     }
 }

@@ -346,14 +346,40 @@ fn is_by_an_agent(event: &DocumentEvent) -> bool {
 /// Puts what is `told` of `document` in line, and gives each event that tells of its list the next number.
 /// This is the only place where a list is counted. The documents' lock is held, so a reading has the number
 /// of the last one in line.
+///
+/// A list never brings a text ahead of the changes that led to it: those come right before it. So whoever watches
+/// knows where each byte of a text went, and a cursor stays on its line.
 fn put_in_line(
     document: &mut Document,
     told: Vec<DocumentEvent>,
     to_tell: &mut Vec<DocumentEvent>,
 ) {
     for event in told {
+        to_tell.extend(changes_to_tell_before(&event, document));
         let (event, list) = event.numbered_after(document.list);
         document.list = list;
         to_tell.push(event);
     }
+}
+
+/// What `event`, a list, is told after: the changes that the blocks it has in full went through ahead of their
+/// announcement, which nobody was told of yet. They count as told from then on. Nothing for any other event.
+///
+/// An agent renames `now` in change 1 and puts a line in it in change 2, before the first is followed. The finding
+/// after change 1 has the new label and the text of both, so change 2 is told before its list too.
+fn changes_to_tell_before(event: &DocumentEvent, document: &mut Document) -> Vec<DocumentEvent> {
+    let DocumentEvent::BlocksChanged {
+        document: name,
+        blocks,
+        ..
+    } = event
+    else {
+        return Vec::new();
+    };
+    let changes = document.tell_the_changes_of(blocks).into_iter();
+    let told = changes.map(|change| DocumentEvent::BlockChanged {
+        document: name.clone(),
+        change,
+    });
+    told.collect()
 }
