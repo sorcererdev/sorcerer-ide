@@ -33,7 +33,7 @@ pub struct SavedFile {
 /// again only once an undo or a redo in this document has changed the file. So it is when anybody else saves the file,
 /// once `follow_changes` hears of it. What an agent does there meanwhile is left
 /// to the agent, as nobody sees it here. An away block that waits for no save, and that no undo and no redo can show
-/// again, is forgotten. Nothing else forgets a block that a person took out.
+/// again, and that no block stands for, is forgotten. Nothing else forgets a block that a person took out.
 ///
 /// The blocks follow nothing here: a save changes no text, and it is announced. The whole request is
 /// refused only when there is no such document, or the workspace is closed. When it closes after some

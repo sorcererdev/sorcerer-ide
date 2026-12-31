@@ -14,6 +14,7 @@ pub mod remove_all_blocks;
 pub mod remove_block;
 pub mod restore_documents;
 pub mod save_document;
+pub mod shrink_block;
 pub mod tell;
 pub mod type_in_blocks;
 pub mod type_in_files;

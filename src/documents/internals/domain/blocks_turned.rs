@@ -11,6 +11,7 @@ use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
 use super::finding::FindingNumber;
 use super::groups::{BlocksAway, Group, Step, Way};
+use super::refusal::DocumentsRefusal;
 
 /// The text of each file that could be read.
 pub type Texts = BTreeMap<FilePath, FileText>;
@@ -85,6 +86,30 @@ impl Document {
             })
     }
 
+    /// This document with its shown block `number` away, and those shown again that it stands for, each at its place in
+    /// the list. The blocks of its file were followed to `text`. An undo has the same rule for what comes back: one that is
+    /// lost, or was left with nothing but blanks, stays away.
+    ///
+    /// Block 3, the whole file, took the place of `at` and `now`, and `now` was deleted in it since. Then `at` is shown
+    /// alone. Where none of them can be shown, it is refused as `NothingToGoBackTo`.
+    pub fn with_those_it_stands_for(
+        self,
+        number: BlockNumber,
+        text: &FileText,
+    ) -> Result<BlocksTurned, DocumentsRefusal> {
+        let block = self.block(number)?;
+        let stands_for = block.stands_for().to_vec();
+        let texts = Texts::from([(block.file().clone(), text.clone())]);
+        let finding = self.findings.next();
+        let turned = BlocksTurned::of(self)
+            .without(number, &texts)
+            .with_these_back(&stands_for, &texts, finding);
+        if turned.shown.is_empty() {
+            return Err(DocumentsRefusal::NothingToGoBackTo { block: number });
+        }
+        Ok(turned)
+    }
+
     /// The document with its shown block `number` away. `text` is that of its file, or `None` when it cannot be
     /// read, or the block had a text and its definition was deleted: it then counts as one that had a text.
     pub fn with_block_away(self, number: BlockNumber, text: Option<&FileText>) -> Document {
@@ -94,9 +119,17 @@ impl Document {
         })
     }
 
-    /// The document with its away block `number` shown again, with the number `finding`.
-    fn with_block_back(self, number: BlockNumber, finding: FindingNumber) -> Document {
-        let shown = self.with_block_changed(number, |block| block.back(finding));
+    /// The document with its away block `number` shown again, with the number `finding`. It stands for the blocks that
+    /// `made_way` for it now too, and no block stands for it any more.
+    fn with_block_back(
+        self,
+        number: BlockNumber,
+        made_way: &[BlockNumber],
+        finding: FindingNumber,
+    ) -> Document {
+        let shown = self
+            .with_none_standing_for(number)
+            .with_block_changed(number, |block| block.back(finding).standing_for(made_way));
         let file = shown.shown_or_away(number).map(|it| it.file().clone());
         let in_order = match file {
             Some(file) => shown.with_their_order_from_the_bytes(&file),
@@ -106,6 +139,14 @@ impl Document {
             findings: finding,
             ..in_order
         }
+    }
+
+    fn with_none_standing_for(mut self, number: BlockNumber) -> Document {
+        let blocks = self.blocks.into_iter();
+        self.blocks = blocks
+            .map(|block| block.no_more_standing_for(number))
+            .collect();
+        self
     }
 
     fn with_block_changed(
@@ -175,20 +216,21 @@ impl BlocksTurned {
     }
 
     /// This with those of `blocks` shown again that can be, from the top of each file down. Of two that begin at
-    /// one byte the larger is first. One that a finding took out of the document is passed over.
+    /// one byte the larger is first. One that a finding took out of the document is passed over, and so is one that is
+    /// shown already, as a whole file that it had gone for may have given way to it since.
     fn with_these_back(
         self,
         blocks: &[BlockNumber],
         texts: &Texts,
         finding: FindingNumber,
     ) -> BlocksTurned {
-        let still_there = blocks.iter().filter_map(|number| {
+        let still_away = blocks.iter().filter_map(|number| {
             let block = self.document.shown_or_away(*number)?;
             let bytes = block.bytes().cloned().unwrap_or_default();
             let down_the_file = (block.file().clone(), bytes.start, Reverse(bytes.end));
-            Some((down_the_file, *number))
+            (!block.is_shown()).then_some((down_the_file, *number))
         });
-        let in_order: BTreeSet<_> = still_there.collect();
+        let in_order: BTreeSet<_> = still_away.collect();
         in_order.into_iter().fold(self, |turned, (_, number)| {
             turned.with_this_back(number, texts, finding)
         })
@@ -211,7 +253,9 @@ impl BlocksTurned {
         let mut turned = self.without_these(&that_make_way, texts);
         turned.shown.push(number);
         BlocksTurned {
-            document: turned.document.with_block_back(number, finding),
+            document: turned
+                .document
+                .with_block_back(number, &that_make_way, finding),
             ..turned
         }
     }

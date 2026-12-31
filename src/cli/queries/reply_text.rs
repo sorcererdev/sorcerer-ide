@@ -117,6 +117,7 @@ fn answer_text(answer: &Answer) -> String {
         } => block_added_text(block, *was_there),
         Answer::BlockRemoved { document, block } => block_removed_text(document, *block),
         Answer::AllBlocksRemoved { document } => format!("removed every block of {document}"),
+        Answer::BlockShrunk { document, shown } => block_shrunk_text(document, shown),
         Answer::Files(files) => files.join("\n"),
         Answer::NodesToAdd(nodes) => nodes_to_add_text(nodes),
         Answer::Found { rows, .. } => found_text(rows),
@@ -406,6 +407,13 @@ fn block_added_text(block: &WireBlock, was_there: bool) -> String {
 /// `removed block 2 of main`.
 fn block_removed_text(document: &str, block: u64) -> String {
     format!("removed block {block} of {document}")
+}
+
+/// `shown again in main: block 1, block 2`.
+fn block_shrunk_text(document: &str, shown: &[WireBlock]) -> String {
+    let shown = shown.iter().map(|block| format!("block {}", block.number));
+    let shown: Vec<String> = shown.collect();
+    format!("shown again in {document}: {}", shown.join(", "))
 }
 
 /// One line per node, as `nodes_text` writes it, with `  in block 1` after one that a block is in the way

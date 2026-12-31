@@ -716,6 +716,42 @@ fn all_blocks_are_removed_by_one_request_and_brought_back_by_one_undo() {
     assert_eq!(blocks_of_main(&protocol).len(), 1);
 }
 
+/// Node 106 is `now`.
+#[test]
+fn a_whole_file_goes_back_to_its_block_by_one_line_of_json() {
+    let (protocol, _disk) = protocol_with_version_a();
+    add(&protocol, "main", 106, WirePlace::Bottom);
+    block_of_version_a(&protocol);
+    let shrink = r#"{"ask":"shrink_block","document":"main","block":2}"#;
+    let request: Request = serde_json::from_str(shrink).unwrap();
+    assert_eq!(json(&request), shrink);
+
+    let shrunk = answer(&protocol, request.clone());
+    let again = answer(&protocol, request);
+
+    let Reply::Ok(Answer::BlockShrunk { document, shown }) = shrunk else {
+        panic!("expected the blocks, got {shrunk:?}");
+    };
+    assert_eq!(document, "main");
+    assert_eq!(shown, blocks_of_main(&protocol));
+    assert_eq!((shown[0].number, shown[0].lines), (1, (35, 37)));
+    assert_eq!(refusal_of(&again).0, "no_such_block");
+}
+
+#[test]
+fn a_block_that_took_the_place_of_none_is_not_shrunk() {
+    let (protocol, _disk) = protocol_with_version_a();
+    block_of_version_a(&protocol);
+    let request = Request::ShrinkBlock {
+        document: "main".to_string(),
+        block: 1,
+    };
+
+    let reply = answer(&protocol, request);
+
+    assert_eq!(refusal_of(&reply).0, "nothing_to_go_back_to");
+}
+
 /// `now` is asked for by the byte of `self.time`, 1,030 of the file, and deleted by the node that the reply names.
 #[test]
 fn a_definition_is_asked_for_and_deleted_by_one_line_of_json_each() {

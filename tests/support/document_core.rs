@@ -13,6 +13,7 @@ use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::remove_all_blocks::remove_all_blocks;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
 use sorcerer_ide::documents::commands::save_document::save_document;
+use sorcerer_ide::documents::commands::shrink_block::shrink_block;
 use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
 use sorcerer_ide::documents::commands::undo::{Undone, undo};
 use sorcerer_ide::documents::main::Documents;
@@ -195,6 +196,21 @@ impl Core {
 
     pub fn take_all_out(&self) {
         remove_all_blocks(&self.documents, &DocumentName::main()).unwrap();
+    }
+
+    /// Shows the whole file, in the place of its blocks, as `space z` on one of them does. Gives the block that shows it.
+    pub fn show_the_whole_file(&self, path: &str) -> u64 {
+        let added = self.try_to_add(path, None, Place::Bottom).unwrap();
+        added.block.number.0
+    }
+
+    /// Goes back from block `number` to those that it took the place of, as `space z` on a whole file does.
+    pub fn shrink(&self, number: u64) -> Vec<BlockNow> {
+        self.try_to_shrink(number).unwrap()
+    }
+
+    pub fn try_to_shrink(&self, number: u64) -> Result<Vec<BlockNow>, DocumentsRefusal> {
+        shrink_block(&self.documents, &DocumentName::main(), BlockNumber(number))
     }
 
     /// The definition around `byte` of the text of `block`, as `space d` asks for it.

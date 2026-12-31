@@ -132,7 +132,7 @@ impl Document {
 
     /// The document after a save, whoever asked for it. What was done here to a file, that of an away block or one
     /// with no block here, waits no more once its version `is_on_the_disk`. Then the document is without each
-    /// away block that waits for none and that no undo and no redo can show again.
+    /// away block that waits for none, that no undo and no redo can show again, and that no block stands for.
     pub fn after_a_save(&self, is_on_the_disk: impl Fn(&FilePath, Version) -> bool) -> Document {
         let mut saved = self.with_each_block(|block| {
             let is_saved = is_on_the_disk(block.file(), block.version_followed());
@@ -141,12 +141,26 @@ impl Document {
         });
         let with_no_block = &mut saved.changed_with_no_block;
         with_no_block.retain(|file, version| !is_on_the_disk(file, *version));
-        let away = saved.blocks.iter().filter(|block| !block.is_shown());
+        saved.without_those_done_with()
+    }
+
+    /// The document without each away block that waits for no save, that no group names and that no block stands for.
+    /// Those that a forgotten one stood for are looked at again, as nothing may show them any more.
+    fn without_those_done_with(self) -> Document {
+        let is_stood_for = |number: BlockNumber| {
+            let mut blocks = self.blocks.iter();
+            blocks.any(|block| block.stands_for().contains(&number))
+        };
+        let away = self.blocks.iter().filter(|block| !block.is_shown());
         let done_with = away
             .filter(|block| !block.waits_for_a_save())
-            .filter(|block| !saved.groups.names(block.number()));
-        let forgotten: Vec<BlockNumber> = done_with.map(Block::number).collect();
-        saved.without(&forgotten)
+            .map(Block::number)
+            .filter(|number| !self.groups.names(*number) && !is_stood_for(*number));
+        let forgotten: Vec<BlockNumber> = done_with.collect();
+        if forgotten.is_empty() {
+            return self;
+        }
+        self.without(&forgotten).without_those_done_with()
     }
 
     /// The document once a request on it changed `file`, which is at `new` then: the away blocks of that file wait for

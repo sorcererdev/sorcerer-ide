@@ -116,6 +116,8 @@ pub struct Block {
     number: BlockNumber,
     file: FilePath,
     shown: Shown,
+    /// The away blocks that it took the place of. Each is shown again by an undo, or once this one goes back to them.
+    stands_for: Vec<BlockNumber>,
     /// Where the block is now, and the mark of its node as it was last found.
     /// `measured.last_change` is the last change it has followed. The bytes and lines of a stretch that is
     /// nowhere are those of an older text.
@@ -190,6 +192,7 @@ impl Block {
             number,
             file,
             shown: Shown::Yes,
+            stands_for: Vec::new(),
             whereabouts: Whereabouts::InTheText(Edges::Kept),
             finding: FindingNumber::default(),
             passed: AllPassed::default(),
@@ -296,6 +299,26 @@ impl Block {
             ..self
         };
         back.with_all_told()
+    }
+
+    /// The away blocks that this one took the place of. Empty for most.
+    ///
+    /// Blocks 1 and 2 are `at` and `now`, and block 3, their whole file, was added since: it stands for 1 and 2. Once one
+    /// of them is shown again, block 3 stands for it no more.
+    pub fn stands_for(&self) -> &[BlockNumber] {
+        &self.stands_for
+    }
+
+    /// This block, which has just taken the place of `blocks` too.
+    pub fn standing_for(mut self, blocks: &[BlockNumber]) -> Block {
+        self.stands_for.extend(blocks);
+        self
+    }
+
+    /// This block, now that block `number` is shown again.
+    pub fn no_more_standing_for(mut self, number: BlockNumber) -> Block {
+        self.stands_for.retain(|away| *away != number);
+        self
     }
 
     /// Whether this block, which is away, has something to show in `text`, that of its file. A block that is

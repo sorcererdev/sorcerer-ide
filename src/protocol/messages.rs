@@ -96,6 +96,10 @@ pub enum Request {
     /// Take every block out of a document at once, which one `Undo` takes back. Read as JSON:
     /// `{"ask":"remove_all_blocks","document":"main"}`.
     RemoveAllBlocks { document: String },
+    /// Show the blocks again that a block took the place of, a whole file as `AddBlock` with no `node` makes one, and take
+    /// that block out. Where there is none of them to show it is refused as `nothing_to_go_back_to`. Read as JSON:
+    /// `{"ask":"shrink_block","document":"main","block":3}`.
+    ShrinkBlock { document: String, block: u64 },
     /// The smallest definition around a byte of a block's text, to ask a person whether it is to go. The text is
     /// named as `WireBlockEdit` names it. Read as JSON:
     /// `{"ask":"definition_at","document":"main","block":1,"version":"f5742195","last_change":0,"byte":44}`.
@@ -708,6 +712,12 @@ pub enum Answer {
     /// `RemoveAllBlocks` took every block out of `document`, or there was none.
     AllBlocksRemoved {
         document: String,
+    },
+    /// `ShrinkBlock` took the block out, and `shown` came back for it, as they are now, in the order of the document,
+    /// top first.
+    BlockShrunk {
+        document: String,
+        shown: Vec<WireBlock>,
     },
     /// The files of the repository, in path order.
     Files(Vec<String>),

@@ -36,7 +36,8 @@ impl Document {
     ///
     /// With `at` as block 2 and `now` as block 3, the `impl` around `now` takes the place of block 3, and adding `now`
     /// again gives that `impl`. A block that goes is away: it follows its file on, so that an older undo still finds its
-    /// text. That it went is in no group, as adding is not in the history.
+    /// text. That it went is in no group, as adding is not in the history. The new block stands for it, so
+    /// `with_those_it_stands_for` can show it again.
     pub fn with_block(
         &self,
         file: FilePath,
@@ -53,11 +54,11 @@ impl Document {
             Some(first) => self.index_of(*first)?,
             None => self.index_for(place)?,
         };
-        let without = inside.into_iter().fold(self.clone(), |document, number| {
-            document.with_block_away(number, Some(text))
+        let without = inside.iter().fold(self.clone(), |document, number| {
+            document.with_block_away(*number, Some(text))
         });
         let number = block.number();
-        let document = without.with_placed(block, index);
+        let document = without.with_placed(block.standing_for(&inside), index);
         Ok(Placed::New(Box::new(document), number))
     }
 

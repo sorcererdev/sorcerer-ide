@@ -662,6 +662,16 @@ fn all_blocks_removed_name_the_document() {
 }
 
 #[test]
+fn blocks_shown_again_are_named_with_their_document() {
+    let shown = reply_text(&Reply::Ok(Answer::BlockShrunk {
+        document: "main".to_string(),
+        shown: vec![block(1, "shown"), block(2, "shown")],
+    }));
+
+    assert_eq!(shown.text, "shown again in main: block 1, block 2");
+}
+
+#[test]
 fn a_found_line_says_its_file_its_number_and_its_text() {
     let line = WireFoundLine {
         number: 36,

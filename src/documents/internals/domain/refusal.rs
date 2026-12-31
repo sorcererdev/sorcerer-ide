@@ -43,6 +43,9 @@ pub enum DocumentsRefusal {
     NothingToUndo,
     /// No group was undone since the last edit was typed, or all were redone.
     NothingToRedo,
+    /// `block` took the place of no other, or none of those can be shown any more. A file that was opened whole is
+    /// such a block.
+    NothingToGoBackTo { block: BlockNumber },
     /// The workspace refused to read the node or its file, such as `NodeChanged` for a node
     /// that changed since it was read.
     Workspace(Refusal),
@@ -84,6 +87,9 @@ impl DocumentsRefusal {
             }
             DocumentsRefusal::NothingToUndo => "nothing to undo.".to_string(),
             DocumentsRefusal::NothingToRedo => "nothing to redo.".to_string(),
+            DocumentsRefusal::NothingToGoBackTo { block } => {
+                format!("block {block} took the place of nothing smaller that can be shown.")
+            }
             DocumentsRefusal::Workspace(refusal) => refusal.text(),
         }
     }

@@ -18,6 +18,7 @@ use crate::documents::commands::redo::redo;
 use crate::documents::commands::remove_all_blocks::remove_all_blocks;
 use crate::documents::commands::remove_block::remove_block;
 use crate::documents::commands::save_document::{SavedFile, save_document};
+use crate::documents::commands::shrink_block::shrink_block;
 use crate::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
 use crate::documents::commands::undo::undo;
 use crate::documents::queries::definition_in_block::{
@@ -252,6 +253,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
         ),
         Request::RemoveBlock { document, block } => remove_a_block(protocol, &document, block),
         Request::RemoveAllBlocks { document } => remove_every_block(protocol, &document),
+        Request::ShrinkBlock { document, block } => shrink_a_block(protocol, &document, block),
         Request::Files => files_to_pick_from(workspace),
         Request::NodesToAdd { document, file } => {
             nodes_of_a_file_to_add(protocol, &document, &file)
@@ -505,6 +507,19 @@ fn remove_every_block(protocol: &Protocol, document: &str) -> Result<Answer, Ref
     pass_told_on(protocol);
     Ok(Answer::AllBlocksRemoved {
         document: name.to_string(),
+    })
+}
+
+/// `ShrinkBlock`: the blocks shown again that the block took the place of, which is told of as in `remove_a_block`.
+fn shrink_a_block(protocol: &Protocol, document: &str, block: u64) -> Result<Answer, Refused> {
+    let name = document_name(document)?;
+    let shown =
+        shrink_block(&protocol.documents, &name, BlockNumber(block)).map_err(documents_refusal)?;
+    pass_told_on(protocol);
+    let shown = shown.into_iter().map(|block| wire_block(protocol, block));
+    Ok(Answer::BlockShrunk {
+        document: name.to_string(),
+        shown: shown.collect(),
     })
 }
 
@@ -1028,6 +1043,7 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::GroupClosed { .. } => "group_closed",
         DocumentsRefusal::NothingToUndo => "nothing_to_undo",
         DocumentsRefusal::NothingToRedo => "nothing_to_redo",
+        DocumentsRefusal::NothingToGoBackTo { .. } => "nothing_to_go_back_to",
         DocumentsRefusal::Workspace(refusal) => reason_of(refusal),
     }
 }
