@@ -4,6 +4,7 @@
 // spellbook:region files-of-a-folder (from src/tool_server/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod answer_message;
 pub mod bridge;
+pub mod call_buffer_tool;
 pub mod call_tool;
 pub mod listen_for_sessions;
 pub mod serve_tools;

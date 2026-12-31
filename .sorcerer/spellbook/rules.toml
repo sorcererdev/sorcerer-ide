@@ -23,7 +23,7 @@
 # - What a domain may name of another feature. A domain uses the kernel and std only, and the
 #   vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
 #   `documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`,
-#   `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and
+#   `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `SessionNumber`, `TextEdit`, `TimeOfTheVersion` and
 #   `WholeLines`; `definitions`' names its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal`, `TextAndDefinitions` and
 #   `ToGit`;
 #   `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
@@ -55,6 +55,9 @@
 #   before a guess is made only on a line kept whole, that a block which a person takes out stays in the
 #   list and is left out of what is told, and that no undo changes a text unseen without saying so. The
 #   reason is the same.
+# - How an agent changes a list (scry's `an-agent-s-block-is-told-and-taken-back`): that its add has no block go away,
+#   that its group forgets no redo, that a tool of the buffer names no document but `main` and gives no file that Git
+#   ignores, and that `src/main.rs` passes on what it told.
 # - Who reviews (scry's `only-a-person-reviews`): that no undo and no change of the disk takes an agent's line
 #   out of a hunk, that the review's lock is taken before `documents`' and `workspace`'s and its store's before that,
 #   that only a core that serves calls `restore_review`, and that no kept hunk is dropped without saying so.

@@ -18,11 +18,14 @@ pub enum Tool {
     RenameFile,
     SaveFile,
     UnsavedFiles,
+    Blocks,
+    AddBlocks,
+    RemoveBlocks,
 }
 
 impl Tool {
     /// Every tool, in the order an agent is told of them.
-    pub const ALL: [Tool; 12] = [
+    pub const ALL: [Tool; 15] = [
         Tool::Find,
         Tool::Search,
         Tool::Nodes,
@@ -35,15 +38,20 @@ impl Tool {
         Tool::RenameFile,
         Tool::SaveFile,
         Tool::UnsavedFiles,
+        Tool::Blocks,
+        Tool::AddBlocks,
+        Tool::RemoveBlocks,
     ];
 
     /// Those that change nothing, for an agent that is only asked a question.
-    pub const READING: [Tool; 5] = [
+    pub const READING: [Tool; 7] = [
         Tool::Find,
         Tool::Search,
         Tool::Nodes,
         Tool::ReadNode,
         Tool::UnsavedFiles,
+        Tool::Blocks,
+        Tool::AddBlocks,
     ];
 
     /// What `find` can look for, in the words of its argument `what`.
@@ -64,6 +72,9 @@ impl Tool {
             Tool::RenameFile => "rename_file",
             Tool::SaveFile => "save_file",
             Tool::UnsavedFiles => "unsaved_files",
+            Tool::Blocks => "blocks",
+            Tool::AddBlocks => "add_blocks",
+            Tool::RemoveBlocks => "remove_blocks",
         }
     }
 
@@ -87,7 +98,8 @@ impl Tool {
             Tool::CreateFile => &["file", "text"],
             Tool::RenameFile => &["file", "to"],
             Tool::SaveFile => &["file"],
-            Tool::UnsavedFiles => &[],
+            Tool::AddBlocks | Tool::RemoveBlocks => &["blocks"],
+            Tool::UnsavedFiles | Tool::Blocks => &[],
         }
     }
 
@@ -103,7 +115,8 @@ impl Tool {
             Tool::ReplaceNode => &["file", "node", "text"],
             Tool::InsertNode | Tool::CreateFile => &["file", "text"],
             Tool::RenameFile => &["file", "to"],
-            Tool::UnsavedFiles => &[],
+            Tool::AddBlocks | Tool::RemoveBlocks => &["blocks"],
+            Tool::UnsavedFiles | Tool::Blocks => &[],
         }
     }
 
@@ -173,6 +186,20 @@ impl Tool {
             }
             Tool::SaveFile => "Write one file's changes to the disk.",
             Tool::UnsavedFiles => "The files with changes not yet on the disk, whoever made them.",
+            Tool::Blocks => {
+                "The person's buffer: the blocks of code that they see, top first. Each has its number, file and lines, \
+                 and who brought it and why where an agent did."
+            }
+            Tool::AddBlocks => {
+                "Show code to the person: up to 20 definitions or whole files, added at the bottom of their buffer in \
+                 the order you give. For each give `file`, the `node` id as `find`, `search` or `nodes` gave it (leave \
+                 it out for the whole file), and `why`: a few words for the person, at most 120 characters, that say \
+                 why they should read it. It changes no file. Code that is shown already is not added again."
+            }
+            Tool::RemoveBlocks => {
+                "Take blocks out of the person's buffer, by the numbers that `blocks` and `add_blocks` give. It changes \
+                 no file, and the person can undo it."
+            }
         }
     }
 
@@ -220,6 +247,9 @@ impl Tool {
                 "A few letters of the name, such as `now`. A space begins another word, which may also be of the path: \
                  `now clock`."
             }
+            (Tool::AddBlocks, "blocks") => "The code to show, 1 to 20 definitions or files.",
+            (_, "blocks") => "The numbers of the blocks, 1 to 20 of them, such as [3, 7].",
+            (_, "why") => "Why the person should read it, in a few words.",
             _ => "",
         }
     }

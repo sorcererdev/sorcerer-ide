@@ -192,8 +192,9 @@ queries, only types and functions. Its design is in
                         kernel                 plain types, no I/O
 
   Built: all of them. No way in asks history yet: only the program's own threads call it. Both ways in rest on
-  workspace, agents and definitions; neither
-  calls the other. protocol also rests on documents, for every request about a document and for the pushes, and on
+  workspace, agents, definitions and documents; neither
+  calls the other. tool_server uses documents for what an agent shows a person, and protocol for every request
+  about a document and for the pushes. protocol also rests on
   review, tasks and notes. agents rests on workspace for one type only (the session's number), and documents rests
   on workspace for the files its blocks are taken from. documents and agents do not know each other, and
   definitions and documents do not either.
@@ -204,7 +205,8 @@ queries, only types and functions. Its design is in
 `agents` has one port, the programs that it starts, and uses the clock
 and the random bytes, and `documents` has
 one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
-the files; `definitions` rests on `workspace` alone, for the files it lists, and has one port, the threads it reads
+the files, and for the `SessionNumber` of an agent that brought a block; `definitions` rests on `workspace` alone, for the
+files it lists, and has one port, the threads it reads
 them on; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests on `documents`, for the place that a
 task is given at, on `agents`, for the program and its session, and on `workspace` for `SessionNumber` and `short_id`,
 and has no port of its own but the clock; `notes` rests on `tasks`, on `documents`, for the line that a person points at, and
@@ -212,7 +214,7 @@ on `workspace`, for the file, and has no port; `history` rests on `workspace`, f
 ignores, and on `agents`, for who a session is, and has two ports, the store of the versions and the person whose commits
 the folder would make (it is to rest on `documents` too, to bring a version back as an edit that can be undone);
 `protocol` rests on `agents`, `definitions`, `documents`, `notes`,
-`review`, `tasks` and `workspace`, and `tool_server` on `agents`, `definitions` and `workspace`.
+`review`, `tasks` and `workspace`, and `tool_server` on `agents`, `definitions`, `documents` and `workspace`.
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
@@ -621,9 +623,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   line back, and closes the session when the connection ends. `answer_message` takes a session and
   one line and gives a reply or nothing, so tests need no socket. A tool call goes through
   `agents::may_call`, then one command or query of `workspace` with `Author::Session(n)`, or a search
-  in the list of `definitions`. The twelve
+  in the list of `definitions`, or a command or query of `documents` with the name of the session. The fifteen
   tools are `find`, `search`, `nodes`, `read_node`, `replace_node`, `insert_node`, `delete_node`, `create_file`,
-  `delete_file`, `rename_file`, `save_file` and `unsaved_files`. It holds no
+  `delete_file`, `rename_file`, `save_file`, `unsaved_files`, `blocks`, `add_blocks` and `remove_blocks`. It holds no
   rule about code: a refusal is `workspace`'s, put in words for an agent. The server's name is
   `sorcerer`, so Claude Code shows the tools as `mcp__sorcerer__nodes` and so on.
   - `find` (definitions or files by a name) and `search` (lines by a text) look in the whole repository, unsaved changes
@@ -633,6 +635,11 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
     character, is shown as `�`, so no text of a file looks like a row. The files that could not be read are named, three
     at most. Each definition has its node id, which `read_node` takes, and lines in no definition come with an example of
     the `lines` to give to `nodes`. A text with a line end is refused.
+  - `blocks`, `add_blocks` and `remove_blocks` (`call_buffer_tool.rs`) list and change what the person's buffer shows,
+    the document `main`, and no file. An agent of a question has the first two. An answer has a row for each block that
+    was named, in that order, and says for each refusal what to do next; the call is an error only where each was refused.
+    `blocks` lists 200 at most. A file that Git ignores is refused before it is opened. The document of the notes cannot
+    be named, and a block of the editor's own files in `main` is neither listed, counted nor taken out.
   - A refusal is an ordinary answer with `isError` set. `arguments` that is not an object, and an
     unknown tool, are the MCP error -32602; a line that is not JSON is -32700; a line that is
     not a request (a `result` with no `method`, say) is -32600; any other method with an id is
@@ -704,8 +711,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   the default name is `main`, and the core holds an empty `main` from the start, so `document`
   and `add` work on a fresh core before any window has watched it), `add_block` (a node, checked
   as `replace_node` checks one, or a whole file as it is now, at the `top`, at the `bottom` or `below` a block),
-  `shrink_block`, `remove_block`, `remove_all_blocks`, `delete_definition`, and the queries `document_text`,
-  `definition_in_block` and `nodes_to_add`. The
+  `shrink_block`, `remove_block`, `remove_all_blocks`, `delete_definition`, for an agent `add_blocks` and
+  `remove_blocks`, and `wait_for_told` and `end_told` for the thread that passes on what those tell, and the queries
+  `document_text`, `definition_in_block` and `nodes_to_add`. The
   last lists the nodes of a file that a person may add, to any depth, each with the block that shows some of it. Any
   other name is `no_such_document` until `watch` opens it. `add_block` opens the block's file and it stays open, so that
   a change of the disk to it can be told of too.
@@ -732,6 +740,18 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   change of the list, told of once, and one group of the history, so one undo shows them all again, each at its place.
   In a document with no shown block it does nothing. All that is said below of `remove_block`, its request, its push and
   what the view does after it, holds for this one. A block that is lost at the undo stays away, as any other.
+- **An agent changes the list too**, with `add_blocks` and `remove_blocks`, 1 to 20 blocks in a call. Each one named is
+  answered for itself, and the call is one change of the list, told of once with the agent's name.
+  - A new block keeps who brought it and why (`Brought`: the session, its name, and one line of 1 to 120 characters). A
+    block that a person added has none, nor has the part that a finding divides off. A block that is shown already stays
+    as it is.
+  - An agent's add never has a shown block go away: where one shows a part of the lines it is refused
+    (`BlocksInside::AreInTheWay`). A person's add goes on having those go away.
+  - All that one agent does until a person does something is one group (`Step::ByAnAgent`), so one undo takes it back:
+    what it brought goes, and what it took out is shown again. What it brought and took out itself is in no group, and a
+    group left with nothing is dropped, so no undo does nothing.
+  - Such a group forgets no group that was undone, and a person goes on typing in their own group below it.
+  - The document is `main`, as the tools name no other. The files are opened with no lock held, as for `add_block`.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
   changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
   what is to be told in one line, while it holds the documents' lock, and the line has the order in which
@@ -880,8 +900,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 - **The documents are kept between two runs of the core**, in `sorcerer-ide/documents.json` in the Git folder
   of the working tree, which Git does not track. (A worktree's `.git` is a file that names its folder. It is
   read, and no process is started.) For each document it holds the next block number and the blocks in order:
-  number, file, lines, and what the node is found by, which is kind, first line, hash and ranks. It holds no
-  text of a file beyond that first line, and no undo groups.
+  number, file, lines, what the node is found by, which is kind, first line, hash and ranks, and who brought the block
+  and why, where that was an agent. It holds no
+  text of a file beyond that first line, no undo groups and no session of an agent, as another run gives its number to
+  another. That is the format 2. One of format 1, which has nobody who brought a block, is read too.
   - **When.** Every command that may change the list, a label or a hash ends with `keep_documents`, with the
     documents' lock free. It writes a temporary file, syncs it and renames it over the store, and does nothing
     when only lines moved. A hash or a rank that alone is another is written once the block's file has nothing
@@ -924,6 +946,11 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   whose number is no longer in `order`. `blocks_changed` goes to every connection that watches, also the one
   that added or removed the block, right after its reply. The reply to an undo or a redo names in `shown` the
   blocks it shows again, which `blocks_changed` then gives in full, and in `stayed_away` those it could not show.
+- **An agent on the wire.** A block that an agent brought has `brought` (`{"by":"task 1  show the clock","task":1,
+  "why":"reads the time"}`), where `task` is there while the task of its session is in the list of tasks. A
+  `blocks_changed` that came of an agent's call has the agent's name in `by`. The reply to an undo or a redo of an agent's
+  step names in `went` the blocks that it hid. Each of the three is left out where there is nothing to say, so an older
+  window reads on, and a newer one takes its absence for nothing.
 - **Deleting on the wire.** `definition_at` names a byte of a block as a typed edit does, and its reply has the
   definition around it or `null`:
   `{"file":…,"node":{…},"name":"now","word":"fn","lines":[35,37],"lines_hash":"…"}`. When the file
@@ -1012,6 +1039,11 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   event, or on that one file, which has had its turn in the round: the core says on standard error what it
   means for an open window, and goes on with the next. A guard ends the announcements once the core serves
   no more requests, which ends the thread, also while files still wait for their look.
+- **Passing on what an agent did to the list.** `add_blocks` and `remove_blocks` come by neither way: no window's
+  connection asks for them, and `workspace` announces nothing of them. The session's thread has no way to the windows, as
+  `tool_server` and `protocol` do not know each other. So a thread of its own in `src/main.rs` (`pass_agents_lists_on`)
+  waits in `wait_for_told` and calls `pass_told_on`. What it waits for is in the line itself, a `BlocksChanged` with a
+  name in `by`, so no wake is lost or too early. A guard calls `end_told` once the core serves no more.
 - **After a panic while an event is passed on**, a window would wait for ever for the number that is
   missing, and a block of a part of the file would be at a version that no later change starts from. So
   the thread calls `catch_up`, which takes every block through what it missed, tells nothing of that, and

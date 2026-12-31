@@ -1350,6 +1350,30 @@ fn an_agents_replace_appears_on_a_watching_connection() {
     core.ended_well();
 }
 
+/// No window's connection asks for what an agent shows, so the program's own thread tells of it.
+#[test]
+fn an_agents_block_appears_on_a_watching_connection() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let watched = repository.watching_main();
+    let mut bridge = repository.tools();
+    bridge.ask(&initialize());
+
+    let why = json!([{"file": A_PATH, "node": NOW, "why": "reads the time"}]);
+    let said = bridge.call(1, "add_blocks", json!({"blocks": why}));
+
+    assert!(said.contains("lines 35-37: added"), "{said}");
+    let Message::Push(Push::BlocksChanged { blocks, by, .. }) = next(&watched) else {
+        panic!("expected the push of a list");
+    };
+    let brought = blocks[0].brought.as_ref().unwrap();
+    assert_eq!(brought.why, "reads the time");
+    assert_eq!(by.as_ref(), Some(&brought.by));
+    drop(bridge);
+    repository.run(&["stop", "--discard"]);
+    core.ended_well();
+}
+
 /// The one test that runs the program's own look at the disk. The new text is renamed into its place, as
 /// many editors save, so that the file is never seen half written. While the disk is busy, or was just
 /// before the core started, macOS may never tell of a change, so the change is
@@ -1788,7 +1812,7 @@ fn a_store_that_cannot_be_read_is_said_once() {
         said,
         format!(
             "the kept documents could not be read and were set aside as {}: it has the format 0, and \
-             this core reads the format 1. The documents start empty.\n",
+             this core reads the format 2. The documents start empty.\n",
             set_aside.display()
         )
     );
@@ -1797,15 +1821,15 @@ fn a_store_that_cannot_be_read_is_said_once() {
 
 #[test]
 fn a_store_of_a_newer_core_is_said_once_and_left_where_it_is() {
-    let of_a_newer_core = "{\"format\":2,\"documents\":[]}";
+    let of_a_newer_core = "{\"format\":3,\"documents\":[]}";
     let (said, folder, _repository) = said_beside_a_store_of(of_a_newer_core);
 
     let store = folder.join("documents.json");
     assert_eq!(
         said,
         format!(
-            "the kept documents in {} are of a newer core: they have the format 2, and this core reads \
-             the format 1. They are left as they are. The documents start empty, and this core does not \
+            "the kept documents in {} are of a newer core: they have the format 3, and this core reads \
+             the format 2. They are left as they are. The documents start empty, and this core does not \
              keep them.\n",
             store.display()
         )

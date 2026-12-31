@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use crate::definitions::queries::find::FoundRows;
 use crate::definitions::{FoundLine, FoundRow, Rest, What};
 use crate::tool_server::Tool;
+use crate::tool_server::queries::buffer_text::{BufferAnswer, buffer_text};
 use crate::workspace::queries::nodes::NodesFound;
 use crate::workspace::queries::unsaved_files::UnsavedFile;
 use crate::workspace::{Author, Event, FilePath, NodeLine, NodeNow, ReadAgain, Refusal, short_id};
@@ -90,6 +91,8 @@ pub enum ToolOutcome {
     Saved { file: FilePath, events: Vec<Event> },
     /// The files with unsaved edits.
     Unsaved(Vec<UnsavedFile>),
+    /// What `blocks`, `add_blocks` or `remove_blocks` did.
+    Buffer(BufferAnswer),
     /// The session was not given this tool.
     NotAllowed(Tool),
     /// An argument that is missing, unknown or of the wrong type.
@@ -124,16 +127,21 @@ pub enum ArgumentFault {
     NotAKindToFind { given: String },
     /// `search` was given a text with a line end in it, which no line has.
     MoreThanOneLine,
+    /// `blocks` of `add_blocks` is not a list of a file, a node and a reason each.
+    NotCodeToShow,
+    /// `blocks` of `remove_blocks` is not a list of whole numbers.
+    NotBlockNumbers,
 }
 
 impl ToolOutcome {
     /// Whether the agent is told no: it is not allowed, its arguments are wrong, or the
     /// workspace refused. The text is then what to do next.
     pub fn is_refusal(&self) -> bool {
-        matches!(
-            self,
-            ToolOutcome::NotAllowed(_) | ToolOutcome::Faulty(_) | ToolOutcome::Refused(_)
-        )
+        match self {
+            ToolOutcome::NotAllowed(_) | ToolOutcome::Faulty(_) | ToolOutcome::Refused(_) => true,
+            ToolOutcome::Buffer(answer) => answer.is_refusal(),
+            _ => false,
+        }
     }
 }
 
@@ -169,6 +177,7 @@ pub fn tool_text(request: &ToolTextRequest<'_>) -> String {
         ToolOutcome::Renamed { file, to, .. } => format!("renamed {file} to {to}"),
         ToolOutcome::Saved { file, events } => saved_text(file, events),
         ToolOutcome::Unsaved(files) => unsaved_text(files),
+        ToolOutcome::Buffer(answer) => buffer_text(answer),
         ToolOutcome::NotAllowed(tool) => {
             format!("this session may not call `{}`.", tool.name())
         }
@@ -333,7 +342,7 @@ fn has_a_text_too_long(row: &FoundRow) -> bool {
     texts.chain(piece).any(is_too_long)
 }
 
-fn each_on_a_line(texts: impl Iterator<Item = String>) -> String {
+pub(super) fn each_on_a_line(texts: impl Iterator<Item = String>) -> String {
     texts.collect::<Vec<String>>().join("\n")
 }
 
@@ -428,7 +437,7 @@ fn lines_and_what_is_around_them(rows: &[FoundRow]) -> String {
 ///
 /// A file may have a character in it that begins a new line without being its line end, such as a lone `\r` or U+2028.
 /// What stands behind that would look like a row of the answer. So each of those is shown as `�`, and a tab as a blank.
-fn shown(text: &str) -> String {
+pub(super) fn shown(text: &str) -> String {
     let told = text
         .chars()
         .take(LONGEST_TOLD)
@@ -574,6 +583,14 @@ fn fault_text(fault: &ArgumentFault) -> String {
             let kinds = Tool::KINDS_TO_FIND.map(|kind| format!("`{kind}`"));
             format!("`what` is {}, and not `{given}`.", kinds.join(" or "))
         }
+        ArgumentFault::NotCodeToShow => {
+            "`blocks` must be a list such as [{\"file\": \"src/main.rs\", \"node\": \"106@5613ed51.76887934\", \
+             \"why\": \"reads the time\"}]. Each has `file` and `why`, and `node` for less than the whole file."
+                .to_string()
+        }
+        ArgumentFault::NotBlockNumbers => {
+            "`blocks` must be a list of block numbers, such as [3, 7].".to_string()
+        }
     }
 }
 
@@ -595,7 +612,7 @@ fn what_the_tool_takes(tool: Tool) -> String {
 
 /// The refusal in the words an agent needs: what happened and the call that goes on. Every
 /// variant is named, so a new one does not compile until it is placed here.
-fn refusal_text(refusal: &Refusal) -> String {
+pub(super) fn refusal_text(refusal: &Refusal) -> String {
     match refusal {
         Refusal::PathOutsideTheRoot { path } => format!(
             "`{path}` is not a path inside the repository. Give the path from its root, such as \

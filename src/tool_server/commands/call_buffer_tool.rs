@@ -1,0 +1,218 @@
+//! The `call_buffer_tool` command of the tool server feature: calls one of the three tools that list and change what the
+//! person's buffer shows. The buffer is the document `main`.
+
+use crate::agents::queries::name_of_session::name_of_session;
+use crate::documents::commands::add_blocks::{
+    AddBlocksRequest, AddedOrNot, BlockToAdd, add_blocks,
+};
+use crate::documents::commands::remove_blocks::{RemoveBlocksRequest, RemovedOrNot, remove_blocks};
+use crate::documents::queries::document_text::document_text;
+use crate::documents::{
+    AgentNamed, BlockNow, BlockNumber, DocumentName, DocumentsRefusal, Place, WasCut, Why,
+};
+use crate::tool_server::main::ToolServer;
+use crate::tool_server::queries::buffer_text::{BufferAnswer, Shown, ShownRow, WhyNotShown};
+use crate::workspace::queries::file_to_git::file_to_git;
+use crate::workspace::{Author, FilePath, Refusal, SessionNumber, ShortForm, ToGit};
+
+/// What the caller asks `call_buffer_tool` to do, as session `session`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallBufferToolRequest {
+    pub session: SessionNumber,
+    pub asked: AskedOfTheBuffer,
+}
+
+/// What an agent asks of the person's buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskedOfTheBuffer {
+    /// The tool `blocks`.
+    List,
+    /// The tool `add_blocks`.
+    Show(Vec<CodeToShow>),
+    /// The tool `remove_blocks`.
+    TakeOut(Vec<BlockNumber>),
+}
+
+/// One definition or whole file as an agent named it. Nothing of it is checked yet, so that one which is wrong is
+/// answered for itself and keeps none of the others away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeToShow {
+    pub file: String,
+    /// The id of the node. `None` is the whole file.
+    pub node: Option<String>,
+    pub why: String,
+}
+
+/// The `call_buffer_tool` command: lists the person's buffer, shows code in it, or takes blocks out. No file is changed,
+/// and no window is told by this thread: `wait_for_told` of the documents says so to the one that tells them.
+///
+/// It never leads out of the document `main`. A block there of a file that is the editor's own is not named, not
+/// counted and not taken out, and no such file is shown: those are the person's.
+///
+/// Session 3, which said no name, shows `now` with the reason `reads the time`. The new block is the last one, and
+/// says that `session 3` brought it.
+pub fn call_buffer_tool(tool_server: &ToolServer, request: &CallBufferToolRequest) -> BufferAnswer {
+    let agent = agent_named(tool_server, request.session);
+    let answered = match &request.asked {
+        AskedOfTheBuffer::List => blocks_for_an_agent(tool_server).map(BufferAnswer::Listed),
+        AskedOfTheBuffer::Show(named) => show(tool_server, agent, named),
+        AskedOfTheBuffer::TakeOut(blocks) => take_out(tool_server, agent, blocks),
+    };
+    answered.unwrap_or_else(BufferAnswer::Refused)
+}
+
+fn agent_named(tool_server: &ToolServer, session: SessionNumber) -> AgentNamed {
+    let name = name_of_session(&tool_server.agents, session);
+    AgentNamed {
+        session,
+        name: name.unwrap_or_else(|| Author::Session(session).to_string()),
+    }
+}
+
+/// The blocks of `main`, top first, without those of the editor's own files.
+fn blocks_for_an_agent(tool_server: &ToolServer) -> Result<Vec<BlockNow>, DocumentsRefusal> {
+    let mut blocks = document_text(&tool_server.documents, &DocumentName::main())?.blocks;
+    blocks.retain(|block| !block.file.is_the_editors_own());
+    Ok(blocks)
+}
+
+// --- showing code ---
+
+/// Each that can be shown is added in one command, and each that cannot keeps its place in the answer.
+fn show(
+    tool_server: &ToolServer,
+    agent: AgentNamed,
+    named: &[CodeToShow],
+) -> Result<BufferAnswer, DocumentsRefusal> {
+    let checked: Vec<Result<Checked, WhyNotShown>> = named
+        .iter()
+        .map(|code| checked(tool_server, code))
+        .collect();
+    let blocks: Vec<BlockToAdd> = checked
+        .iter()
+        .flatten()
+        .map(|it| it.block.clone())
+        .collect();
+    let added = if blocks.is_empty() && !named.is_empty() {
+        Vec::new()
+    } else {
+        let request = AddBlocksRequest {
+            document: DocumentName::main(),
+            agent,
+            blocks,
+            place: Place::Bottom,
+        };
+        add_blocks(&tool_server.documents, &request)?
+    };
+    Ok(BufferAnswer::Shown {
+        rows: rows_in_the_order_named(named, checked, added),
+        in_the_buffer: blocks_for_an_agent(tool_server)?.len(),
+    })
+}
+
+/// One that may be shown, and whether its reason was cut.
+struct Checked {
+    block: BlockToAdd,
+    why_was_cut: WasCut,
+}
+
+fn checked(tool_server: &ToolServer, code: &CodeToShow) -> Result<Checked, WhyNotShown> {
+    let file = path_for_an_agent(&code.file)?;
+    let node = match &code.node {
+        Some(id) => Some(
+            ShortForm::parse(id)
+                .and_then(|form| form.held().ok())
+                .ok_or(WhyNotShown::NotANodeId)?,
+        ),
+        None => None,
+    };
+    let (why, why_was_cut) = Why::read(&code.why)?;
+    // Before the file is opened: the workspace holds each file that it has opened from then on.
+    if file_to_git(&tool_server.workspace, &file)? == Some(ToGit::Ignored) {
+        return Err(WhyNotShown::Ignored);
+    }
+    Ok(Checked {
+        block: BlockToAdd { file, node, why },
+        why_was_cut,
+    })
+}
+
+fn path_for_an_agent(given: &str) -> Result<FilePath, Refusal> {
+    let path = FilePath::new(given)?;
+    if path.is_the_editors_own() {
+        return Err(Refusal::EditorsOwn { path });
+    }
+    Ok(path)
+}
+
+/// A row for each that was named. `added` has the answers for those that were `checked` well, in the same order.
+fn rows_in_the_order_named(
+    named: &[CodeToShow],
+    checked: Vec<Result<Checked, WhyNotShown>>,
+    added: Vec<AddedOrNot>,
+) -> Vec<ShownRow> {
+    let mut added = added.into_iter();
+    let became = |checked: Result<Checked, WhyNotShown>| {
+        let why_was_cut = checked?.why_was_cut;
+        match added.next() {
+            Some(AddedOrNot::Added(block)) => Ok(Shown::Added { block, why_was_cut }),
+            Some(AddedOrNot::ShownAlready(block)) => Ok(Shown::Already(block)),
+            Some(AddedOrNot::Refused(refusal)) => Err(refusal.into()),
+            None => Err(DocumentsRefusal::NoBlocksNamed.into()),
+        }
+    };
+    let outcomes: Vec<Result<Shown, WhyNotShown>> = checked.into_iter().map(became).collect();
+    named
+        .iter()
+        .zip(outcomes)
+        .map(|(code, became)| ShownRow {
+            file: code.file.clone(),
+            node: code.node.clone(),
+            became,
+        })
+        .collect()
+}
+
+// --- taking blocks out ---
+
+/// A block of the editor's own files is refused as one that is not there, below the others.
+fn take_out(
+    tool_server: &ToolServer,
+    agent: AgentNamed,
+    blocks: &[BlockNumber],
+) -> Result<BufferAnswer, DocumentsRefusal> {
+    let the_editors_own = blocks_of_the_editors_own(tool_server)?;
+    let (hidden, for_an_agent): (Vec<BlockNumber>, Vec<BlockNumber>) = blocks
+        .iter()
+        .partition(|block| the_editors_own.contains(block));
+    let mut rows = if for_an_agent.is_empty() && !hidden.is_empty() {
+        Vec::new()
+    } else {
+        let request = RemoveBlocksRequest {
+            document: DocumentName::main(),
+            agent,
+            blocks: for_an_agent,
+        };
+        remove_blocks(&tool_server.documents, &request)?
+    };
+    rows.extend(hidden.into_iter().map(no_such_block));
+    Ok(BufferAnswer::TakenOut {
+        rows,
+        in_the_buffer: blocks_for_an_agent(tool_server)?.len(),
+    })
+}
+
+fn blocks_of_the_editors_own(
+    tool_server: &ToolServer,
+) -> Result<Vec<BlockNumber>, DocumentsRefusal> {
+    let document = document_text(&tool_server.documents, &DocumentName::main())?;
+    let own = document
+        .blocks
+        .iter()
+        .filter(|block| block.file.is_the_editors_own());
+    Ok(own.map(|block| block.number).collect())
+}
+
+fn no_such_block(block: BlockNumber) -> RemovedOrNot {
+    RemovedOrNot::Refused(DocumentsRefusal::NoSuchBlock { block })
+}

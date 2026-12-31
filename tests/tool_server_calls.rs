@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use sorcerer_ide::agents::Grant;
 use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
 use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::tool_server::Tool;
 use sorcerer_ide::tool_server::commands::call_tool::{CallToolRequest, ToolAnswer, call_tool};
@@ -68,7 +69,13 @@ fn room_granting(tools: &[&str]) -> Room {
     let clock = Arc::new(MovedClock::at_seconds(1_000));
     let agents = Arc::new(Agents::in_memory(clock as Arc<_>));
     let definitions = definitions_nobody_reads(&workspace);
-    let server = ToolServer::in_memory(Arc::clone(&workspace), Arc::clone(&agents), definitions);
+    let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    let server = ToolServer::in_memory(
+        Arc::clone(&workspace),
+        Arc::clone(&agents),
+        definitions,
+        documents,
+    );
     let session = open_with(&agents, tools);
     Room {
         server,

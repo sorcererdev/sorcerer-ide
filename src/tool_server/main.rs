@@ -3,7 +3,8 @@
 //!
 //! [`ToolServer`] is the feature as its commands and queries take it, as their first
 //! argument: the workspace each tool reads and changes, the agents that say which session may
-//! call which tool, the list that a search looks in, the link that carries each session's lines,
+//! call which tool, the list that a search looks in, the documents that the person's buffer is one of, the link that
+//! carries each session's lines,
 //! and the program that started this
 //! process, for a bridge. The ways of building it say which adapters are used: the program's
 //! `main.rs` calls [`ToolServer::real`], a test calls [`ToolServer::in_memory`], or
@@ -14,6 +15,7 @@ use std::sync::Arc;
 
 use crate::agents::main::Agents;
 use crate::definitions::main::Definitions;
+use crate::documents::main::Documents;
 
 use crate::platform::ports::core_sockets::CoreSockets;
 use crate::tool_server::internals::adapters::in_memory_parent_program::InMemoryParentProgram;
@@ -35,6 +37,8 @@ pub struct ToolServer {
     pub(super) agents: Arc<Agents>,
     /// The list of the repository, which `find` and `search` look in.
     pub(super) definitions: Arc<Definitions>,
+    /// The documents. The tools of the person's buffer list and change what `main` shows.
+    pub(super) documents: Arc<Documents>,
     // The ports, each filled by `real` and `in_memory` below.
     pub(super) parent_program: Arc<dyn ParentProgram>,
     pub(super) session_link: Arc<dyn SessionLink>,
@@ -53,12 +57,14 @@ impl ToolServer {
         workspace: Arc<Workspace>,
         agents: Arc<Agents>,
         definitions: Arc<Definitions>,
+        documents: Arc<Documents>,
         sockets: Arc<dyn CoreSockets>,
     ) -> Self {
         Self {
             workspace,
             agents,
             definitions,
+            documents,
             // Each port's real adapter.
             parent_program: Arc::new(ParentProcess::noted_now()),
             session_link: Arc::new(SocketSessionLink::over(sockets)),
@@ -72,8 +78,9 @@ impl ToolServer {
         workspace: Arc<Workspace>,
         agents: Arc<Agents>,
         definitions: Arc<Definitions>,
+        documents: Arc<Documents>,
     ) -> Self {
-        Self::in_memory_with_sessions(workspace, agents, definitions).0
+        Self::in_memory_with_sessions(workspace, agents, definitions, documents).0
     }
 
     /// The feature as [`ToolServer::in_memory`] builds it, and the agents' ends of its link, from
@@ -82,6 +89,7 @@ impl ToolServer {
         workspace: Arc<Workspace>,
         agents: Arc<Agents>,
         definitions: Arc<Definitions>,
+        documents: Arc<Documents>,
     ) -> (Self, TestSessions) {
         let clients = TestSessions {
             link: Arc::default(),
@@ -91,6 +99,7 @@ impl ToolServer {
             workspace,
             agents,
             definitions,
+            documents,
             // Each port's in-memory double.
             parent_program: Arc::clone(&clients.parent_program) as Arc<dyn ParentProgram>,
             session_link: Arc::clone(&clients.link) as Arc<dyn SessionLink>,

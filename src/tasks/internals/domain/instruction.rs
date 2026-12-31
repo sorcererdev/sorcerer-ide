@@ -19,18 +19,21 @@ You work on one task in a repository of code. A person gave it to you in their e
 `sorcerer` server and no others: find code with `search` and `find`, list the nodes of a file with `nodes`, and read \
 one with `read_node`. If the repository has a CLAUDE.md or an AGENTS.md at its root, read it first with these tools and \
 follow it. The person or another agent may have edited the code since, and only the tools show edits that are not \
-saved. You cannot run programs or tests. Nobody answers questions while you work.";
+saved. The person reads code in a buffer of blocks, each a definition or a file. `blocks` lists it, and `add_blocks` \
+puts code there with a few words that say why. Do not show what you only read to find your way. You cannot run programs \
+or tests. Nobody answers questions while you work.";
 
 /// What an agent is told next that is to change something.
 const HOW_TO_CHANGE: &str = "\
 Change files only through these tools, and read the code before you change it. The person reviews each change that you \
-make, so change only what the task needs. When you need to know something, end with that question; else end with one or \
-two sentences that say what you did.";
+make, so change only what the task needs. When the task is to show code, show it and change no file. `remove_blocks` \
+takes blocks out of the buffer: do that only when the task asks for it. When you need to know something, end with that \
+question; else end with one or two sentences that say what you did.";
 
 /// The same for one that is to answer.
 const HOW_TO_ANSWER: &str = "\
-You were asked a question, so change no file: the tools that change one are refused. End with the answer, in plain text \
-and short. It is written into the person's notes.";
+You were asked a question, so change no file: the tools that change one are refused. Show the code that your answer \
+speaks of with `add_blocks`. End with the answer, in plain text and short. It is written into the person's notes.";
 
 /// The instruction of a task: 1 to 4,096 bytes, not only blanks.
 #[derive(Clone, Debug, PartialEq, Eq)]

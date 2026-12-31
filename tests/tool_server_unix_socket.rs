@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::queries::sessions::sessions;
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::{Connection, CoreSocket, CoreSockets};
 use sorcerer_ide::tool_server::commands::stop_serving::stop_serving;
@@ -45,10 +46,12 @@ fn room() -> Room {
     ));
     let workspace = Arc::new(workspace);
     let definitions = definitions_nobody_reads(&workspace);
+    let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
     let server = ToolServer::real(
         workspace,
         Arc::clone(&agents),
         definitions,
+        documents,
         Arc::clone(&sockets) as Arc<dyn CoreSockets>,
     );
     Room {

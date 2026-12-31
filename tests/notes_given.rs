@@ -13,6 +13,7 @@ use sorcerer_ide::notes::commands::give_at_code::give_at_code;
 use sorcerer_ide::notes::commands::write_ends::write_ends;
 use sorcerer_ide::tasks::commands::give_task::{GiveTaskRequest, give_task};
 use sorcerer_ide::tasks::{Asked, Noted, State, Task, TasksRefusal};
+use sorcerer_ide::tool_server::Tool;
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{Author, Event};
 use std::thread;
@@ -51,6 +52,19 @@ fn a_question_is_given_with_the_reading_tools_only() {
     let arguments = core.tasks.programs.started()[0].arguments.join(" ");
     assert!(arguments.contains("mcp__sorcerer__nodes"), "{arguments}");
     assert!(!arguments.contains("replace_node"), "{arguments}");
+}
+
+#[test]
+fn a_question_may_show_code_and_not_take_any_away() {
+    let may = Tool::READING;
+    assert!(may.contains(&Tool::Blocks) && may.contains(&Tool::AddBlocks));
+    assert!(!may.contains(&Tool::RemoveBlocks));
+
+    let core = NotesCore::with(QUESTION);
+    core.gives("who reads it");
+    let told = &core.tasks.programs.started()[0].input;
+    assert!(told.contains("Show the code that your answer speaks of with `add_blocks`."));
+    assert!(!told.contains("remove_blocks"), "{told}");
 }
 
 #[test]

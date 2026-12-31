@@ -14,6 +14,7 @@ use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::queries::name_of_session::name_of_session;
 use sorcerer_ide::agents::queries::session_of_ticket::session_of_ticket;
 use sorcerer_ide::agents::queries::sessions::sessions;
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::refused_core_sockets::RefusedCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSocketsError;
 use sorcerer_ide::tool_server::commands::bridge::bridge;
@@ -21,7 +22,7 @@ use sorcerer_ide::tool_server::commands::listen_for_sessions::listen_for_session
 use sorcerer_ide::tool_server::commands::serve_tools::serve_tools;
 use sorcerer_ide::tool_server::commands::stop_serving::stop_serving;
 use sorcerer_ide::tool_server::main::{TestSession, TestSessions, ToolServer};
-use sorcerer_ide::tool_server::{BridgeEnd, ToolsLinkError};
+use sorcerer_ide::tool_server::{BridgeEnd, Tool, ToolsLinkError};
 use sorcerer_ide::workspace::SessionNumber;
 use sorcerer_ide::workspace::main::Workspace;
 use support::{MovedClock, definitions_nobody_reads, while_serving};
@@ -43,8 +44,9 @@ fn room() -> Room {
     let agents = agents();
     let workspace = Arc::new(workspace);
     let definitions = definitions_nobody_reads(&workspace);
+    let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
     let (server, clients) =
-        ToolServer::in_memory_with_sessions(workspace, Arc::clone(&agents), definitions);
+        ToolServer::in_memory_with_sessions(workspace, Arc::clone(&agents), definitions, documents);
     Room {
         server,
         agents,
@@ -135,7 +137,7 @@ fn closing_one_ends_that_session() {
 }
 
 #[test]
-fn a_session_may_call_all_ten_tools() {
+fn a_session_joined_by_hand_may_call_every_tool() {
     let room = room();
 
     let listed = while_serving(&room.server, |_| {
@@ -151,23 +153,7 @@ fn a_session_may_call_all_ten_tools() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        names,
-        [
-            "find",
-            "search",
-            "nodes",
-            "read_node",
-            "replace_node",
-            "insert_node",
-            "delete_node",
-            "create_file",
-            "delete_file",
-            "rename_file",
-            "save_file",
-            "unsaved_files",
-        ]
-    );
+    assert_eq!(names, Tool::ALL.map(Tool::name));
 }
 
 #[test]
@@ -308,7 +294,8 @@ fn a_refusal_of_the_sockets_reaches_the_caller() {
         let sockets = Arc::new(RefusedCoreSockets::with(refusal));
         let workspace = Arc::new(workspace);
         let definitions = definitions_nobody_reads(&workspace);
-        let server = ToolServer::real(workspace, agents(), definitions, sockets);
+        let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+        let server = ToolServer::real(workspace, agents(), definitions, documents, sockets);
 
         assert_eq!(listen_for_sessions(&server).err(), Some(expected.clone()));
         assert_eq!(bridge(&server, None), Err(expected));

@@ -4,7 +4,9 @@
 mod support;
 
 use sorcerer_ide::documents::commands::add_blocks::{AddedOrNot, MOST_BLOCKS_IN_A_CALL};
+use sorcerer_ide::documents::commands::end_told::end_told;
 use sorcerer_ide::documents::commands::remove_blocks::RemovedOrNot;
+use sorcerer_ide::documents::commands::wait_for_told::wait_for_told;
 use sorcerer_ide::documents::{
     BlockNow, BlockNumber, DocumentEvent, DocumentsRefusal, GroupNumber, InGroup, WasCut, Why,
 };
@@ -487,4 +489,52 @@ fn a_brought_block_that_is_divided_goes_whole() {
         core.redo();
         assert_eq!(core.order(), [1, 2, 3]);
     }
+}
+
+#[test]
+fn wait_for_told_returns_for_an_agent_s_call_until_it_was_told() {
+    let core = with_at();
+    core.agent_adds(&[READS]);
+    core.agent_takes_out(&[1]);
+
+    assert_eq!(wait_for_told(&core.documents), Some(()));
+    let told_of = told(&core.documents);
+
+    let lists = told_of.iter().filter(|event| is_by_an_agent(event));
+    assert_eq!(lists.count(), 2, "one `tell` has both");
+    end_told(&core.documents);
+    assert_eq!(wait_for_told(&core.documents), None);
+}
+
+fn is_by_an_agent(event: &DocumentEvent) -> bool {
+    matches!(event, DocumentEvent::BlocksChanged { by: Some(_), .. })
+}
+
+#[test]
+fn an_agent_s_call_wakes_the_one_that_waits_and_a_person_s_does_not() {
+    let core = with_at();
+    std::thread::scope(|scope| {
+        let waits = scope.spawn(|| {
+            let woken = wait_for_told(&core.documents);
+            (woken, told(&core.documents))
+        });
+        core.add(A_PATH, FN_NOW);
+        core.agent_adds(&[HOLDS]);
+        let (woken, told_of) = waits.join().unwrap();
+        assert_eq!(woken, Some(()));
+        assert!(
+            told_of.iter().any(is_by_an_agent),
+            "it was not woken before the agent's call"
+        );
+    });
+}
+
+#[test]
+fn end_told_ends_a_wait_that_goes_on() {
+    let core = with_at();
+    std::thread::scope(|scope| {
+        let waits = scope.spawn(|| wait_for_told(&core.documents));
+        end_told(&core.documents);
+        assert_eq!(waits.join().unwrap(), None);
+    });
 }

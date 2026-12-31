@@ -1,7 +1,7 @@
 //! The documents, by name, behind the feature's own lock, and the line of what waits to be told of them.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::kernel::hash::Version;
 use crate::workspace::{Author, ChangeMade, FilePath};
@@ -24,10 +24,16 @@ use super::refusal::DocumentsRefusal;
 /// What is to be told of the documents is put in line under the same lock, so the line has the order in
 /// which things happened. `telling` is held while a part of the line is handed over
 /// ([`HeldDocuments::tell`]). It is taken before the documents' lock, and never while that is held.
+///
+/// What an agent's call puts in line is passed on by nobody who called, so one thread waits for that
+/// ([`HeldDocuments::wait_for_an_agents_change`]). What it waits for is in the line itself, so no wake comes too early
+/// and none is missed.
 #[derive(Debug, Default)]
 pub struct HeldDocuments {
     held: Mutex<Held>,
     telling: Mutex<()>,
+    /// Woken each time that a command put something in line, and when the waiting ends.
+    line_changed: Condvar,
 }
 
 /// What is behind the documents' lock.
@@ -36,6 +42,8 @@ struct Held {
     documents: BTreeMap<DocumentName, Document>,
     /// What nobody was told of yet, oldest first.
     to_tell: Vec<DocumentEvent>,
+    /// Whether nobody is to wait for the line any more.
+    waiting_ended: bool,
 }
 
 /// What a command made of a document: the document to keep, what is told of that, and what the command
@@ -115,13 +123,16 @@ impl HeldDocuments {
         change: impl FnOnce(&Document) -> Result<Changed<T>, DocumentsRefusal>,
     ) -> Result<T, DocumentsRefusal> {
         let mut held = self.locked();
-        let Held { documents, to_tell } = &mut *held;
+        let Held {
+            documents, to_tell, ..
+        } = &mut *held;
         let document = documents
             .get_mut(name)
             .ok_or_else(|| no_such_document(name))?;
         let changed = change(document)?;
         *document = changed.document;
         put_in_line(document, changed.tells, to_tell);
+        self.line_changed.notify_all();
         Ok(changed.outcome)
     }
 
@@ -140,7 +151,9 @@ impl HeldDocuments {
         follow: fn(Made) -> Changed<T>,
     ) -> Result<T, DocumentsRefusal> {
         let mut held = self.locked();
-        let Held { documents, to_tell } = &mut *held;
+        let Held {
+            documents, to_tell, ..
+        } = &mut *held;
         let document = documents
             .get_mut(name)
             .ok_or_else(|| no_such_document(name))?;
@@ -252,7 +265,9 @@ impl HeldDocuments {
         change: impl Fn(&DocumentName, &Document) -> Option<(Document, Vec<DocumentEvent>)>,
     ) {
         let mut held = self.locked();
-        let Held { documents, to_tell } = &mut *held;
+        let Held {
+            documents, to_tell, ..
+        } = &mut *held;
         let with_a_block = documents
             .iter_mut()
             .filter(|(_, document)| document.has_a_block_of(file));
@@ -295,6 +310,24 @@ impl HeldDocuments {
         give(line);
     }
 
+    /// Blocks until the line has a list that an agent's call changed. `None` once [`HeldDocuments::end_the_waiting`] was
+    /// called.
+    pub fn wait_for_an_agents_change(&self) -> Option<()> {
+        let nothing_yet =
+            |held: &mut Held| !held.waiting_ended && !held.to_tell.iter().any(is_by_an_agent);
+        let held = self
+            .line_changed
+            .wait_while(self.locked(), nothing_yet)
+            .unwrap_or_else(PoisonError::into_inner);
+        (!held.waiting_ended).then_some(())
+    }
+
+    /// Has a [`HeldDocuments::wait_for_an_agents_change`] that blocks return, and each later one at once.
+    pub fn end_the_waiting(&self) {
+        self.locked().waiting_ended = true;
+        self.line_changed.notify_all();
+    }
+
     /// A poisoned lock is taken over: a panic while holding it leaves the documents whole, as
     /// each change puts one whole document in place of another.
     fn locked(&self) -> MutexGuard<'_, Held> {
@@ -304,6 +337,10 @@ impl HeldDocuments {
 
 fn no_such_document(name: &DocumentName) -> DocumentsRefusal {
     DocumentsRefusal::NoSuchDocument { name: name.clone() }
+}
+
+fn is_by_an_agent(event: &DocumentEvent) -> bool {
+    matches!(event, DocumentEvent::BlocksChanged { by: Some(_), .. })
 }
 
 /// Puts what is `told` of `document` in line, and gives each event that tells of its list the next number.

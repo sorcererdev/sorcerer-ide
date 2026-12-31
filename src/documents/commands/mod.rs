@@ -6,6 +6,7 @@ pub mod add_block;
 pub mod add_blocks;
 pub mod catch_up;
 pub mod delete_definition;
+pub mod end_told;
 pub mod find_again;
 pub mod follow_changes;
 pub mod keep_documents;
@@ -21,4 +22,5 @@ pub mod tell;
 pub mod type_in_blocks;
 pub mod type_in_files;
 pub mod undo;
+pub mod wait_for_told;
 // spellbook:end files-of-a-folder

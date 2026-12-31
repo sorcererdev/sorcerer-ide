@@ -31,9 +31,11 @@ use sorcerer_ide::definitions::commands::{
 };
 use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::documents::commands::catch_up::catch_up;
+use sorcerer_ide::documents::commands::end_told::end_told;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::commands::restore_documents::restore_documents;
+use sorcerer_ide::documents::commands::wait_for_told::wait_for_told;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::history::commands::{
     end_recording::end_recording, end_the_round::end_the_round,
@@ -155,11 +157,13 @@ fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
         };
         let _events_end_too = EndsEventsWhenDropped(&ways_in.announced);
         let _readings_end_too = EndsReadingsWhenDropped(&ways_in.definitions);
+        let _agents_lists_end_too = EndsAgentsListsWhenDropped(&ways_in.documents);
         // It is dropped before the others: no agent is left without the core that it works with.
         let _tasks_end_first = EndsTasksWhenDropped(&ways_in.tasks);
         scope.spawn(|| serve_agents(&ways_in.tool_server, &sessions));
         scope.spawn(|| pass_events_on(ways_in));
         scope.spawn(|| pass_tasks_on(ways_in));
+        scope.spawn(|| pass_agents_lists_on(ways_in));
         scope.spawn(|| read_when_asked(ways_in));
         serve(&ways_in.protocol, requests).map_err(|error| link_error_text(&error))
     })
@@ -249,6 +253,24 @@ fn pass_tasks_on(ways_in: &WaysIn) {
     while wait_for_news(&ways_in.tasks).is_some() {
         going_on_after_a_panic(|| write_ends(&notes), tasks_not_told_text);
         going_on_after_a_panic(|| push_tasks(&ways_in.protocol), tasks_not_told_text);
+    }
+}
+
+/// Has a `wait_for_told` that blocks return when it is dropped.
+struct EndsAgentsListsWhenDropped<'a>(&'a Documents);
+
+impl Drop for EndsAgentsListsWhenDropped<'_> {
+    fn drop(&mut self) {
+        end_told(self.0);
+    }
+}
+
+/// Tells the windows each time that an agent changed what a document shows, until the core serves no more. The thread that
+/// serves the agent has no way to the windows, and never waits for one. After a panic every window has connected again.
+fn pass_agents_lists_on(ways_in: &WaysIn) {
+    while wait_for_told(&ways_in.documents).is_some() {
+        let tell = || pass_told_on(&ways_in.protocol);
+        going_on_after_a_panic(tell, agents_list_not_told_text);
     }
 }
 
@@ -556,6 +578,12 @@ fn tasks_not_told_text() -> String {
         .to_string()
 }
 
+fn agents_list_not_told_text() -> String {
+    "the core failed while it told the open windows of blocks that an agent brought or took out. No edit is lost: they \
+     connect again, and then show the list."
+        .to_string()
+}
+
 fn repository_not_read_text() -> String {
     "the core failed while it read the definitions of this repository. No edit is lost, but a search may miss some. \
      It reads them again when a window next gets the focus or opens a list, or when an agent next searches."
@@ -655,6 +683,7 @@ impl WaysIn {
                 Arc::clone(&workspace),
                 agents,
                 Arc::clone(&definitions),
+                Arc::clone(&documents),
                 sockets,
             ),
             workspace,

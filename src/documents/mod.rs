@@ -9,6 +9,8 @@ mod internals;
 pub mod main;
 pub mod queries;
 
+pub use commands::add_blocks::MOST_BLOCKS_IN_A_CALL;
+pub use commands::remove_blocks::RemovedOrNot;
 pub use internals::domain::adding::ByteInFile;
 pub use internals::domain::block::{BlockNow, BlockNumber, BlockState};
 pub use internals::domain::block_change::{BlockChange, BlockEdit};

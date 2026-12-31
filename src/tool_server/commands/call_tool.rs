@@ -9,7 +9,11 @@ use crate::agents::queries::may_call::{MayCallRequest, may_call};
 use crate::definitions::commands::wait_for_a_new_reading::wait_for_a_new_reading;
 use crate::definitions::queries::find::{FindRequest, find};
 use crate::definitions::{IgnoredFiles, What};
+use crate::documents::BlockNumber;
 use crate::tool_server::Tool;
+use crate::tool_server::commands::call_buffer_tool::{
+    AskedOfTheBuffer, CallBufferToolRequest, CodeToShow, call_buffer_tool,
+};
 use crate::tool_server::main::ToolServer;
 use crate::tool_server::queries::tool_text::{
     ArgumentFault, Narrowing, ToolOutcome, ToolTextRequest, tool_text,
@@ -104,6 +108,7 @@ fn events_of(outcome: &ToolOutcome) -> Vec<Event> {
         | ToolOutcome::Nodes { .. }
         | ToolOutcome::Read(_)
         | ToolOutcome::Unsaved(_)
+        | ToolOutcome::Buffer(_)
         | ToolOutcome::NotAllowed(_)
         | ToolOutcome::Faulty(_)
         | ToolOutcome::Refused(_) => Vec::new(),
@@ -129,6 +134,8 @@ enum Call {
         author: Author,
     },
     UnsavedFiles,
+    /// What the three tools of the person's buffer ask for.
+    Buffer(CallBufferToolRequest),
 }
 
 /// The call the arguments make, or the outcome that stops it: a fault in the arguments, or the
@@ -139,6 +146,12 @@ fn checked_call(request: &CallToolRequest) -> Result<Call, ToolOutcome> {
         arguments: &request.arguments,
     };
     let author = Author::Session(request.session);
+    let of_the_buffer = |asked| {
+        Call::Buffer(CallBufferToolRequest {
+            session: request.session,
+            asked,
+        })
+    };
     given.refuse_any_unknown()?;
     Ok(match request.tool {
         Tool::Find => Call::Find(FindRequest {
@@ -197,6 +210,9 @@ fn checked_call(request: &CallToolRequest) -> Result<Call, ToolOutcome> {
             author,
         },
         Tool::UnsavedFiles => Call::UnsavedFiles,
+        Tool::Blocks => of_the_buffer(AskedOfTheBuffer::List),
+        Tool::AddBlocks => of_the_buffer(AskedOfTheBuffer::Show(given.code_to_show()?)),
+        Tool::RemoveBlocks => of_the_buffer(AskedOfTheBuffer::TakeOut(given.block_numbers()?)),
     })
 }
 
@@ -320,6 +336,37 @@ impl Given<'_> {
             },
         }
     }
+
+    /// What `add_blocks` is to show. Whether a path, an id or a reason is a good one is answered for each by itself.
+    fn code_to_show(&self) -> Result<Vec<CodeToShow>, ToolOutcome> {
+        let not_that = || ToolOutcome::Faulty(ArgumentFault::NotCodeToShow);
+        let items = self.list("blocks")?.ok_or_else(not_that)?;
+        items
+            .iter()
+            .map(|item| code_to_show(item).ok_or_else(not_that))
+            .collect()
+    }
+
+    /// The numbers of the blocks that `remove_blocks` is to take out.
+    fn block_numbers(&self) -> Result<Vec<BlockNumber>, ToolOutcome> {
+        let not_that = || ToolOutcome::Faulty(ArgumentFault::NotBlockNumbers);
+        let items = self.list("blocks")?.ok_or_else(not_that)?;
+        items
+            .iter()
+            .map(|item| whole_number(item).map(BlockNumber).ok_or_else(not_that))
+            .collect()
+    }
+
+    /// The items of a required argument, or `None` where it is no list.
+    fn list(&self, name: &'static str) -> Result<Option<&Vec<Value>>, ToolOutcome> {
+        match self.arguments.get(name) {
+            None => Err(ToolOutcome::Faulty(ArgumentFault::Missing {
+                tool: self.tool,
+                argument: name,
+            })),
+            Some(value) => Ok(value.as_array()),
+        }
+    }
 }
 
 /// The node an id such as `106@5613ed51.76887934` names, or the fault that it is not an id.
@@ -348,17 +395,37 @@ fn two_whole_numbers(value: &Value) -> Option<(usize, usize)> {
 
 /// A line number: a whole number from 0 up, written with or without a `.0`.
 fn line_number(value: &Value) -> Option<usize> {
-    let whole = match value.as_u64() {
-        Some(whole) => whole,
-        None => whole_float(value.as_f64()?)?,
-    };
-    usize::try_from(whole).ok()
+    usize::try_from(whole_number(value)?).ok()
+}
+
+/// A whole number from 0 up, written with or without a `.0`.
+fn whole_number(value: &Value) -> Option<u64> {
+    match value.as_u64() {
+        Some(whole) => Some(whole),
+        None => whole_float(value.as_f64()?),
+    }
 }
 
 /// The number as a whole number from 0 up, or `None` when it has a fraction or is below 0.
 fn whole_float(number: f64) -> Option<u64> {
     let in_range = number >= 0.0 && number < u64::MAX as f64;
     (in_range && number.fract() == 0.0).then_some(number as u64)
+}
+
+/// One item of `add_blocks`: an object with the texts `file` and `why`, and `node` or not, and nothing else. A `node` of
+/// `null` or `""` is left out, as an agent fills in every argument of a schema.
+fn code_to_show(item: &Value) -> Option<CodeToShow> {
+    let given = item.as_object()?;
+    let is_known = |name: &String| ["file", "node", "why"].contains(&name.as_str());
+    let node = match given.get("node") {
+        None | Some(Value::Null) => None,
+        Some(id) => Some(id.as_str()?).filter(|id| !id.is_empty()),
+    };
+    given.keys().all(is_known).then_some(CodeToShow {
+        file: given.get("file")?.as_str()?.to_string(),
+        node: node.map(str::to_string),
+        why: given.get("why")?.as_str()?.to_string(),
+    })
 }
 
 // --- the workspace ---
@@ -428,6 +495,9 @@ impl Call {
             }
             Call::UnsavedFiles => unsaved_files(workspace)
                 .map(|unsaved| ToolOutcome::Unsaved(without_the_editors_own(unsaved))),
+            Call::Buffer(request) => {
+                Ok(ToolOutcome::Buffer(call_buffer_tool(tool_server, &request)))
+            }
         };
         done.unwrap_or_else(refused)
     }

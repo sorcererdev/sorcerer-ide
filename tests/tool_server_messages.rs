@@ -10,6 +10,7 @@ use sorcerer_ide::agents::Grant;
 use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::queries::sessions::sessions;
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::tool_server::commands::answer_message::answer_message;
 use sorcerer_ide::tool_server::main::ToolServer;
 use sorcerer_ide::tool_server::queries::tools_of_session::tools_of_session;
@@ -18,7 +19,7 @@ use sorcerer_ide::workspace::main::Workspace;
 use support::{A_PATH, MovedClock, VERSION_A, definitions_nobody_reads};
 
 const NOW_ID: &str = "106@5613ed51.76887934";
-const ALL_TOOLS: [&str; 12] = [
+const ALL_TOOLS: [&str; 15] = [
     "find",
     "search",
     "nodes",
@@ -31,6 +32,9 @@ const ALL_TOOLS: [&str; 12] = [
     "rename_file",
     "save_file",
     "unsaved_files",
+    "blocks",
+    "add_blocks",
+    "remove_blocks",
 ];
 /// The first line Claude Code 2.1.337 sent in the experiment of §8.
 const DISCOVER_PROBE: &str = r#"{"jsonrpc":"2.0","id":"server-discover-probe-1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude-code","title":"Claude Code","version":"2.1.337"}}}}"#;
@@ -52,7 +56,8 @@ fn room_granting(tools: &[&str]) -> Room {
     let agents = Arc::new(Agents::in_memory(clock as Arc<_>));
     let workspace = Arc::new(workspace);
     let definitions = definitions_nobody_reads(&workspace);
-    let server = ToolServer::in_memory(workspace, Arc::clone(&agents), definitions);
+    let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    let server = ToolServer::in_memory(workspace, Arc::clone(&agents), definitions, documents);
     let may_call = Grant::of(tools.iter().copied());
     let session = open_session(&agents, &OpenSessionRequest { may_call });
     Room {
@@ -403,6 +408,7 @@ Only the first line of a new text is indented for you: give every later line the
 Delete a node with `delete_node`, by the id you read. `delete_file` and `rename_file` act on the disk at once.
 When a call is refused, do what the refusal says.
 A change, or a new file, is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.
+The person reads code in a buffer of blocks. `blocks` lists it, `add_blocks` shows them code there with a few words that say why, and `remove_blocks` takes blocks out. None of the three changes a file.
 Paths are given from the repository's root.";
     let descriptions = [
         "Find definitions or files anywhere in the repository by a few letters of their name. Gives the node id of each definition, for `read_node`.",
@@ -417,6 +423,9 @@ Paths are given from the repository's root.";
         "Give a file a new path. It is renamed on the disk at once, and missing folders are made. It is refused if something is already there. Unsaved changes stay unsaved under the new name. The ids you hold go on working, unless the type of the file changes, as from `a.md` to `a.yaml`: then list the nodes again with `nodes`.",
         "Write one file's changes to the disk.",
         "The files with changes not yet on the disk, whoever made them.",
+        "The person's buffer: the blocks of code that they see, top first. Each has its number, file and lines, and who brought it and why where an agent did.",
+        "Show code to the person: up to 20 definitions or whole files, added at the bottom of their buffer in the order you give. For each give `file`, the `node` id as `find`, `search` or `nodes` gave it (leave it out for the whole file), and `why`: a few words for the person, at most 120 characters, that say why they should read it. It changes no file. Code that is shown already is not added again.",
+        "Take blocks out of the person's buffer, by the numbers that `blocks` and `add_blocks` give. It changes no file, and the person can undo it.",
     ];
 
     let initialized = room.reply(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
@@ -526,6 +535,56 @@ fn the_schemas_of_find_and_search() {
             },
             "required": ["text"],
             "additionalProperties": false,
+        })
+    );
+}
+
+#[test]
+fn the_schemas_of_the_three_tools_of_the_buffer() {
+    let room = room_granting(&["blocks", "add_blocks", "remove_blocks"]);
+
+    let listed = room.reply(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert_eq!(
+        tools[0]["inputSchema"],
+        json!({"type": "object", "properties": {}, "required": [], "additionalProperties": false})
+    );
+    let of_the_code = json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "file": {
+                    "type": "string",
+                    "description": "The file's path from the repository's root, such as src/main.rs.",
+                },
+                "node": {
+                    "type": "string",
+                    "description": "The whole id of the node, as `nodes` gives it, such as 106@5613ed51.76887934.",
+                },
+                "why": {
+                    "type": "string",
+                    "description": "Why the person should read it, in a few words.",
+                },
+            },
+            "required": ["file", "why"],
+            "additionalProperties": false,
+        },
+        "minItems": 1,
+        "maxItems": 20,
+        "description": "The code to show, 1 to 20 definitions or files.",
+    });
+    assert_eq!(tools[1]["inputSchema"]["properties"]["blocks"], of_the_code);
+    assert_eq!(tools[1]["inputSchema"]["required"], json!(["blocks"]));
+    assert_eq!(
+        tools[2]["inputSchema"]["properties"]["blocks"],
+        json!({
+            "type": "array",
+            "items": {"type": "integer"},
+            "minItems": 1,
+            "maxItems": 20,
+            "description": "The numbers of the blocks, 1 to 20 of them, such as [3, 7].",
         })
     );
 }

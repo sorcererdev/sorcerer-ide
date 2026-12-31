@@ -14,6 +14,7 @@ use sorcerer_ide::definitions::commands::end_readings::end_readings;
 use sorcerer_ide::definitions::commands::read_the_repository::read_the_repository;
 use sorcerer_ide::definitions::commands::wait_for_a_reading::wait_for_a_reading;
 use sorcerer_ide::definitions::main::Definitions;
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::tool_server::Tool;
 use sorcerer_ide::tool_server::commands::call_tool::{CallToolRequest, ToolAnswer, call_tool};
 use sorcerer_ide::tool_server::main::ToolServer;
@@ -44,7 +45,12 @@ fn in_a_room(test: impl FnOnce(&Room)) {
     let definitions = definitions_over(&workspace);
     let may_call = Grant::of(Tool::ALL.map(Tool::name));
     let session = open_session(&agents, &OpenSessionRequest { may_call });
-    let server = ToolServer::in_memory(Arc::clone(&workspace), agents, Arc::clone(&definitions));
+    let server = ToolServer::in_memory(
+        Arc::clone(&workspace),
+        agents,
+        Arc::clone(&definitions),
+        Arc::new(Documents::in_memory(Arc::clone(&workspace))),
+    );
     thread::scope(|scope| {
         let _ended = EndsTheThreadsWhenDropped {
             definitions: &definitions,
@@ -460,7 +466,8 @@ fn a_repository_that_was_never_read_says_that_there_may_be_more() {
         let may_call = Grant::of(["search"]);
         let session = open_session(&agents, &OpenSessionRequest { may_call });
         let definitions = support::definitions_nobody_reads(&workspace);
-        let server = ToolServer::in_memory(workspace, agents, definitions);
+        let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+        let server = ToolServer::in_memory(workspace, agents, definitions, documents);
         let room = Room {
             server: &server,
             disk: room.disk,
