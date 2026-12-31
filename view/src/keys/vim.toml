@@ -56,6 +56,7 @@ keys."l" = "move right"
 keys."w" = "move next_word_start"
 keys."space x" = { do = "remove_from_document", name = "remove this block" }
 keys."space X" = { do = "remove_all_from_document", name = "remove all blocks" }
+keys."space z" = { do = "whole_file", name = "the whole file, and back" }
 keys."space d" = { do = "delete_definition", name = "delete this definition" }
 keys."space t" = { do = "give_task", name = "give an agent a task" }
 keys."space r" = { do = "review", name = "review what agents changed" }

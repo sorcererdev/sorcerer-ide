@@ -22,6 +22,7 @@ use crate::selections::selection::Covered;
 use crate::selections::through_the_list::ThroughTheList;
 use crate::tree::{PathsDue, RowsAwaited};
 use crate::view::giving_a_task::{AboutATask, AskedAboutATask};
+use crate::whole_file_step::{LineKept, WholeFileStep};
 
 /// What the answer awaited is to.
 pub(crate) enum Asked {
@@ -63,6 +64,8 @@ pub(crate) enum Asked {
     Deleted,
     /// Something about what is to review.
     Review(ReviewStep),
+    /// The whole file of a block, or the blocks that it took the place of.
+    WholeFile(WholeFileStep),
 }
 
 /// What the action that paused a row wants of the core.
@@ -117,6 +120,8 @@ enum Wanted {
     Delete(DefinitionToDelete),
     /// Something about what is to review.
     Review(ReviewStep),
+    /// The whole file of a block, or the blocks that it took the place of.
+    WholeFile(WholeFileStep),
 }
 
 /// The way a change is turned: taken back, or made again.
@@ -176,6 +181,9 @@ pub(crate) struct Exchange {
     to_paste_over: Vec<Option<Covered>>,
     /// Where the heads go once the document has been read again.
     landings: Vec<Landing>,
+    /// The line of its file that the first head stays on when the document has been read again. The first of the landings
+    /// is for where no block has it.
+    line_kept: Option<LineKept>,
     /// The blocks that the person here had taken out last, or is having taken out. The core gives their numbers to no
     /// other block.
     taken_out: Vec<u64>,
@@ -339,6 +347,7 @@ impl Exchange {
                 Some((request_to_delete(document, definition), Asked::Deleted))
             }
             Some(Wanted::Review(step)) => Some((step.request(document), Asked::Review(step))),
+            Some(Wanted::WholeFile(step)) => Some((step.request(document), Asked::WholeFile(step))),
             None => None,
         }
     }
@@ -441,10 +450,12 @@ impl Exchange {
     pub(crate) fn is_adding_a_block(&self) -> bool {
         matches!(
             self.wanted,
-            Some(Wanted::Add { .. } | Wanted::Review(ReviewStep::Add { .. }))
+            Some(
+                Wanted::Add { .. } | Wanted::WholeFile(_) | Wanted::Review(ReviewStep::Add { .. })
+            )
         ) || matches!(
             self.awaited,
-            Some(Asked::Added { .. } | Asked::Review(ReviewStep::Add { .. }))
+            Some(Asked::Added { .. } | Asked::WholeFile(_) | Asked::Review(ReviewStep::Add { .. }))
         )
     }
 
@@ -529,6 +540,11 @@ impl Exchange {
         self.wanted = Some(Wanted::Review(step));
     }
 
+    /// Has the whole file of a block shown, or the blocks that it took the place of.
+    pub(crate) fn ask_for_the_whole_file(&mut self, step: WholeFileStep) {
+        self.wanted = Some(Wanted::WholeFile(step));
+    }
+
     /// Whether the answer to that is awaited. The document is read again after it, so what is told of meanwhile is
     /// passed over: the core tells of a block that goes at its own time, and the cursor is to go to one place.
     pub(crate) fn is_deleting(&self) -> bool {
@@ -584,6 +600,7 @@ impl Exchange {
                 | Wanted::Definition { .. }
                 | Wanted::AboutATask { .. }
                 | Wanted::Review(_)
+                | Wanted::WholeFile(_)
                 | Wanted::Delete { .. },
             )
             | None => false,
@@ -838,7 +855,20 @@ impl Exchange {
     /// Has the document read again, and keeps `landings`, which are places in the text it will have.
     pub(crate) fn read_again_and_land(&mut self, landings: Vec<Landing>) {
         self.landings = landings;
+        self.line_kept = None;
         self.read_again();
+    }
+
+    /// Has the document read again, and the first head stay on the line `kept` then. Where no block has that line, it
+    /// goes to `otherwise`.
+    pub(crate) fn read_again_and_keep_the_line(&mut self, kept: LineKept, otherwise: Position) {
+        self.read_again_and_land(vec![Landing::at(otherwise)]);
+        self.line_kept = Some(kept);
+    }
+
+    /// The line that the first head stays on, which waits no more. Mostly there is none.
+    pub(crate) fn line_that_waited(&mut self) -> Option<LineKept> {
+        self.line_kept.take()
     }
 
     /// The landings that waited for the document, which wait no more. Mostly there are none.

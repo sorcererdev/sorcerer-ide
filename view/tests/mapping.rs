@@ -428,6 +428,7 @@ fn the_keys_after_a_space_are_bound_where_characters_are_not_typed() {
         (["space", "n"], "new_file"),
         (["space", "x"], "remove_from_document"),
         (["space", "X"], "remove_all_from_document"),
+        (["space", "z"], "whole_file"),
         (["space", "w"], "save"),
         (["space", "?"], "show_keys"),
     ] {

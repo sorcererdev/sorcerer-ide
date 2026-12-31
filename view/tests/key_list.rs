@@ -83,6 +83,7 @@ fn the_keys_that_add_a_block_and_take_one_out_are_listed() {
         ("space n", Action::NewFile),
         ("space x", Action::RemoveFromDocument),
         ("space X", Action::RemoveAllFromDocument),
+        ("space z", Action::WholeFile),
         ("space d", Action::DeleteDefinition),
         ("space t", Action::GiveTask),
     ] {

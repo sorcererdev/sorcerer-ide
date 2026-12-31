@@ -222,6 +222,9 @@ impl View {
             }
             (Some(Asked::Deleted), reply) => self.take_what_became_of_the_deletion(reply),
             (Some(Asked::Inside), reply) => self.show_what_is_inside(reply),
+            (Some(Asked::WholeFile(step)), reply) => {
+                self.take_the_answer_about_the_whole_file(step, reply);
+            }
             (Some(Asked::Review(step)), reply) => {
                 self.take_the_answer_about_the_review(step, reply);
             }
@@ -488,17 +491,18 @@ impl View {
         // They are places in the text as it was at the reply that brought them. Where an agent changed
         // the text above one since, in what this document brings, the head is off by that length.
         let landings = self.exchange.landings_that_waited();
+        let line_kept = self.exchange.line_that_waited();
         match reply {
             Reply::Refused(refusal) => {
                 self.take_a_refusal_to_read(&refusal.text, &landings);
             }
             // Reading again is nobody's action: what the status says of one stays.
             Reply::Ok(_) if had_opened && !says_the_summary => {
-                self.land_where_the_text_changed(landings);
+                self.land_on_the_line_kept(line_kept, landings);
             }
             Reply::Ok(_) => {
                 self.status = self.document.copy().summary_text();
-                self.land_where_the_text_changed(landings);
+                self.land_on_the_line_kept(line_kept, landings);
             }
         }
     }
@@ -579,7 +583,7 @@ impl View {
 
     /// Edits that the core made, or an undo, leave a selection at each of `landings`. A text that is out of
     /// date does not have them, so nothing lands in it, and with no landing left the selections stay.
-    fn land_where_the_text_changed(&mut self, landings: Vec<Landing>) {
+    pub(super) fn land_where_the_text_changed(&mut self, landings: Vec<Landing>) {
         let copy = self.document.copy();
         let (here, not_here): (Vec<Landing>, Vec<Landing>) = landings
             .into_iter()

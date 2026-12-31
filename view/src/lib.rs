@@ -36,6 +36,7 @@ pub mod to_review;
 pub mod tree;
 pub mod tree_rows;
 pub mod waiting;
+pub mod whole_file_step;
 // spellbook:end view-top-level-files
 // spellbook:region view-top-level-folders (from view/src/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod actions;

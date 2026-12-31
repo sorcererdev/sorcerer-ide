@@ -339,6 +339,18 @@ impl ShownDocument {
         self.scrolled = scrolled;
     }
 
+    /// How many rows `position` is below the top row of the window, or `None` where it is not in the window.
+    pub(crate) fn rows_above(&self, position: Position) -> Option<usize> {
+        self.seen_at(position).map(|(_, rows)| rows)
+    }
+
+    /// Has the window begin `rows` above the row of `position`, or as near to that as the rows allow, with the position in
+    /// sight. It is for a text that has changed around it: nobody has scrolled, so nothing is counted.
+    pub(crate) fn stay_below_the_top(&mut self, position: Position, rows: usize) {
+        self.begin_above(position, rows);
+        self.keep_in_sight(position);
+    }
+
     /// Has the window begin `rows` above the row of `position`, or as near to that as the rows allow. A place that no
     /// row shows moves nothing.
     fn begin_above(&mut self, position: Position, rows: usize) {

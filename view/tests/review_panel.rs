@@ -847,6 +847,7 @@ fn no_other_key_does_anything_and_the_panel_stays() {
         "N",
         "space x",
         "space X",
+        "space z",
         "space d",
         "space w",
         "space space",

@@ -290,6 +290,9 @@ pub enum Action {
     RemoveFromDocument,
     /// Takes every block out of the document at once. One `Undo` brings them all back.
     RemoveAllFromDocument,
+    /// Shows the whole file of the block with the first head in its place, and from a whole file goes back to the blocks
+    /// that it took the place of. The cursor stays on its line of the file.
+    WholeFile,
     /// Asks in the status row whether to delete the definition around the first head, out of its file. Until that is
     /// answered every key but one bound to `AnswerYes`, and a click, is a `Cancel`, which closes the question.
     DeleteDefinition,
@@ -355,6 +358,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("new_file", Action::NewFile),
     ("remove_from_document", Action::RemoveFromDocument),
     ("remove_all_from_document", Action::RemoveAllFromDocument),
+    ("whole_file", Action::WholeFile),
     ("delete_definition", Action::DeleteDefinition),
     ("give_task", Action::GiveTask),
     ("answer_yes", Action::AnswerYes),
@@ -656,6 +660,7 @@ impl Action {
             | Action::NewFile
             | Action::RemoveFromDocument
             | Action::RemoveAllFromDocument
+            | Action::WholeFile
             | Action::DeleteDefinition
             | Action::GiveTask
             | Action::AnswerYes

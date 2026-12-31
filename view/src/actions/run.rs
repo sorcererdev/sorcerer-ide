@@ -87,6 +87,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::NewFile
         | Action::RemoveFromDocument
         | Action::RemoveAllFromDocument
+        | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask
         | Action::AnswerYes
@@ -164,6 +165,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::AddToDocument
         | Action::Find(_)
         | Action::NewFile
+        | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask => view.prompt().is_none(),
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
@@ -232,6 +234,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::NewFile
         | Action::RemoveFromDocument
         | Action::RemoveAllFromDocument
+        | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask
         | Action::AnswerYes => true,
@@ -482,6 +485,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::NewFile
         | Action::RemoveFromDocument
         | Action::RemoveAllFromDocument
+        | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask
         | Action::AnswerYes
@@ -547,6 +551,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::NewFile
         | Action::RemoveFromDocument
         | Action::RemoveAllFromDocument
+        | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask
         | Action::AnswerYes
@@ -680,6 +685,7 @@ impl ToAnOperator<'_> {
             | Action::PromptDeleteBack
             | Action::RemoveFromDocument
             | Action::RemoveAllFromDocument
+            | Action::WholeFile
             | Action::DeleteDefinition
             | Action::AnswerYes
             | Action::ChooseNext
@@ -747,6 +753,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::NewFile => return view.ask_for_a_new_file(),
         Action::RemoveFromDocument => return view.take_the_block_out(),
         Action::RemoveAllFromDocument => return view.take_every_block_out(),
+        Action::WholeFile => return view.show_the_whole_file_or_go_back(),
         Action::DeleteDefinition => return view.ask_whether_to_delete(),
         Action::GiveTask => return view.ask_for_an_instruction(),
         Action::AnswerYes => return view.do_what_was_asked_about(),
