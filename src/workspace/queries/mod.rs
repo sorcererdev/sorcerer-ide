@@ -24,6 +24,7 @@ pub mod marked_file;
 pub mod nodes;
 pub mod nodes_of_whole_lines;
 pub mod read_node;
+pub mod still_as_read;
 pub mod text_and_changes;
 pub mod text_and_definitions;
 pub mod unsaved_files;

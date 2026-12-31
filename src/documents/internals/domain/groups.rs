@@ -127,6 +127,8 @@ pub struct Groups {
     made: Vec<Arc<Group>>,
     /// Those to redo, the one undone last at the end. Each holds the changes that undid it.
     undone: Vec<Arc<Group>>,
+    /// Those among the undone that an undo passed over, as it would have turned nothing.
+    passed_over: BTreeSet<GroupNumber>,
     /// The last number given out.
     last: Option<GroupNumber>,
     /// Which group the person was already told cannot be turned.
@@ -373,6 +375,7 @@ impl Groups {
     fn with_nothing_undone(self) -> Groups {
         Groups {
             undone: Vec::new(),
+            passed_over: BTreeSet::new(),
             refused_last: RefusedLast::default(),
             ..self.closed_to_agents()
         }
@@ -422,14 +425,41 @@ impl Groups {
                 changes: changes.into_iter().map(Arc::new).collect(),
                 away,
             }));
+            self.passed_over.remove(&turned.number);
         }
         self.refused_last = RefusedLast::default();
-        self.closed_to_agents()
+        let groups = self.closed_to_agents();
+        match way {
+            Way::Undo => groups,
+            Way::Redo => groups.with_those_passed_over_made(),
+        }
+    }
+
+    /// The groups once a redo turned one, with those above it made too that the undo passed over on its way to it. Nothing
+    /// is to be shown for them. But an undo finds them again, should their blocks be there by then.
+    ///
+    /// A person typed as group 1, and an agent brought a block as group 2. The block went for the whole file, and the undo
+    /// passed over 2 and took 1 back. The redo of 1 has both made, in that order.
+    fn with_those_passed_over_made(mut self) -> Groups {
+        let passed_over = &mut self.passed_over;
+        while let Some(along) = self
+            .undone
+            .pop_if(|newest| passed_over.remove(&newest.number))
+        {
+            self.made.push(along);
+        }
+        self
     }
 
     /// The groups with the newest passed over that way, as a turn of it would change nothing. It is the newest the other
     /// way then, so that a turn back passes over it too, and it is as it was.
     pub fn passing_over_the_newest(mut self, way: Way) -> Groups {
+        if let Some(number) = self.newest(way).map(|group| group.number) {
+            match way {
+                Way::Undo => self.passed_over.insert(number),
+                Way::Redo => self.passed_over.remove(&number),
+            };
+        }
         let (from, to) = self.both_sides(way);
         to.extend(from.pop());
         self

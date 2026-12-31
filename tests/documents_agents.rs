@@ -592,6 +592,35 @@ fn an_undo_and_a_redo_pass_over_a_step_that_turns_nothing() {
     }
 }
 
+/// The agent's step comes back with the typing below it, so the block is there to take out once it is shown again.
+#[test]
+fn a_step_that_was_passed_over_is_turned_once_its_block_is_shown_again() {
+    let core = with_at();
+    core.type_in(1, 0..0, "// mine\n");
+    core.settle(A_PATH);
+    let typed = core.text(A_PATH);
+    core.agent_adds(&[READS]);
+    let whole = core.show_the_whole_file(A_PATH);
+    core.undo();
+    core.redo();
+
+    core.shrink(whole);
+    assert_eq!(core.order(), [1, 2]);
+    core.undo();
+    assert_eq!((core.order(), core.text(A_PATH)), (vec![1], typed));
+    core.undo();
+    assert_eq!(core.text(A_PATH), VERSION_A);
+
+    core.redo();
+    core.redo();
+    assert_eq!(core.order(), [1, 2]);
+    nothing_to_redo(&core);
+}
+
+fn nothing_to_redo(core: &Core) {
+    assert_eq!(core.try_to_redo(), Err(DocumentsRefusal::NothingToRedo));
+}
+
 /// The two parts are the agent's block still, for the undo that takes it out.
 #[test]
 fn a_brought_block_that_is_divided_goes_whole() {

@@ -11,7 +11,7 @@ use crate::documents::internals::domain::held_documents::Changed;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
 use crate::workspace::commands::open_lines::LinesOpened;
-use crate::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
+use crate::workspace::queries::still_as_read::{StillAsReadRequest, still_as_read};
 use crate::workspace::{FilePath, HeldNode, Refusal};
 
 /// How many blocks an agent may name in one call.
@@ -121,19 +121,19 @@ fn with_all_that_can_be(
     added.in_one_step(request)
 }
 
-/// The lines `opened`, where no change of their file came since they were measured. Else they are measured again, in the
-/// text that the file has now: that change may have been told of already, and the new block would never follow it.
+/// The lines `opened`, where their file is still as it was when they were measured. Else they are measured again, in the
+/// file as it is now, or refused where it is gone. What came since may have been told of already: a change, a rename, a
+/// deletion or a save. The new block would never hear of it.
 fn as_the_file_is_now(
     documents: &Documents,
     asked: &BlockToAdd,
     opened: LinesOpened,
 ) -> Result<LinesOpened, Refusal> {
-    let since = ChangesAfterRequest {
-        file: asked.file.clone(),
-        after: opened.lines.last_change,
+    let as_read = StillAsReadRequest {
+        file: &asked.file,
+        read: &opened.text,
     };
-    let now = changes_after(&documents.workspace, &since)?;
-    if now.version == opened.text.version && now.last_change == opened.lines.last_change {
+    if still_as_read(&documents.workspace, &as_read)? {
         Ok(opened)
     } else {
         lines_to_add(&documents.workspace, &asked.file, asked.node.as_ref())
