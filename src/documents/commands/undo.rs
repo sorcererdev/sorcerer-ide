@@ -8,7 +8,7 @@ use crate::documents::commands::find_again::find_again;
 use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::internals::domain::block::BlockNumber;
 use crate::documents::internals::domain::block_change::BlockChange;
-use crate::documents::internals::domain::blocks_turned::Texts;
+use crate::documents::internals::domain::blocks_turned::{BlocksTurned, Texts};
 use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::followed::Followed;
@@ -39,6 +39,9 @@ pub struct Undone {
     /// The blocks whose text the person does not see: those that were to be shown again and stayed away, as
     /// their text is not there on its own, and those that had a text which this call changed and no shown block has.
     pub stayed_away: Vec<BlockNumber>,
+    /// The blocks that went as an agent's step was turned, in the order of the document, top first. It is empty for a
+    /// person's step, as they saw then what they did.
+    pub went: Vec<BlockNumber>,
     /// The files in which the turn of a text put back by `type_in_files` changed a text that no shown block has.
     /// Empty for any other group, as what is typed is always typed in a block.
     pub files_unseen: Vec<FilePath>,
@@ -267,6 +270,7 @@ fn turned(turning: Turning) -> Changed<Turned> {
                 changes: followed.changes,
                 shown: blocks.shown_top_first(),
                 stayed_away: stayed_away.into_iter().collect(),
+                went: gone_with_an_agent_s_step(group, &blocks),
                 files_unseen: files_unseen.into_iter().collect(),
             },
         },
@@ -319,6 +323,15 @@ impl Turning {
             Step::PutBack => followed.files_changed_unseen(shown),
             Step::Typed | Step::TookOut | Step::Deleted | Step::ByAnAgent(_) => BTreeSet::new(),
         }
+    }
+}
+
+/// What an undo takes back of what an agent brought, or a redo of what it took out: block 2 where it brought `now` below
+/// `at`. Nothing for a step of a person.
+fn gone_with_an_agent_s_step(group: &Group, blocks: &BlocksTurned) -> Vec<BlockNumber> {
+    match group.step {
+        Step::ByAnAgent(_) => blocks.gone_top_first(),
+        Step::Typed | Step::TookOut | Step::Deleted | Step::PutBack => Vec::new(),
     }
 }
 

@@ -359,7 +359,9 @@ impl View {
             self.go_on_from_a_blank_block();
         }
         let not_all = (!turned.stayed_away.is_empty()).then(|| NOT_ALL_IS_SHOWN.to_string());
-        let said = self.files_turned_text(turned.way, turned.group, changes);
+        let said = self
+            .what_went_text(turned.way, turned.went)
+            .or_else(|| self.files_turned_text(turned.way, turned.group, changes));
         if let Some(text) = said.or(not_all) {
             self.give_notice(text);
         }
@@ -955,33 +957,44 @@ struct Turned<'a> {
     shown: &'a [u64],
     /// Those that would be, but for a text that is gone or that a larger block shows.
     stayed_away: &'a [u64],
+    /// Those that went with a step of an agent.
+    went: &'a [u64],
 }
 
 impl Turned<'_> {
     /// `None` for any other answer.
     fn of(answer: &Answer) -> Option<Turned<'_>> {
-        let (way, group, changes, shown, stayed_away) = match answer {
+        match answer {
             Answer::Undone {
                 group,
                 changes,
                 shown,
                 stayed_away,
-            } => (Way::Undo, group, changes, shown, stayed_away),
+                went,
+            } => Some(Turned {
+                way: Way::Undo,
+                group: *group,
+                changes,
+                shown,
+                stayed_away,
+                went,
+            }),
             Answer::Redone {
                 group,
                 changes,
                 shown,
                 stayed_away,
-            } => (Way::Redo, group, changes, shown, stayed_away),
-            _ => return None,
-        };
-        Some(Turned {
-            way,
-            group: *group,
-            changes,
-            shown,
-            stayed_away,
-        })
+                went,
+            } => Some(Turned {
+                way: Way::Redo,
+                group: *group,
+                changes,
+                shown,
+                stayed_away,
+                went,
+            }),
+            _ => None,
+        }
     }
 }
 

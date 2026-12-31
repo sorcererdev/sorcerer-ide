@@ -53,7 +53,7 @@ fn push_of(protocol: &Protocol, event: DocumentEvent) -> Push {
             list,
             order,
             blocks,
-            ..
+            by,
         } => Push::BlocksChanged {
             document: document.to_string(),
             list: list.0,
@@ -62,6 +62,7 @@ fn push_of(protocol: &Protocol, event: DocumentEvent) -> Push {
                 .into_iter()
                 .map(|block| wire_block(protocol, block))
                 .collect(),
+            by,
         },
     }
 }

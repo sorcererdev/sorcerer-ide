@@ -369,18 +369,25 @@ fn block_text(block: &WireBlock) -> String {
 }
 
 /// `-- 1  src/a.rs  lines 1-38  file`, then `  unsaved` when the file has unsaved edits, and
-/// `  lost` or `  unreadable: <reason>` when the block is not shown.
+/// `  lost` or `  unreadable: <reason>` when the block is not shown. At the end is who brought it and why.
 fn block_line_text(block: &WireBlock) -> String {
     let unsaved = if block.unsaved { "  unsaved" } else { "" };
     format!(
-        "-- {}  {}  lines {}-{}  {}{unsaved}{}",
+        "-- {}  {}  lines {}-{}  {}{unsaved}{}{}",
         block.number,
         block.file,
         block.lines.0,
         block.lines.1,
         block.kind,
-        block_state_text(block)
+        block_state_text(block),
+        block_brought_text(block)
     )
+}
+
+/// `  task 1  show the clock: reads the time`, or nothing for a block that a person added.
+fn block_brought_text(block: &WireBlock) -> String {
+    let brought = block.brought.as_ref();
+    brought.map_or(String::new(), |it| format!("  {}: {}", it.by, it.why))
 }
 
 fn block_state_text(block: &WireBlock) -> String {

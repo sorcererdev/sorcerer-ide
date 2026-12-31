@@ -43,22 +43,26 @@ impl View {
 /// The lines of the start page's keys, as `mapping` has them when nothing has been pressed yet.
 ///
 /// The keys are those bound to the one action: `space f` for `find_file`, or `ctrl-p` where a person's own mapping has
-/// that. An action that no key has is shown as it is typed at the prompt: `:find_file`.
+/// that.
 pub(super) fn start_keys(mapping: &Mapping) -> Vec<StartKey> {
-    let layers = active_layers(mapping, &Context::at_the_start(mapping));
-    let bound = key_list(&layers, &|_| true);
     let what_begins = [
         ("find_definition", "find a definition"),
         ("find_file", "open a file"),
         ("new_file", "make a new file"),
         ("show_keys", "all keys"),
     ];
-    let line_of = |(action, name): (&str, &'static str)| {
-        let hint = bound.iter().find(|hint| hint.actions == action);
-        StartKey {
-            keys: hint.map_or_else(|| format!(":{action}"), |hint| hint.keys.clone()),
-            name,
-        }
+    let line_of = |(action, name): (&str, &'static str)| StartKey {
+        keys: key_at_the_start(mapping, action),
+        name,
     };
     what_begins.into_iter().map(line_of).collect()
+}
+
+/// The key bound to the one `action` when nothing has been pressed yet: `u` for `undo`. An action that no key has is given
+/// as it is typed at the prompt: `:undo`.
+pub(super) fn key_at_the_start(mapping: &Mapping, action: &str) -> String {
+    let layers = active_layers(mapping, &Context::at_the_start(mapping));
+    let bound = key_list(&layers, &|_| true);
+    let hint = bound.into_iter().find(|hint| hint.actions == action);
+    hint.map_or_else(|| format!(":{action}"), |hint| hint.keys)
 }

@@ -619,6 +619,7 @@ fn a_redo_of_it_takes_the_cursor_there_whatever_comes_first() {
             changes,
             shown: Vec::new(),
             stayed_away: Vec::new(),
+            went: Vec::new(),
         };
 
         if the_list_comes_first {

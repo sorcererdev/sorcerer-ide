@@ -65,6 +65,7 @@ pub fn turned(changes: Vec<WireBlockChange>, shown: &[u64], stayed_away: &[u64])
         changes,
         shown: shown.to_vec(),
         stayed_away: stayed_away.to_vec(),
+        went: Vec::new(),
     }
 }
 
@@ -82,6 +83,7 @@ pub fn list_changed(list: u64, order: &[u64], blocks: Vec<WireBlock>) -> Input {
         document: "main".to_string(),
         list,
         order: order.to_vec(),
+        by: None,
         blocks,
     }))
 }

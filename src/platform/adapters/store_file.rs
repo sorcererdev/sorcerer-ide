@@ -16,12 +16,15 @@ pub struct StoreKind {
     pub file: &'static str,
     /// What is in it, in the plural: `documents`, as in "the kept documents could not be read".
     pub what: &'static str,
-    /// The format that this core writes, and the only one it reads.
+    /// The format that this core writes, and the last one it reads.
     ///
     /// Any change of the shape needs the next number, one more field too. A core reads no name that it does not know. It
     /// would set aside, as unreadable, a store that has one more field and the number it knows, where it leaves one of a
     /// later number as it is.
     pub format: u64,
+    /// The first format that it reads still: 1 for a store of format 2 that only has one more member, which may be left out.
+    /// Such a store is written as `format` at the next change.
+    pub oldest_format_read: u64,
 }
 
 /// A store's file while this core alone may read and write it: `sorcerer-ide/documents.json` in the Git folder of the
@@ -111,7 +114,7 @@ impl StoreFile {
         if any.format > known {
             return Err(NotRead::OfALaterFormat(any.format));
         }
-        if any.format < known {
+        if any.format < self.kind.oldest_format_read {
             return Err(NotRead::Unreadable(format!(
                 "it has the format {}, and this core reads the format {known}",
                 any.format

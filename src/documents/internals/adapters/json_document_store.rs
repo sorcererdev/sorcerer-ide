@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::documents::internals::domain::block::BlockNumber;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::kept_document::{
-    KeptBlock, KeptDocument, is_worth_a_write,
+    KeptBlock, KeptBrought, KeptDocument, is_worth_a_write,
 };
 use crate::documents::internals::ports::document_store::DocumentStore;
 use crate::kernel::hash::Hash;
@@ -21,7 +21,8 @@ use crate::workspace::{FilePath, NodeMark, Rank};
 const KIND: StoreKind = StoreKind {
     file: "documents",
     what: "documents",
-    format: 1,
+    format: 2,
+    oldest_format_read: 1,
 };
 
 /// The documents in one JSON file, `sorcerer-ide/documents.json` in the Git folder of the working tree. Where
@@ -114,6 +115,33 @@ struct JsonBlock {
     hash: String,
     rank_of_the_hash: usize,
     rank_of_the_label: usize,
+    /// Not in a store of format 1, nor of a block that a person added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    brought: Option<JsonBrought>,
+}
+
+/// The agent that brought a block, and why.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JsonBrought {
+    by: String,
+    why: String,
+}
+
+impl JsonBrought {
+    fn of(brought: &KeptBrought) -> JsonBrought {
+        JsonBrought {
+            by: brought.by.clone(),
+            why: brought.why.clone(),
+        }
+    }
+
+    fn kept(self) -> KeptBrought {
+        KeptBrought {
+            by: self.by,
+            why: self.why,
+        }
+    }
 }
 
 fn json_of(documents: &[KeptDocument]) -> Vec<u8> {
@@ -175,6 +203,7 @@ impl JsonBlock {
             hash: block.mark.hash.to_string(),
             rank_of_the_hash: block.mark.rank.of_the_hash,
             rank_of_the_label: block.mark.rank.of_the_label,
+            brought: block.brought.as_ref().map(JsonBrought::of),
         }
     }
 
@@ -196,6 +225,7 @@ impl JsonBlock {
                     of_the_label: self.rank_of_the_label,
                 },
             },
+            brought: self.brought.map(JsonBrought::kept),
         })
     }
 }

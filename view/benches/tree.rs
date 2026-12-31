@@ -103,6 +103,7 @@ fn document() -> WireDocument {
         unsaved: false,
         to_review: vec![],
         taken_out: vec![],
+        brought: None,
     };
     WireDocument {
         name: "main".to_string(),

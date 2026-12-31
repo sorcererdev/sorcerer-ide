@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
+use sorcerer_ide::documents::commands::add_blocks::{AddBlocksRequest, AddedOrNot, add_blocks};
 use sorcerer_ide::documents::commands::catch_up::catch_up;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
@@ -18,6 +19,7 @@ use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::remove_all_blocks::remove_all_blocks;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
+use sorcerer_ide::documents::commands::remove_blocks::{RemoveBlocksRequest, remove_blocks};
 use sorcerer_ide::documents::commands::restore_documents::restore_documents;
 use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
@@ -25,8 +27,8 @@ use sorcerer_ide::documents::commands::undo::undo;
 use sorcerer_ide::documents::main::{Documents, TestStore};
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    BlockNow, BlockNumber, BlockState, BlockTextEdit, DocumentEvent, DocumentName,
-    DocumentsRefusal, InGroup, Place,
+    BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought, DocumentEvent, DocumentName,
+    DocumentsRefusal, InGroup, Place, Why,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::close_workspace::{
@@ -38,6 +40,7 @@ use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_fr
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::{Author, FilePath, Refusal};
+use support::document_core::{block_to_add, first_agent};
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, VERSION_A, held, told, told_after};
 use tempfile::TempDir;
@@ -127,6 +130,18 @@ impl Core {
             place: Place::Bottom,
         };
         add_block(&self.documents, &request).unwrap().block
+    }
+
+    /// An agent shows the whole of `path` at the bottom of `main`.
+    fn agent_shows(&self, path: &str, why: &str) {
+        let request = AddBlocksRequest {
+            document: DocumentName::main(),
+            agent: first_agent(),
+            blocks: vec![block_to_add(path, None, why)],
+            place: Place::Bottom,
+        };
+        let answers = add_blocks(&self.documents, &request).unwrap();
+        assert!(matches!(answers[..], [AddedOrNot::Added(_)]));
     }
 
     fn remove(&self, block: u64) {
@@ -542,6 +557,16 @@ fn no_command_leaves_a_change_out_of_the_store() {
     kept_by("remove_block");
     remove_all_blocks(&core.documents, &main).unwrap();
     kept_by("remove_all_blocks");
+    core.agent_shows(A_PATH, "says the time");
+    kept_by("add_blocks");
+    let brought = core.blocks()[0].number;
+    let remove = RemoveBlocksRequest {
+        document: main.clone(),
+        agent: first_agent(),
+        blocks: vec![brought],
+    };
+    remove_blocks(&core.documents, &remove).unwrap();
+    kept_by("remove_blocks");
     open_document(&core.documents, &DocumentName::new("notes").unwrap()).unwrap();
     kept_by("open_document");
 }
@@ -637,7 +662,7 @@ fn the_store_is_one_json_file() {
         "kind": "function_item", "first_line": FN_NOW,
         "hash": hash, "rank_of_the_hash": 1, "rank_of_the_label": 1
     });
-    let expected = json!({"format": 1, "documents": [
+    let expected = json!({"format": 2, "documents": [
         {"name": "main", "next_number": 2, "blocks": [block]}
     ]});
     assert_eq!(written, expected);
@@ -693,7 +718,7 @@ fn an_unreadable_store_is_set_aside(bytes: &[u8]) {
 
 /// A store with `blocks` in the document `name`, whose next block is number 3.
 fn a_store_with(name: &str, blocks: &[Value]) -> Vec<u8> {
-    let store = json!({"format": 1, "documents": [
+    let store = json!({"format": 2, "documents": [
         {"name": name, "next_number": 3, "blocks": blocks}
     ]});
     store.to_string().into_bytes()
@@ -734,8 +759,8 @@ fn a_store_of_a_format_that_never_was_is_set_aside() {
 #[test]
 fn a_store_of_a_later_format_is_left_where_it_is() {
     for bytes in [
-        &br#"{"format":2,"documents":[]}"#[..],
-        &br#"{"format":2,"pages":{}}"#[..],
+        &br#"{"format":3,"documents":[]}"#[..],
+        &br#"{"format":3,"pages":{}}"#[..],
     ] {
         let dir = repository();
         put_a_store(&dir, bytes);
@@ -749,6 +774,48 @@ fn a_store_of_a_later_format_is_left_where_it_is() {
         assert_eq!(fs::read(store_of(&dir)).unwrap(), bytes);
         assert!(!set_aside_of(&dir).exists());
     }
+}
+
+/// The core before this one wrote it. It has all that a block had then, so nobody loses their document.
+#[test]
+fn a_store_of_format_1_is_read_and_written_as_2_at_the_next_change() {
+    let dir = repository();
+    let before = json!({"format": 1, "documents": [
+        {"name": "main", "next_number": 3, "blocks": [a_kept_block(1, A_PATH)]}
+    ]});
+    put_a_store(&dir, before.to_string().as_bytes());
+
+    let core = Core::serving(dir.path());
+    assert_eq!(lines(&core.blocks()), [(35, 37)]);
+    assert_eq!(core.blocks()[0].brought, None);
+    assert!(!set_aside_of(&dir).exists());
+
+    core.remove(1);
+    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
+    assert_eq!(written["format"], 2);
+    assert_eq!(written["documents"][0]["next_number"], 3);
+}
+
+/// Another run of the core has other sessions under the same numbers.
+#[test]
+fn who_and_why_are_kept_and_the_session_is_not() {
+    let dir = repository();
+    let first = Core::serving(dir.path());
+    first.agent_shows(A_PATH, "says the time");
+    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
+    let expected = json!({"by": "task 1  show the clock", "why": "says the time"});
+    assert_eq!(written["documents"][0]["blocks"][0]["brought"], expected);
+    drop(first);
+
+    let second = Core::serving(dir.path());
+
+    let expected = Brought {
+        session: None,
+        name: "task 1  show the clock".to_string(),
+        why: Why::read("says the time").unwrap().0,
+    };
+    let brought = second.blocks().remove(0).brought;
+    assert_eq!(brought, Some(expected));
 }
 
 #[test]
@@ -786,7 +853,7 @@ fn a_store_that_uses_a_number_twice_is_set_aside() {
 /// A name that this core does not know would be gone after its next write.
 #[test]
 fn a_store_that_says_more_than_is_known_is_set_aside() {
-    an_unreadable_store_is_set_aside(br#"{"format":1,"documents":[],"pages":[]}"#);
+    an_unreadable_store_is_set_aside(br#"{"format":2,"documents":[],"pages":[]}"#);
 }
 
 #[test]

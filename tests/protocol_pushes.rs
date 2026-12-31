@@ -412,6 +412,7 @@ fn blocks_changed_is_one_line_of_json() {
         list: 1,
         order: vec![2, 1],
         blocks: vec![block.clone()],
+        by: None,
     };
 
     let line = serde_json::to_string(&changed).unwrap();
@@ -493,6 +494,7 @@ fn a_block_that_an_undo_shows_again_reaches_every_watcher() {
             changes: Vec::new(),
             shown: vec![1],
             stayed_away: Vec::new(),
+            went: Vec::new(),
         }))
     );
     for push in told {

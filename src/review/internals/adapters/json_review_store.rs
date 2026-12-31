@@ -22,6 +22,7 @@ const KIND: StoreKind = StoreKind {
     file: "review",
     what: "changes to review",
     format: 1,
+    oldest_format_read: 1,
 };
 
 /// What is to review in one JSON file, `sorcerer-ide/review.json` in the Git folder of the working tree. Where there is

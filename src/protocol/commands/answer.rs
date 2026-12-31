@@ -28,7 +28,7 @@ use crate::documents::queries::document_text::document_text;
 use crate::documents::queries::nodes_to_add::{NodeToAdd, nodes_to_add};
 use crate::documents::queries::place_in_block::PlaceInBlockRequest;
 use crate::documents::{
-    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, ByteInFile,
+    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought, ByteInFile,
     DocumentName, DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber, InGroup, Place,
 };
 use crate::kernel::hash::Hash;
@@ -44,9 +44,9 @@ use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
     Answer, Reply, Request, WireAgent, WireBeside, WireBlock, WireBlockChange, WireBlockEdit,
-    WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument, WireEdit, WireEntry,
-    WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk, WireMade, WireNode,
-    WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup,
+    WireBrought, WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument, WireEdit,
+    WireEntry, WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk, WireMade,
+    WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup,
     WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireUnsaved,
     WireWhat,
 };
@@ -487,6 +487,7 @@ fn undo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
         changes: wire_block_changes(undone.changes),
         shown: wire_numbers(&undone.shown),
         stayed_away: wire_numbers(&undone.stayed_away),
+        went: wire_numbers(&undone.went),
     })
 }
 
@@ -500,6 +501,7 @@ fn redo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
         changes: wire_block_changes(redone.changes),
         shown: wire_numbers(&redone.shown),
         stayed_away: wire_numbers(&redone.stayed_away),
+        went: wire_numbers(&redone.went),
     })
 }
 
@@ -1182,6 +1184,22 @@ pub(super) fn wire_block(protocol: &Protocol, block: BlockNow) -> WireBlock {
         unsaved: block.unsaved,
         to_review,
         taken_out,
+        brought: block
+            .brought
+            .map(|brought| Box::new(wire_brought(protocol, &brought))),
+    }
+}
+
+fn wire_brought(protocol: &Protocol, brought: &Brought) -> WireBrought {
+    let is_its_agent = |task: &Task| task.session.is_some() && task.session == brought.session;
+    let tasks = tasks_now(&protocol.tasks);
+    WireBrought {
+        by: brought.name.clone(),
+        task: tasks
+            .into_iter()
+            .find(is_its_agent)
+            .map(|task| task.number.0),
+        why: brought.why.as_str().to_string(),
     }
 }
 

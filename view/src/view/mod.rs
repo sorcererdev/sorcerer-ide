@@ -18,6 +18,7 @@ pub mod operators;
 pub mod panels;
 pub mod pasting;
 pub mod reviewing;
+pub mod said_of_agents;
 pub mod searching;
 pub mod starting;
 pub mod the_view;

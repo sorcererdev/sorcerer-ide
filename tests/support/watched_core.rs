@@ -6,10 +6,12 @@ use std::time::{Duration, Instant};
 
 use sorcerer_ide::agents::main::{Agents, TestPrograms};
 use sorcerer_ide::definitions::main::Definitions;
+use sorcerer_ide::documents::commands::add_blocks::{AddBlocksRequest, AddedOrNot, add_blocks};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::{
-    BlockChange, BlockEdit, BlockNumber, DocumentEvent, DocumentName, FindingNumber,
+    AgentNamed, BlockChange, BlockEdit, BlockNumber, DocumentEvent, DocumentName, FindingNumber,
+    Place,
 };
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
@@ -34,6 +36,7 @@ use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
 use sorcerer_ide::workspace::{Author, ChangeNumber, Event};
 
 use super::definitions_over::definitions_over;
+use super::document_core::block_to_add;
 use super::review_over::review_over;
 use super::tasks_over::tasks_over;
 use super::{A_PATH, VERSION_A};
@@ -174,6 +177,18 @@ impl WatchedCore {
             at: None,
             place: WirePlace::Bottom,
         }
+    }
+
+    /// An agent shows the whole of `file` at the bottom of `main`, as its tool does. Nothing passes that on yet.
+    pub fn agent_shows(&self, agent: &AgentNamed, file: &str, why: &str) {
+        let request = AddBlocksRequest {
+            document: DocumentName::main(),
+            agent: agent.clone(),
+            blocks: vec![block_to_add(file, None, why)],
+            place: Place::Bottom,
+        };
+        let answers = add_blocks(&self.documents, &request).unwrap();
+        assert!(matches!(answers[..], [AddedOrNot::Added(_)]), "{answers:?}");
     }
 
     fn whole_file(&self) -> WireNode {
@@ -348,6 +363,7 @@ pub fn assert_an_added_block_reaches_every_watcher(core: &WatchedCore) {
         list: 1,
         order: vec![1],
         blocks: vec![block],
+        by: None,
     });
     assert_eq!(told, [changed.clone(), changed]);
 }

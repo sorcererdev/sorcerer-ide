@@ -217,6 +217,11 @@ impl Block {
         }
     }
 
+    /// Who brought the block and why, where that was an agent.
+    pub fn brought(&self) -> Option<&Brought> {
+        self.brought.as_ref()
+    }
+
     /// Block `number` of `file` as an earlier core kept it: lost, until its node is looked for by `mark`.
     /// `lines` are those it had then. No change was followed, so it is at the version of an empty text.
     pub fn not_looked_for_yet(

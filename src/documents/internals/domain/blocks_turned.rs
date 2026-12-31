@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::workspace::{FilePath, FileText};
 
 use super::block::{Block, BlockNow, BlockNumber};
-
 use super::brought::Brought;
+
 use super::document::Document;
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
@@ -299,6 +299,15 @@ impl BlocksTurned {
         let mut order = self.document.order();
         order.retain(|number| self.shown.contains(number));
         order
+    }
+
+    /// The blocks that went and are not shown, in the order of the document, top first.
+    pub fn gone_top_first(&self) -> Vec<BlockNumber> {
+        let blocks = self.document.blocks.iter();
+        blocks
+            .filter(|block| !block.is_shown() && self.went.contains(&block.number()))
+            .map(Block::number)
+            .collect()
     }
 
     /// The files of the blocks that are shown again or went.

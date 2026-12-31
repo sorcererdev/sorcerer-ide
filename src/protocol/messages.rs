@@ -454,6 +454,22 @@ pub struct WireBlock {
     /// The line of the file below each place where agents only took lines out.
     #[serde(default)]
     pub taken_out: Vec<usize>,
+    /// Left out for a block that no agent brought.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brought: Option<Box<WireBrought>>,
+}
+
+/// Who brought a block and why, where that was an agent:
+/// `{"by":"task 1  show the clock","task":1,"why":"reads the time"}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireBrought {
+    /// The agent's name as the core that it called had it, in one line.
+    pub by: String,
+    /// The number of its task, while the core knows one of that agent. A core started since does not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<u64>,
+    /// In the agent's words: one line of at most 120 characters.
+    pub why: String,
 }
 
 /// A document: its name and its blocks, top first.
@@ -804,6 +820,9 @@ pub enum Answer {
         /// own: it is gone, or a larger block shows it.
         #[serde(default)]
         stayed_away: Vec<u64>,
+        /// The blocks that went, where it was a step of an agent: those that it had brought. Empty for a person's own step.
+        #[serde(default)]
+        went: Vec<u64>,
     },
     /// The group `group` was made again, by these changes, as for `Undone`.
     Redone {
@@ -813,6 +832,8 @@ pub enum Answer {
         shown: Vec<u64>,
         #[serde(default)]
         stayed_away: Vec<u64>,
+        #[serde(default)]
+        went: Vec<u64>,
     },
     /// The smallest definition around the byte that `DefinitionAt` asked for. `None` when there is none.
     Definition {
@@ -962,6 +983,10 @@ pub enum Push {
         list: u64,
         order: Vec<u64>,
         blocks: Vec<WireBlock>,
+        /// The name of the agent that showed or took out blocks, as in `"by":"task 1  show the clock"`. It is left out where
+        /// no agent did, and where a person took back what one had done.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        by: Option<String>,
     },
     /// What is to review in `file` may be other than before: somebody changed, made, deleted or renamed it, or accepted
     /// or rejected something there. It goes to every connection that watches, whichever document it watches.

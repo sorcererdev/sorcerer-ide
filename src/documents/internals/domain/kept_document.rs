@@ -7,6 +7,7 @@ use crate::kernel::hash::Hash;
 use crate::workspace::{FilePath, NodeMark, Rank};
 
 use super::block::{Block, BlockNumber};
+use super::brought::{Brought, Why};
 use super::document::Document;
 use super::document_name::DocumentName;
 
@@ -33,6 +34,35 @@ pub struct KeptBlock {
     /// see while the block is lost. The node is found by its mark alone.
     pub lines: (usize, usize),
     pub mark: NodeMark,
+    /// Who brought it and why, where that was an agent.
+    pub brought: Option<KeptBrought>,
+}
+
+/// The agent that brought a block, as it is kept: by its name alone, as another run of the core gives the numbers of its
+/// sessions to others.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptBrought {
+    pub by: String,
+    pub why: String,
+}
+
+impl KeptBrought {
+    fn of(brought: &Brought) -> KeptBrought {
+        KeptBrought {
+            by: brought.name.clone(),
+            why: brought.why.as_str().to_string(),
+        }
+    }
+
+    /// `None` for a `why` that says nothing, which no core has written.
+    fn restored(self) -> Option<Brought> {
+        let (why, _) = Why::read(&self.why).ok()?;
+        Some(Brought {
+            session: None,
+            name: self.by,
+            why,
+        })
+    }
 }
 
 /// Whether `now` says something that `last`, which was last written, does not: another list, or another
@@ -79,6 +109,7 @@ struct BlockSays<'a> {
     first_line: &'a str,
     /// `None` while the file has unsaved edits.
     hash_and_rank: Option<(Hash, Rank)>,
+    brought: Option<&'a KeptBrought>,
 }
 
 impl KeptDocument {
@@ -134,6 +165,7 @@ impl KeptBlock {
             kind: &self.mark.kind,
             first_line: &self.mark.first_line,
             hash_and_rank: is_saved.then_some((self.mark.hash, self.mark.rank)),
+            brought: self.brought.as_ref(),
         }
     }
 
@@ -143,10 +175,15 @@ impl KeptBlock {
             file: block.file().clone(),
             lines: block.lines(),
             mark: block.mark().clone(),
+            brought: block.brought().map(KeptBrought::of),
         }
     }
 
     fn restored(self) -> Block {
-        Block::not_looked_for_yet(self.number, self.file, self.lines, self.mark)
+        let block = Block::not_looked_for_yet(self.number, self.file, self.lines, self.mark);
+        match self.brought.and_then(KeptBrought::restored) {
+            Some(brought) => block.brought_by(brought),
+            None => block,
+        }
     }
 }

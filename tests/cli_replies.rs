@@ -7,7 +7,7 @@ use sorcerer_ide::cli::queries::reply_text::{
     bridge_error_text, core_closed_text, link_error_text, reply_text,
 };
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Reply, WireAgent, WireBlock, WireByteInFile, WireDefinition,
+    Answer, LinkError, Reply, WireAgent, WireBlock, WireBrought, WireByteInFile, WireDefinition,
     WireDefinitionInside, WireDocument, WireEntry, WireEvent, WireFileInside, WireFolder,
     WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
     WireReviewGroup, WireReviewRow, WireRowIs, WireSavedFile, WireSession, WireUnsaved,
@@ -558,6 +558,7 @@ fn block(number: u64, state: &str) -> WireBlock {
         unsaved: false,
         to_review: vec![],
         taken_out: vec![],
+        brought: None,
     }
 }
 
@@ -599,6 +600,27 @@ fn an_unsaved_block_says_so_on_its_line() {
 
     let line = shown.text.lines().nth(1).unwrap();
     assert_eq!(line, format!("-- 1  {A_PATH}  lines 1-38  file  unsaved"));
+}
+
+#[test]
+fn the_document_is_printed_with_each_why() {
+    let brought = WireBlock {
+        brought: Some(Box::new(WireBrought {
+            by: "task 1  show the clock".to_string(),
+            task: Some(1),
+            why: "says the time".to_string(),
+        })),
+        ..block(1, "lost")
+    };
+
+    let shown = reply_text(&document_of(vec![brought, block(2, "lost")]));
+
+    let expected = format!(
+        "document main, 2 blocks\n\
+         -- 1  {A_PATH}  lines 1-38  file  lost  task 1  show the clock: says the time\n\
+         -- 2  {A_PATH}  lines 1-38  file  lost"
+    );
+    assert_eq!(shown.text, expected);
 }
 
 #[test]
@@ -765,12 +787,14 @@ fn typing_undo_and_redo_name_their_group() {
         changes: changes(),
         shown: Vec::new(),
         stayed_away: Vec::new(),
+        went: Vec::new(),
     });
     let redone = Reply::Ok(Answer::Redone {
         group: 1,
         changes: changes(),
         shown: Vec::new(),
         stayed_away: Vec::new(),
+        went: Vec::new(),
     });
 
     let texts = [typed, undone, redone].map(|reply| reply_text(&reply).text);
