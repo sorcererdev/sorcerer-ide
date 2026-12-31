@@ -25,6 +25,7 @@
 
 // spellbook:region kernel-files (from src/kernel/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod carry;
+pub mod compared_lines;
 pub mod diff;
 pub mod edit;
 pub mod hash;

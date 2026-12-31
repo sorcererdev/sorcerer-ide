@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
 use sorcerer_ide::agents::main::Agents;
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::history::commands::follow_changes::follow_changes;
 use sorcerer_ide::history::commands::record_the_next::{Recorded, record_the_next};
 use sorcerer_ide::history::main::{History, TestVersions};
@@ -42,7 +43,9 @@ impl Repository {
         let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<_>));
         let may_call = sorcerer_ide::agents::Grant::default();
         open_session(&agents, &OpenSessionRequest { may_call });
-        let (history, versions, _) = History::in_memory(Arc::clone(&workspace), agents, clock);
+        let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+        let (history, versions, _) =
+            History::in_memory(Arc::clone(&workspace), agents, documents, clock);
         Repository {
             dir,
             workspace,

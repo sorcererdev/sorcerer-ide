@@ -1,5 +1,6 @@
 //! A reply, or a failure to get one, as the text the command line prints.
 
+use crate::cli::queries::history_text::{history_text, version_lines_text};
 use crate::protocol::messages::{
     Answer, LinkError, Reply, WireAgent, WireBlock, WireDefinition, WireDocument, WireEvent,
     WireFileInside, WireFolder, WireFound, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd,
@@ -139,6 +140,8 @@ fn answer_text(answer: &Answer) -> String {
         }
         Answer::DocumentSaved { files } => document_saved_text(files),
         Answer::ToReview { groups } => to_review_text(groups),
+        Answer::History(history) => history_text(history),
+        Answer::VersionLines { lines, more } => version_lines_text(lines, *more),
         Answer::Accepted { done, .. } => format!("accepted {}", rows_text(done.len())),
         Answer::Rejected { done, .. } => format!("rejected {}", rows_text(done.len())),
         Answer::TaskGiven { task } => format!("task {}: {}", task.number, task.title),

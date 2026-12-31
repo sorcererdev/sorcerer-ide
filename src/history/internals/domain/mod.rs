@@ -4,8 +4,12 @@
 // spellbook:region files-of-a-folder (from src/history/internals/domain/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod change_to_keep;
 pub mod draft;
+pub mod history_refusal;
+pub mod kept_version;
 pub mod left_out;
 pub mod line;
+pub mod lines_counted;
+pub mod named_parts;
 pub mod not_kept;
 pub mod shared_line;
 // spellbook:end files-of-a-folder

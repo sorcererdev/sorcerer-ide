@@ -3,6 +3,7 @@
 
 // spellbook:region files-of-a-folder (from src/protocol/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod answer;
+pub mod answer_history;
 pub mod ask;
 pub mod close_watched;
 pub mod close_watching;

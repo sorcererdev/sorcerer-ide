@@ -8,8 +8,8 @@ use crate::history::internals::domain::left_out::LeftOut;
 use crate::history::internals::domain::line::{Next, PlaceInLine, Stage};
 use crate::history::internals::domain::not_kept::NotKept;
 use crate::history::main::History;
-use crate::workspace::queries::by_the_rules_of_git::by_the_rules_of_git;
-use crate::workspace::{FilePath, ToGit};
+use crate::history::queries::is_never_kept::is_never_kept;
+use crate::workspace::FilePath;
 
 /// What became of the first change of the line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,15 +122,9 @@ fn stays_out(
     one: &FileOfAChange,
     left_out_before: &LeftOut,
 ) -> Result<bool, NotKept> {
-    if one.is_too_long() || is_never_kept(history, &one.file) {
+    if one.is_too_long() || is_never_kept(history, &one.file).is_some() {
         return Ok(true);
     }
     let went = one.after.is_none();
     Ok(went && (left_out_before.has(&one.file) || !history.versions.has(&one.file)?))
-}
-
-/// The person's notes are never kept, whatever Git's rules say of them. Neither is a file that Git ignores, nor one of
-/// which the rules cannot be told now: what is kept is there for good.
-fn is_never_kept(history: &History, file: &FilePath) -> bool {
-    file.is_the_editors_own() || by_the_rules_of_git(&history.workspace, file) != Ok(ToGit::Kept)
 }

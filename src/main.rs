@@ -692,7 +692,12 @@ impl WaysIn {
             Arc::clone(&documents),
             root,
         ));
-        let history = History::real(Arc::clone(&workspace), Arc::clone(&agents), root);
+        let history = Arc::new(History::real(
+            Arc::clone(&workspace),
+            Arc::clone(&agents),
+            Arc::clone(&documents),
+            root,
+        ));
         let tasks = Arc::new(Tasks::real(
             Arc::clone(&documents),
             Arc::clone(&agents),
@@ -708,7 +713,8 @@ impl WaysIn {
                 Arc::clone(&review),
                 Arc::clone(&tasks),
                 Arc::clone(&sockets) as Arc<dyn CoreSockets>,
-            ),
+            )
+            .with_the_history(Arc::clone(&history)),
             tool_server: ToolServer::real(
                 Arc::clone(&workspace),
                 agents,
@@ -720,7 +726,7 @@ impl WaysIn {
             documents,
             definitions,
             review,
-            history: Arc::new(history),
+            history,
             tasks,
             announced,
             disk,

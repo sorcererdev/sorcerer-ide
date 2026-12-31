@@ -59,6 +59,13 @@ impl InMemoryVersions {
         self.locked().tried.clone()
     }
 
+    /// The changes that are kept, for who reads them back, or the trouble that the store has.
+    pub fn readable(&self) -> Result<Vec<ReadyChange>, NotKept> {
+        let held = self.locked();
+        refuse_in_trouble(held.trouble)?;
+        Ok(held.kept.clone())
+    }
+
     fn locked(&self) -> MutexGuard<'_, Held> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

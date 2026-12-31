@@ -9,9 +9,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::agents::main::Agents;
+use crate::documents::main::Documents;
 use crate::history::internals::adapters::git_person::GitPerson;
 use crate::history::internals::adapters::histories_folder::HistoriesFolder;
+use crate::history::internals::adapters::in_memory_reading::InMemoryReading;
 use crate::history::internals::adapters::in_memory_versions::{InMemoryVersions, Trouble};
+use crate::history::internals::adapters::leyline_names::LeylineNames;
+use crate::history::internals::adapters::leyline_reading::LeylineReading;
 use crate::history::internals::adapters::leyline_versions::LeylineVersions;
 use crate::history::internals::adapters::person_of_a_test::PersonOfATest;
 use crate::history::internals::domain::change_to_keep::{PersonNamed, ReadyChange};
@@ -19,6 +23,8 @@ use crate::history::internals::domain::draft::Draft;
 use crate::history::internals::domain::left_out::LeftOut;
 use crate::history::internals::domain::shared_line::SharedLine;
 use crate::history::internals::ports::committing_person::CommittingPerson;
+use crate::history::internals::ports::definition_names::DefinitionNames;
+use crate::history::internals::ports::kept_versions::KeptVersions;
 use crate::history::internals::ports::version_store::VersionStore;
 use crate::platform::adapters::counted_random_bytes::CountedRandomBytes;
 use crate::platform::adapters::system_clock::SystemClock;
@@ -32,11 +38,15 @@ pub struct History {
     pub(super) workspace: Arc<Workspace>,
     /// The agents, which know who a session is.
     pub(super) agents: Arc<Agents>,
+    /// The documents, which know where in its file a place in a block is.
+    pub(super) documents: Arc<Documents>,
     draft: Mutex<Draft>,
     pub(super) line: SharedLine,
     left_out: Mutex<LeftOut>,
     // The ports, each filled below.
     pub(super) versions: Arc<dyn VersionStore>,
+    pub(super) kept: Arc<dyn KeptVersions>,
+    pub(super) names: Arc<dyn DefinitionNames>,
     pub(super) person: Arc<dyn CommittingPerson>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) random: Arc<dyn RandomBytes>,
@@ -48,16 +58,25 @@ impl History {
     /// before the first change is recorded, so a client that never records leaves nothing behind.
     ///
     /// No test calls it: it would write in the person's own folder. `keeping_in` is for them.
-    pub fn real(workspace: Arc<Workspace>, agents: Arc<Agents>, root: &Path) -> History {
+    pub fn real(
+        workspace: Arc<Workspace>,
+        agents: Arc<Agents>,
+        documents: Arc<Documents>,
+        root: &Path,
+    ) -> History {
         let histories = HistoriesFolder::OfTheEnvironment;
+        let reading = LeylineReading::of_the_repository_at(root, histories.clone());
         History {
             workspace,
             agents,
+            documents,
             draft: Mutex::default(),
             line: SharedLine::default(),
             left_out: Mutex::default(),
             // Each port's real adapter.
             versions: Arc::new(LeylineVersions::of_the_repository_at(root, histories)),
+            kept: Arc::new(reading),
+            names: Arc::new(LeylineNames),
             person: Arc::new(GitPerson::of_the_repository_at(root)),
             clock: Arc::new(SystemClock),
             random: Arc::new(SystemRandomBytes),
@@ -69,18 +88,25 @@ impl History {
     pub fn in_memory(
         workspace: Arc<Workspace>,
         agents: Arc<Agents>,
+        documents: Arc<Documents>,
         clock: Arc<dyn Clock>,
     ) -> (History, TestVersions, TestPerson) {
         let versions = TestVersions::default();
         let person = TestPerson::default();
+        let reading = InMemoryReading {
+            versions: Arc::clone(&versions.0),
+        };
         let history = History {
             workspace,
             agents,
+            documents,
             draft: Mutex::default(),
             line: SharedLine::default(),
             left_out: Mutex::default(),
-            // Each port's in-memory double.
+            // Each port's in-memory double. The names need none: they are worked out from the text alone.
             versions: Arc::clone(&versions.0) as Arc<_>,
+            kept: Arc::new(reading),
+            names: Arc::new(LeylineNames),
             person: Arc::clone(&person.0) as Arc<_>,
             clock,
             random: Arc::new(CountedRandomBytes::default()),
@@ -95,17 +121,22 @@ impl History {
         root: &Path,
         workspace: Arc<Workspace>,
         agents: Arc<Agents>,
+        documents: Arc<Documents>,
         clock: Arc<dyn Clock>,
     ) -> (History, TestPerson) {
         let person = TestPerson::default();
         let histories = HistoriesFolder::At(histories.to_path_buf());
+        let reading = LeylineReading::of_the_repository_at(root, histories.clone());
         let history = History {
             workspace,
             agents,
+            documents,
             draft: Mutex::default(),
             line: SharedLine::default(),
             left_out: Mutex::default(),
             versions: Arc::new(LeylineVersions::of_the_repository_at(root, histories)),
+            kept: Arc::new(reading),
+            names: Arc::new(LeylineNames),
             person: Arc::clone(&person.0) as Arc<_>,
             clock,
             // Two of them can keep in one record, so no two changes may have one id.

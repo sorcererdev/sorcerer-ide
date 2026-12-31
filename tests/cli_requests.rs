@@ -463,6 +463,24 @@ fn review_asks_for_what_is_to_review() {
     assert_eq!(invoke(&["review"], "/r"), Ok(sends(Request::ToReview)));
 }
 
+#[test]
+fn history_asks_for_the_versions_at_a_line() {
+    let asked = Request::HistoryOfLine {
+        file: "src/a.rs".to_string(),
+        line: 36,
+        most: 100,
+    };
+    assert_eq!(invoke(&["history", "a.rs:36"], "/r/src"), Ok(sends(asked)));
+}
+
+#[test]
+fn a_place_without_a_line_is_no_place() {
+    for place in ["a.rs", "a.rs:", "a.rs:0", "a.rs:x", ":3"] {
+        let refused = invoke(&["history", place], "/r").unwrap_err();
+        assert!(refused.contains("<file>:<line>"), "{place}: {refused}");
+    }
+}
+
 /// To accept and to reject are for the window: the command line only lists.
 #[test]
 fn there_is_no_command_to_accept_or_to_reject() {

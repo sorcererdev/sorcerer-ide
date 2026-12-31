@@ -3,5 +3,7 @@
 
 // spellbook:region files-of-a-folder (from src/history/internals/ports/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod committing_person;
+pub mod definition_names;
+pub mod kept_versions;
 pub mod version_store;
 // spellbook:end files-of-a-folder

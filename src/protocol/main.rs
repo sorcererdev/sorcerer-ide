@@ -11,6 +11,7 @@ use crate::agents::main::Agents;
 
 use crate::definitions::main::Definitions;
 use crate::documents::main::Documents;
+use crate::history::main::History;
 use crate::notes::main::Notes;
 use crate::platform::ports::core_sockets::CoreSockets;
 use crate::protocol::internals::adapters::in_memory_link::InMemoryLink;
@@ -36,6 +37,8 @@ pub struct Protocol {
     pub(super) tasks: Arc<Tasks>,
     /// The person's notes, built here over the same parts, as they have nothing of their own to share.
     pub(super) notes: Notes,
+    /// The history of what is done to the files, which only a core that serves has anything in.
+    pub(super) history: Option<Arc<History>>,
     telling: Mutex<()>,
     // The ports, each filled by `real` and `in_memory` below.
     pub(super) link: Arc<dyn Link>,
@@ -75,6 +78,7 @@ impl Protocol {
             definitions,
             review,
             tasks,
+            history: None,
             telling: Mutex::default(),
             // Each port's real adapter.
             link: Arc::new(SocketLink::over(sockets)),
@@ -104,9 +108,19 @@ impl Protocol {
             definitions,
             review,
             tasks,
+            history: None,
             telling: Mutex::default(),
             // Each port's in-memory double.
             link: Arc::new(InMemoryLink::default()),
+        }
+    }
+
+    /// The same with a history to ask. Without one, each request for the history is refused as `no_history`: that is so for a
+    /// test that asks for none.
+    pub fn with_the_history(self, history: Arc<History>) -> Self {
+        Self {
+            history: Some(history),
+            ..self
         }
     }
 

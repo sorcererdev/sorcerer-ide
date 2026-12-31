@@ -144,8 +144,9 @@ document `main`; if a block of it is there already, nothing is added and the cur
 block. With no file the window shows `main` as it is, and `space a`, `space f` and `space n` add to it. While `main` has
 no block the window shows a start page with these keys, as your own mapping has them. With no core serving it says
 so and opens nothing; it never starts one. A file the core refuses (one that is not there, say) still opens the
-window, and the refusal is in its status row. `sorcerer-ide document` prints the same document in the terminal, and
-`sorcerer-ide review` lists what agents changed and nobody has reviewed yet.
+window, and the refusal is in its status row. `sorcerer-ide document` prints the same document in the terminal,
+`sorcerer-ide review` lists what agents changed and nobody has reviewed yet, and `sorcerer-ide history src/a.rs:36` lists
+the versions of the definition on that line.
 
 
 Each block has a header, a band over the whole width, and a gap below it. The band of the block with the cursor is

@@ -97,7 +97,8 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
   may be refused there; `tasks`' names `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and
   `WhyFailed`, since a task is what a program of theirs works on, `documents`' `DocumentsRefusal` and `PlaceInFile`, the
   place that it was given at, and `workspace`'s `SessionNumber` and `short_id`; `history`'s names `workspace`'s `Author`,
-  `ChangeNumber`, `Event`, `FilePath`, `LastChange` and `SessionNumber`, since it folds the events into changes, and
+  `ChangeNumber`, `Event`, `FilePath`, `LastChange` and `SessionNumber`, since it folds the events into changes, its
+  `Refusal` and `documents`' `DocumentsRefusal`, as a place that is asked about may be refused there, and
   `agents`' `WhoItIs`, the agent that made one. `spellbook check` does not see this
   exception.) Its functions
   take values and return values, so it is tested without doubles.
@@ -180,7 +181,7 @@ queries, only types and functions. Its design is in
                  tasks            review       what an agent was asked / what is to read
                   |  \            /  |
                   |   documents--+   |         the buffer
-                  |       |          |
+                  |       |  |       |
                   |       |  history |         what the code was
                   |       |     |    |
                   +--- agents --+----+         sessions, and the programs of agents
@@ -191,15 +192,16 @@ queries, only types and functions. Its design is in
                           |
                         kernel                 plain types, no I/O
 
-  Built: all of them. No way in asks history yet: only the program's own threads call it. Both ways in rest on
+  Built: all of them. Both ways in rest on
   workspace, agents, definitions and documents; neither
   calls the other. tool_server uses documents for what an agent shows a person, and protocol for every request
   about a document and for the pushes. protocol also rests on
-  review, tasks and notes. agents rests on workspace for one type only (the session's number), and documents rests
+  review, tasks, notes and history. agents rests on workspace for one type only (the session's number), and documents rests
   on workspace for the files its blocks are taken from. documents and agents do not know each other, and
   definitions and documents do not either.
 
    platform (clock, database, Git) sits beside them all; the kernel never uses it.
+
 ```
 
 `agents` has one port, the programs that it starts, and uses the clock
@@ -211,9 +213,10 @@ them on; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests 
 task is given at, on `agents`, for the program and its session, and on `workspace` for `SessionNumber` and `short_id`,
 and has no port of its own but the clock; `notes` rests on `tasks`, on `documents`, for the line that a person points at, and
 on `workspace`, for the file, and has no port; `history` rests on `workspace`, for the events, the held files and what Git
-ignores, and on `agents`, for who a session is, and has two ports, the store of the versions and the person whose commits
-the folder would make (it is to rest on `documents` too, to bring a version back as an edit that can be undone);
-`protocol` rests on `agents`, `definitions`, `documents`, `notes`,
+ignores, on `agents`, for who a session is, and on `documents`, for the place in the file that a cursor in a block is at. It
+has four ports: the store of the versions, the versions read back, the names that the store has the definitions of a text
+by, and the person whose commits the folder would make.
+`protocol` rests on `agents`, `definitions`, `documents`, `history`, `notes`,
 `review`, `tasks` and `workspace`, and `tool_server` on `agents`, `definitions`, `documents` and `workspace`.
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
@@ -1266,7 +1269,8 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
 
 ## What `history` is, as built
 
-The core that serves records what the code was, for good. The ways to ask for it come next.
+The core that serves records what the code was, for good, and a person asks for the versions of what is at the cursor. To
+bring one back is not built yet.
 
 - **One fold and one line.** `follow_changes` takes the events of `workspace`, in order, through the *draft*: for each file,
   what the last change in line left of it and what the person has typed since. What comes out goes in a *line* in memory, and
@@ -1342,6 +1346,27 @@ The core that serves records what the code was, for good. The ways to ask for it
   was there before where the history first hears of the file after its rule went, and a change that was still in line as the
   rule went, or that fell out of the line, is judged by the rules of that later moment or not at all. And a rule with braces,
   such as `{a,b}.key`, is read as a choice, where Git takes the braces as they stand: the file `{a,b}.key` is then kept.
+- **Two queries read it.** `versions_at` gives the versions of the smallest definition around a place, the newest first: when,
+  who, how it came to be, how many lines came and went, where it was before, and whether that is a guess. `version_lines`
+  gives the whole text of one version, each line with whether it is new, gone or as before, 2,000 lines at most and 1,000
+  characters of each. The place is the cursor in a block (`bytes_in_file` of `documents` takes it to the file) or a line of a
+  file. In no definition, and in a file that does not parse, it is the file itself.
+- **They look at the text of now, and nothing private goes along.** The definitions are cut by Leyline's rules, through the
+  port `DefinitionNames`, as the store has them by those names. Where the text of now is in no version the answer says so
+  (`TextNow`), with the counts, and whether the file is unsaved or its change is still in line. The text itself is not in it.
+- **A name with a number is not taken at its word.** The second `fn now` of a file is `now#2` in the store, and `now` in the
+  text once the first one is taken out and not saved. So where a name is there more than once in one of the two texts the
+  definitions are matched by their text (`found_in`), and what cannot be told that way is said and not guessed.
+- **What has no history says why, in words for a person:** a file that Git ignores now, whatever was kept of it before; the
+  editor's own files; a definition that is new or was renamed and not saved; a store that cannot be read. A version from
+  before a rename whose old path is ignored now is left out, and `version_lines` refuses it as it does one that is not there.
+- **They wait for no write.** The adapter `LeylineReading` has a connection of its own to the record, and SQLite lets a reader
+  go on beside a writer. Only the opening of it can wait, 5 s at most, where another program holds the record just then.
+  A question begins no record. For a file of 6,000 lines with 100 versions the answer takes about 40 ms, most of it for the
+  cut of the two texts into definitions, which run at the same time; the lines of a version of that file take 2 ms. Counts are
+  left out for texts of over 1,000 lines, and for the oldest versions once 20,000 lines were read.
+- **Who may ask.** The window (`History` and `VersionLines` of the protocol) and the command line (`history <file>:<line>`). No
+  tool of an agent gives any of it.
 
 
 ## What `definitions` is, as built
@@ -2060,7 +2085,7 @@ They arrive one at a time, each made with the `feature` generator.
 - **documents** (built, as above): the single buffer you edit, an ordered list of blocks, each a live
   reference to a node in the code. It holds no code of its own; it shows the workspace's. The window adds
   blocks from a list and takes them out.
-- **history** (built, as above, but for the ways to ask for it): what the code was. Saves and the changes of agents are
+- **history** (built, as above): what the code was. Saves and the changes of agents are
   kept between commits, and a node can be followed back through both. Restoring an old version is to be an edit made through
   `documents`, so it can be undone like any other.
 - **agents** (built, as above): the sessions connected now, what each may call, and the program

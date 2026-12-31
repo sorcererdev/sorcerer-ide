@@ -12,5 +12,10 @@ pub mod queries;
 pub use internals::domain::change_to_keep::{
     By, ChangeInLine, FileOfAChange, How, PersonNamed, ReadyChange, WasThere,
 };
+pub use internals::domain::history_refusal::HistoryRefusal;
+pub use internals::domain::kept_version::{
+    CameToBe, DefinitionNamed, GoesOnFrom, KeptVersion, MadeBy, VersionId,
+};
 pub use internals::domain::line::{IsKept, MOST_IN_LINE};
+pub use internals::domain::lines_counted::LinesCounted;
 pub use internals::domain::shared_line::TRIED_AFTER_THE_END;

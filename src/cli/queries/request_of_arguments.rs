@@ -21,6 +21,9 @@ pub struct Standing {
     pub here: PathBuf,
 }
 
+/// How many versions `history` lists at most.
+const VERSIONS_LISTED: usize = 100;
+
 /// What the command line asks the program to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Invocation {
@@ -212,6 +215,11 @@ enum Command {
     },
     /// List what agents changed and nobody has reviewed yet. It is accepted or rejected in the window.
     Review,
+    /// List the versions of the definition on a line, or of the file where the line is in none.
+    History {
+        /// The line, written `<file>:<line>`, such as `src/a.rs:36`.
+        place: String,
+    },
     /// Add the whole lines of a node to a document as a block.
     Add {
         file: String,
@@ -301,6 +309,14 @@ fn invocation_of_command(command: Command, standing: &Standing) -> Result<Invoca
         Command::Sessions => Ok(sends(Request::Sessions)),
         Command::Document { name } => Ok(sends(Request::DocumentText { document: name })),
         Command::Review => Ok(sends(Request::ToReview)),
+        Command::History { place } => {
+            let (typed, line) = place_of_text(&place)?;
+            Ok(sends(Request::HistoryOfLine {
+                file: file(typed),
+                line,
+                most: VERSIONS_LISTED,
+            }))
+        }
         Command::Add {
             file: typed,
             node,
@@ -358,6 +374,17 @@ fn lines_of_text(text: &str) -> Result<(usize, usize), String> {
 /// The ticket of 32 hex digits. The answer does not repeat what is wrong, as it may be most of a ticket.
 fn ticket_of_text(text: &str) -> Result<Ticket, String> {
     Ticket::read(text).ok_or_else(|| "--task takes 32 hex digits".to_string())
+}
+
+/// `src/a.rs:36` as the file, as it was typed, and its line 36.
+fn place_of_text(text: &str) -> Result<(&str, usize), String> {
+    let place = text.rsplit_once(':').and_then(|(file, line)| {
+        let line = line.parse().ok().filter(|line| *line > 0)?;
+        (!file.is_empty()).then_some((file, line))
+    });
+    place.ok_or_else(|| {
+        format!("`{text}` is not a place: write it as <file>:<line>, such as src/a.rs:36")
+    })
 }
 
 /// `106@5613ed51.76887934` as a node. The digits themselves are for the workspace to judge.

@@ -17,7 +17,7 @@ use crate::workspace::{FilePath, Refusal};
 
 /// Bytes of a file, in its text of one version.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::documents) struct BytesInFile {
+pub struct BytesInFile {
     pub file: FilePath,
     pub version: Version,
     pub range: Range<usize>,
@@ -27,7 +27,7 @@ pub(in crate::documents) struct BytesInFile {
 ///
 /// Byte 44 of the block of `now` in version A is byte 1,030 of the file. It is taken there as a typed edit is, and refused
 /// as one is when its bytes are not there any more. A query changes nothing.
-pub(in crate::documents) fn bytes_in_file(
+pub fn bytes_in_file(
     documents: &Documents,
     request: &PlaceInBlockRequest,
 ) -> Result<BytesInFile, DocumentsRefusal> {

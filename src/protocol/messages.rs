@@ -147,6 +147,29 @@ pub enum Request {
         folders: Vec<String>,
         files: Vec<String>,
     },
+    /// The versions of the smallest definition around a byte of a block's text, the newest first and `most` at most. The text
+    /// is named as `WireBlockEdit` names it. Read as JSON:
+    /// `{"ask":"history","document":"main","block":1,"version":"f5742195","last_change":0,"byte":44,"most":100}`.
+    History {
+        document: String,
+        block: u64,
+        version: String,
+        last_change: u64,
+        #[serde(default)]
+        finding: u64,
+        byte: usize,
+        most: usize,
+    },
+    /// The same for a line of a file, counted from 1. Read as JSON:
+    /// `{"ask":"history_of_line","file":"src/a.rs","line":36,"most":100}`.
+    HistoryOfLine {
+        file: String,
+        line: usize,
+        most: usize,
+    },
+    /// The whole text of one version, by the `id` that `History` gave, with what it changed. Read as JSON:
+    /// `{"ask":"version_lines","version":"9f…"}`, with its 64 digits.
+    VersionLines { version: String },
     /// All that agents changed and no person has reviewed, by the agents that did it.
     ToReview,
     /// The rows are reviewed from now on, as the person has read them and agrees. No text changes.
@@ -618,6 +641,94 @@ pub struct WireTask {
     pub noted: bool,
 }
 
+/// The versions of one definition, or of one file. That there is none is an answer too, and `why` says why.
+///
+/// `now` of `fixed_clock.rs`, saved once and changed again, is `{"file":"src/fixed_clock.rs","name":"impl Clock for
+/// FixedClock.now","kind":"function","asked_at":1798725900,"now":{"unsaved":true,"changed":[2,1]},"versions":[{…}],
+/// "more":false}`, on one line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireHistory {
+    pub file: String,
+    /// The definition as it is called in the text of now. It is empty for the file itself.
+    pub name: String,
+    /// What it is, such as `function`. It is empty where nobody knows.
+    pub kind: String,
+    /// The core's clock at the request, in whole seconds since the start of 1970, UTC, so that `today` can be told.
+    pub asked_at: u64,
+    /// There when the text of now is in no version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<WireTextNow>,
+    /// The newest first.
+    pub versions: Vec<WireVersion>,
+    /// Whether there are older ones.
+    pub more: bool,
+    /// Why there is no version, or why the newest changes may be missing, in words for the person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+/// The text of now, which is in no version: `{"unsaved":true,"changed":[2,1]}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireTextNow {
+    /// Whether the file is not saved. The change of one that is saved is on its way to the history.
+    pub unsaved: bool,
+    /// How many lines came and how many went, from the newest version to it. Left out where that was not counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<(usize, usize)>,
+}
+
+/// One version of a definition: `{"id":"9f…","at":1798725900,"by":"claude-code","how":"by an agent","changed":[2,1]}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireVersion {
+    /// What `VersionLines` is to be given: 64 hex digits.
+    pub id: String,
+    /// In whole seconds since the start of 1970, UTC.
+    pub at: u64,
+    /// The name of the person, or of the agent's program. Left out where nobody knows who it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// How it came to be, in words for the person, such as `saved` or `by an agent`.
+    pub how: String,
+    /// How many lines came and how many went, from the version before. Left out where that was not counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<(usize, usize)>,
+    /// Where the definition was before, when it moved or got another name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<WireWas>,
+    /// Whether it is a guess that it goes on from the version before.
+    #[serde(default)]
+    pub guess: bool,
+    /// Whether the definition was deleted then.
+    #[serde(default)]
+    pub gone: bool,
+}
+
+/// The place of a definition before it moved: `{"file":"src/b.rs","name":"now"}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireWas {
+    pub file: String,
+    pub name: String,
+}
+
+/// One line of a version: `{"is":"new","text":"    self.time"}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireVersionLine {
+    pub is: WireLineIs,
+    /// Without its line end, and 1,000 characters of it at most.
+    pub text: String,
+}
+
+/// What a version made of a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireLineIs {
+    /// It was there before too.
+    Same,
+    New,
+    /// It was there before, and is no line of this version.
+    Gone,
+}
+
 /// An agent that changed something. The numbers of the sessions begin again with each run of the core, so session 1 of
 /// an earlier run is another agent than session 1 of this one: `of_this_run` and `first_change` tell them apart.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -913,6 +1024,13 @@ pub enum Answer {
     /// The file of the person's notes, which is there now.
     NotesOpen {
         file: String,
+    },
+    /// The versions of a definition, for `History` and `HistoryOfLine`.
+    History(Box<WireHistory>),
+    /// The lines of a version, with how many more there are than these.
+    VersionLines {
+        lines: Vec<WireVersionLine>,
+        more: usize,
     },
     Stopped,
 }

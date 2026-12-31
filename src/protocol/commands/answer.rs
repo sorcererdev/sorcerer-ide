@@ -33,6 +33,7 @@ use crate::documents::{
     CursorOfAWindow, DocumentName, DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber,
     InGroup, Place, WindowNumber,
 };
+use crate::history::queries::place_now::HistoryPlace;
 use crate::kernel::hash::Hash;
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::kernel::node_id::NodeId;
@@ -40,6 +41,7 @@ use crate::notes::NotesRefusal;
 use crate::notes::commands::give_at_code::give_at_code;
 use crate::notes::commands::give_line::{GiveLineRequest, give_line};
 use crate::notes::commands::open_notes::open_notes;
+use crate::protocol::commands::answer_history::{lines_of_a_version, versions_of};
 use crate::protocol::commands::pass_told_on::pass_told_on;
 use crate::protocol::commands::push_tasks::{push_tasks, wire_task};
 use crate::protocol::commands::tell_to_review::tell_to_review;
@@ -109,7 +111,7 @@ pub fn answer(protocol: &Protocol, request: Request) -> Reply {
 }
 
 /// A refusal on its way out, boxed so that every `Result` of this file stays small.
-type Refused = Box<WireRefusal>;
+pub(super) type Refused = Box<WireRefusal>;
 
 fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refused> {
     let workspace = &*protocol.workspace;
@@ -267,6 +269,24 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
         }
         Request::Find { what, typed } => what_is_found(protocol, what, typed),
         Request::Inside { folders, files } => what_is_inside(protocol, &folders, &files),
+        Request::History {
+            document,
+            block,
+            version,
+            last_change,
+            finding,
+            byte,
+            most,
+        } => {
+            let read_at = (last_change, finding);
+            let place = place_given(&document, block, &version, read_at, (byte, byte))?;
+            versions_of(protocol, HistoryPlace::InABlock(place), most)
+        }
+        Request::HistoryOfLine { file, line, most } => {
+            let file = path(&file)?;
+            versions_of(protocol, HistoryPlace::OnALine { file, line }, most)
+        }
+        Request::VersionLines { version } => lines_of_a_version(protocol, &version),
         Request::TypeInBlocks {
             document,
             edits,
@@ -1088,7 +1108,7 @@ fn notes_refusal(refusal: NotesRefusal) -> Refused {
 }
 
 /// A refusal that is all said by its reason and its text.
-fn refusal_of(reason: &str, text: String) -> Refused {
+pub(super) fn refusal_of(reason: &str, text: String) -> Refused {
     Box::new(WireRefusal {
         reason: reason.to_string(),
         text,
@@ -1103,7 +1123,7 @@ fn document_name(name: &str) -> Result<DocumentName, Refused> {
 
 /// A refusal of the documents feature, as the reply carries it: its own reason, or for a refusal
 /// of the workspace that one's reason.
-fn documents_refusal(refusal: DocumentsRefusal) -> Refused {
+pub(super) fn documents_refusal(refusal: DocumentsRefusal) -> Refused {
     match refusal {
         DocumentsRefusal::Workspace(refusal) => wire_refusal(refusal),
         other => Box::new(WireRefusal {

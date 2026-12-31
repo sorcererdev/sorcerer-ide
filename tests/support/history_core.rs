@@ -7,6 +7,7 @@ use sorcerer_ide::agents::commands::name_client::{NameClientRequest, name_client
 use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::agents::{Client, Grant};
+use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::history::commands::end_the_round::end_the_round;
 use sorcerer_ide::history::commands::follow_changes::follow_changes;
 use sorcerer_ide::history::commands::record_the_next::{Recorded, record_the_next};
@@ -38,9 +39,10 @@ pub struct HistoryCore {
     pub disk: TestDisk,
     pub announced: Announced,
     pub agents: Arc<Agents>,
+    pub documents: Arc<Documents>,
     /// It stands at 1,000 seconds.
     pub clock: Arc<MovedClock>,
-    pub history: History,
+    pub history: Arc<History>,
     pub versions: TestVersions,
     pub person: TestPerson,
 }
@@ -54,8 +56,9 @@ impl HistoryCore {
     /// The same with the real store, in the folder `histories` and for the repository at `root`, which is there for nothing
     /// else: the files are in memory. `versions` stays empty.
     pub fn over_a_record(files: &[(&str, &str)], histories: &Path, root: &Path) -> HistoryCore {
-        HistoryCore::with(files, |workspace, agents, clock| {
-            let (history, person) = History::keeping_in(histories, root, workspace, agents, clock);
+        HistoryCore::with(files, |workspace, agents, documents, clock| {
+            let (history, person) =
+                History::keeping_in(histories, root, workspace, agents, documents, clock);
             (history, TestVersions::default(), person)
         })
     }
@@ -65,6 +68,7 @@ impl HistoryCore {
         build: impl FnOnce(
             Arc<Workspace>,
             Arc<Agents>,
+            Arc<Documents>,
             Arc<dyn Clock>,
         ) -> (History, TestVersions, TestPerson),
     ) -> HistoryCore {
@@ -75,9 +79,11 @@ impl HistoryCore {
         let workspace = Arc::new(workspace);
         let clock = Arc::new(MovedClock::at_seconds(1_000));
         let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<dyn Clock>));
+        let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
         let (history, versions, person) = build(
             Arc::clone(&workspace),
             Arc::clone(&agents),
+            Arc::clone(&documents),
             Arc::clone(&clock) as Arc<dyn Clock>,
         );
         HistoryCore {
@@ -85,8 +91,9 @@ impl HistoryCore {
             disk,
             announced,
             agents,
+            documents,
             clock,
-            history,
+            history: Arc::new(history),
             versions,
             person,
         }

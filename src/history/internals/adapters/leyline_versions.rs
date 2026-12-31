@@ -27,10 +27,10 @@ pub struct LeylineVersions {
     open: Mutex<Option<OpenRecord>>,
 }
 
-struct OpenRecord {
+pub(super) struct OpenRecord {
     records: Records,
     id: Option<RecordId>,
-    record: LocalRecord,
+    pub(super) record: LocalRecord,
 }
 
 impl LeylineVersions {
@@ -52,27 +52,11 @@ impl LeylineVersions {
         let still_there = open.take().filter(|open| open.is_still_of(&self.root));
         let mut used = match still_there {
             Some(open) => open,
-            None => self.opened()?,
+            None => OpenRecord::of(&self.histories, &self.root)?,
         };
         let done = work(&mut used.record).map_err(not_recorded)?;
         *open = Some(used);
         Ok(done)
-    }
-
-    fn opened(&self) -> Result<OpenRecord, NotKept> {
-        let records = self.records()?;
-        let record = records.open(&self.root).map_err(not_opened)?;
-        let id = id_of_the_record(&records, &self.root);
-        Ok(OpenRecord {
-            records,
-            id,
-            record,
-        })
-    }
-
-    fn records(&self) -> Result<Records, NotKept> {
-        let records = self.histories.records();
-        records.map_err(|why| NotKept::NoStore { why })
     }
 }
 
@@ -84,7 +68,7 @@ impl VersionStore for LeylineVersions {
 
     /// Where the project has no record it has no file, and none is begun for the question.
     fn has(&self, file: &FilePath) -> Result<bool, NotKept> {
-        let known = self.records()?.of_project(&self.root);
+        let known = records_in(&self.histories)?.of_project(&self.root);
         if let Known::New { .. } = known.map_err(not_opened)? {
             return Ok(false);
         }
@@ -96,11 +80,28 @@ impl VersionStore for LeylineVersions {
 }
 
 impl OpenRecord {
+    /// Opens the record of the repository at `root`, and begins one where there is none.
+    pub(super) fn of(histories: &HistoriesFolder, root: &Path) -> Result<OpenRecord, NotKept> {
+        let records = records_in(histories)?;
+        let record = records.open(root).map_err(not_opened)?;
+        let id = id_of_the_record(&records, root);
+        Ok(OpenRecord {
+            records,
+            id,
+            record,
+        })
+    }
+
     /// Whether the project has this record yet. The system lets a program write on in a file that was deleted, and nobody
     /// would ever find what is in it.
-    fn is_still_of(&self, root: &Path) -> bool {
+    pub(super) fn is_still_of(&self, root: &Path) -> bool {
         self.id.is_some() && self.id == id_of_the_record(&self.records, root)
     }
+}
+
+pub(super) fn records_in(histories: &HistoriesFolder) -> Result<Records, NotKept> {
+    let records = histories.records();
+    records.map_err(|why| NotKept::NoStore { why })
 }
 
 /// `None` where there is no record, or where it cannot be told.
@@ -112,7 +113,7 @@ fn id_of_the_record(records: &Records, root: &Path) -> Option<RecordId> {
 }
 
 /// With a record that cannot be opened no change can be kept, whichever it is.
-fn not_opened(error: RecordError) -> NotKept {
+pub(super) fn not_opened(error: RecordError) -> NotKept {
     let why = error.to_string();
     if error.helps_to_try_again() {
         NotKept::TryAgain { why }
@@ -123,7 +124,7 @@ fn not_opened(error: RecordError) -> NotKept {
 
 /// The record was opened, so an error for good is mostly one of this change. The first two are of the record: a newer
 /// program may have carried it over to its own format meanwhile.
-fn not_recorded(error: RecordError) -> NotKept {
+pub(super) fn not_recorded(error: RecordError) -> NotKept {
     let why = error.to_string();
     match error {
         RecordError::Newer { .. } | RecordError::Damaged(_) => NotKept::NoStore { why },

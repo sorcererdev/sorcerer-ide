@@ -10,3 +10,11 @@ pub enum NotKept {
     /// This change will never be kept, and the next one may be.
     Refused { why: String },
 }
+
+impl NotKept {
+    pub fn why(self) -> String {
+        match self {
+            NotKept::TryAgain { why } | NotKept::NoStore { why } | NotKept::Refused { why } => why,
+        }
+    }
+}
