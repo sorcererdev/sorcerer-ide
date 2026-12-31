@@ -218,7 +218,11 @@ asks waits for the opening of the record 100 ms at most, and is told where it ta
 on the thread that answers is a finding. The definitions are cut by the store's own rules (`DefinitionNames`). A name that
 several definitions have is told by the text, and code that guesses which one it is, or that does not mark a guess of the
 store as one, is a finding. So is any text, count or path of a file that Git ignores now, or of the editor's own, also as
-what was there before a version. Of text that is not saved an answer has the counts alone."""
+what was there before a version. Of text that is not saved an answer has the counts alone. `bring_back` puts a version's text
+back, and only a window asks for it: a tool of an agent or a command of the command line that reaches it is a finding. It types
+through `documents`, by the person, as one group that is not saved. Code that types over a definition which is not word for
+word what the list was read with (`seen`) is a finding, and so is code that lets go of the draft's lock between that edit and
+`was_brought_back`, or that reads the store or parses a file under it."""
 
 [[rule]]
 id = "the-list-is-swapped-in-then-told-of"
@@ -358,13 +362,15 @@ is closed, a list that the tree keeps of what is in the document, and code outsi
 the tree's columns from those of the code's pane."""
 
 [[rule]]
-id = "the-history-panel-holds-no-key"
+id = "only-enter-waits-for-the-history-panel"
 text = """
 `history` opens the panel of the versions over the document (`panel == history`) at once, and its rows come with the answer.
 Its question goes behind all else that is to be sent, and has the number of its opening. An answer for another opening that
 opens or changes anything is a finding, and so is a key that waits for one once the panel is closed, but for the one request
 that is in flight on the link. The rows are read once: code that reads them anew for anything but `read_again` and a step down
-on the last row, or that moves a row because of a save or a push, is a finding. One row is open at a time."""
+on the last row, or that moves a row because of a save or a push, is a finding. One row is open at a time. Of the keys in the
+panel only `bring_back` waits, for the rows and for the core. The panel closes only once the version is back. Where it does
+not come back the panel stays and says why, and a key pressed behind that still does something in the code is a finding."""
 
 [[rule]]
 id = "two-views-side-by-side"

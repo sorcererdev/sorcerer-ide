@@ -1346,7 +1346,8 @@ one of them back.
 What can go wrong with it, how it is read, and how a version comes back:
 
 - **What can be lost or wrong.** A crash loses the line. The next change of the file has the text before it, so the store
-  finds the gap and names nobody for it. Typed text that is not saved and that no agent went on from is in no version, also
+  finds the gap and names nobody for it. Typed text that is not saved is in no version, unless an agent went on from it or an
+  old version came back into the file. That is so also
   where another program happened to write the same: the look that finds that tells nobody, and a later change of the disk goes
   on from the text before. A
   discard back to a text that was saved so goes in line only with the next change of the file. A file that is deleted while

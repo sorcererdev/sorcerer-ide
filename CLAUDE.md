@@ -109,12 +109,13 @@ short form.
 
 - **What is done to the files is kept for good, in order, and nobody is named for text they did not write.** `history`
   folds the events of `workspace` into changes (`follow_changes`): a person's typing is one at the save, or when an agent
-  goes on from it, an agent's change is one at once, and what the disk did in one round of looks is one by nobody
+  goes on from it or an old version comes back into the file, an agent's change is one at once, and what the disk did in one
+  round of looks is one by nobody
   (`end_the_round`). They wait in a line in memory, and one thread hands them in, the first one first, each time the same
   under one id (`record_the_next`). No key, no save and no push waits for it, and the end of the core for 5 s at most. No
   text goes in, also not as what was there before, unless Git's rules for its own path were read and do not ignore it
-  (`by_the_rules_of_git`, `LeftOut`). What nobody can say is `NotKnown`, never a guess. Typed text that was not saved and
-  that no agent went on from is not kept. The draft's lock is taken before `documents`' and `workspace`'s, never after; the
+  (`by_the_rules_of_git`, `LeftOut`). What nobody can say is `NotKnown`, never a guess. Other typed text that was not saved
+  is not kept. The draft's lock is taken before `documents`' and `workspace`'s, never after; the
   line's is taken last, and nothing is called under it. Only the adapters of `history` name Leyline, whose record it is, and
   only the core that serves opens one. The records are in the person's own folder, or in the one that `SORCERER_HISTORIES`
   names: only `tests/support/the_program.rs` starts the program in a test or a benchmark, and an agent that starts a trial
@@ -125,7 +126,10 @@ short form.
   in use as it is opened: nobody waits for that longer than 100 ms, and it is said. The definitions are cut by the store's
   own rules (`DefinitionNames`), and a name that several have is told by the text, never guessed. What is of a file that Git
   ignores now, or of the editor's own, is not shown, also not as what was there before. Of text that is not saved an answer
-  has the counts alone.
+  has the counts alone. Only a window has a version brought back. `bring_back` types its text over the definition through
+  `documents`, by the person, as one group that is not saved, and only where the definition is word for word what the list was
+  read with (`seen`). The draft's lock is held from that edit until the draft knows of it, so it is in the history once and
+  names its version.
 - **The list of the repository is swapped in, then told of.** `definitions` keeps each file's text and definitions with
   the mark that the file had before it was read, and reads only a file whose mark is another. Its lock is held to take or
   to swap a value and for nothing else: no file is read, nothing is searched and no feature is called under it. One thread
@@ -209,10 +213,12 @@ The rules above are the core's. The two other crates have their own, short:
   waits for its block. A row is
   marked by the blocks of the copy and by nothing that the tree keeps. `View::columns_for_the_text` alone takes the
   tree's columns from those that the code's pane has.
-- **The history is a panel that never holds a key.** `history` opens it over the document (`panel == history`) at once, and
+- **The history is a panel, and only `enter` waits for it.** `history` opens it over the document (`panel == history`) at once, and
   its rows come with the answer. Its question goes behind all else that is to be sent and has the number of its opening: an
   answer for another opening changes nothing. The rows are read once, and only `read_again` and a step down on the last one
-  have them read anew, so no save moves a row. One row is open at a time.
+  have them read anew, so no save moves a row. One row is open at a time. `bring_back` waits for the rows and for the core, as
+  what is pressed behind it is for the code. The panel closes only once the version is back. Else it stays and says why, and
+  the keys behind are let go.
 - **The window has two views, and shows one or both side by side.** `view/src/buffers.rs` holds the view of `main` and that
   of `notes`, each on its own link, and says which has the keys: a key (`other_buffer`, `to_the_code`, `to_the_notes`) or a
   click gives them, and the wheel does not. It alone shares out the columns that the window tells; a pane has at least 40,
