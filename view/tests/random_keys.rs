@@ -9,6 +9,7 @@ mod support;
 
 use std::collections::BTreeSet;
 use std::iter::repeat_n;
+use std::sync::Mutex;
 use std::thread;
 use std::time::Instant;
 
@@ -76,6 +77,9 @@ const SHOWN_BY_THE_AGENT: [&str; 2] = [
 ];
 
 const SEEDS_OF_MARKS: std::ops::Range<u64> = 0..40;
+
+/// How many seeds go side by side in the tests that wait for the core after each key.
+const SEEDS_AT_A_TIME: usize = 8;
 
 /// Seeds that left the cursor elsewhere, or another text, while an undo or a redo put the cursor at the first edit it
 /// made and not at the topmost. In 1609 and 4421 an `O` comes after one, on a line that is in two blocks.
@@ -168,7 +172,7 @@ fn keys_typed_while_an_agent_changes_the_list_leave_the_text_of_the_keys_alone()
 }
 
 fn assert_the_same_with_pauses(
-    seeds: impl Iterator<Item = u64>,
+    seeds: impl Iterator<Item = u64> + Send,
     nodes: &[&str],
     keys_by: fn(&mut Chance) -> Vec<String>,
 ) {
@@ -187,10 +191,17 @@ fn assert_the_same_with_pauses(
         let keys = keys.join(" ");
         assert_eq!(at_random, with_pauses, "seed {seed}, keys {keys}");
     };
-    // Most of the time goes by in pauses, which wait for the core, so the seeds go side by side.
+    // Most of the time goes by in pauses, which wait for the core, so the seeds go side by side. With all of them at once a
+    // slow machine has so many threads that a core gets no turn for 10 seconds.
+    let seeds = Mutex::new(seeds);
+    let next_seed = || seeds.lock().unwrap().next();
     thread::scope(|side_by_side| {
-        for seed in seeds {
-            side_by_side.spawn(move || is_the_same(seed));
+        for _ in 0..SEEDS_AT_A_TIME {
+            side_by_side.spawn(|| {
+                while let Some(seed) = next_seed() {
+                    is_the_same(seed);
+                }
+            });
         }
     });
 }

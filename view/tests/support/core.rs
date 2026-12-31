@@ -114,11 +114,13 @@ impl TestCore {
     ///
     /// The core refuses an agent while the text does not parse, and that fails the test. So with `(` typed
     /// into version A, the agent has to act before the `(` is sent.
+    #[track_caller]
     pub fn agent_replaces(&self, file: &str, first_line: &str, text: &str) {
         self.agent_replaces_in("main", file, first_line, text);
     }
 
     /// Has an agent put `text` on lines of its own above that node, as [`TestCore::agent_replaces`] does in its place.
+    #[track_caller]
     pub fn agent_puts_above(&self, file: &str, first_line: &str, text: &str) {
         self.told_of_in("main", file, || {
             self.put_above_by_an_agent(file, first_line, text)
@@ -126,6 +128,7 @@ impl TestCore {
     }
 
     /// Has an agent take that node out, with the comments above it.
+    #[track_caller]
     pub fn agent_takes_out(&self, file: &str, first_line: &str) {
         self.told_of_in("main", file, || {
             self.taken_out_by_an_agent(file, first_line)
@@ -200,12 +203,16 @@ impl TestCore {
     /// The file is settled here, unless the core has done it already, so nothing more is announced of it. What is
     /// announced is told in order. So once a link was told of a change made after that, which is one to a file of
     /// this method's own in a document of its own, all that was announced before is told too.
+    ///
+    /// A link on `main` waits for it: what is to review in that file is told to every link. It hears each change to
+    /// `main` on the way there, so it fails after 10 seconds in which nothing came, however much is in line.
+    #[track_caller]
     pub fn wait_until_all_is_told_of(&self, file: &str) {
         settle(&self.workspace, &FilePath::new(file).unwrap()).unwrap();
         self.open_the_marks();
         // One change there and one back, so that the next wait finds the file as this one did.
-        self.agent_replaces_in(MARKS, MARKS_PATH, "a mark", "another\n");
-        self.agent_replaces_in(MARKS, MARKS_PATH, "another", "a mark\n");
+        self.agent_replaces_in("main", MARKS_PATH, "a mark", "another\n");
+        self.agent_replaces_in("main", MARKS_PATH, "another", "a mark\n");
     }
 
     /// Makes the file of the marks and shows it in their document, the first time.
@@ -220,6 +227,7 @@ impl TestCore {
     }
 
     /// As [`TestCore::agent_replaces`], told to those who watch `document`.
+    #[track_caller]
     fn agent_replaces_in(&self, document: &str, file: &str, first_line: &str, text: &str) {
         self.told_of_in(document, file, || {
             self.replaced_by_an_agent(file, first_line, text)
@@ -229,6 +237,7 @@ impl TestCore {
     /// Has an agent make a change to `file`, which gives its number, and waits until those who watch `document` have
     /// it in line. The review follows a change only after those were told of it, so this waits for that too: what a test
     /// asks of the review next has the change.
+    #[track_caller]
     fn told_of_in(&self, document: &str, file: &str, change: impl FnOnce() -> u64) {
         let watching = RecordingLink::watching(&self.core, document).unwrap();
         // The core takes one request at a time: with this reply come, it has answered all before it.

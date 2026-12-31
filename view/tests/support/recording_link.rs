@@ -63,7 +63,8 @@ impl RecordingLink {
             .clone()
     }
 
-    /// The next message. One that does not come fails the test after [`WAIT`].
+    /// The next message. One that does not come fails the test after [`WAIT`], and names the line that waited.
+    #[track_caller]
     pub fn next_soon(&self) -> Message {
         self.next(Some(Instant::now() + WAIT))
             .unwrap()

@@ -218,6 +218,7 @@ impl Desk {
 
     /// Has every key answered, and gives the view all that the core tells of what was done to the file at
     /// [`A_PATH`], however long it needs. What the view asks because of that is answered too.
+    #[track_caller]
     pub fn take_all_that_is_told(&mut self) {
         self.settle();
         self.core.wait_until_all_is_told_of(A_PATH);
@@ -255,6 +256,7 @@ impl Desk {
     }
 
     /// Waits until the core has done all that was asked on the desk's link. Its replies wait there.
+    #[track_caller]
     pub fn wait_until_the_core_has_answered(&self) {
         // The core takes one request at a time: with this reply come, it has answered all before it.
         self.core.watching_main().next_soon();
