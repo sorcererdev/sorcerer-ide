@@ -54,6 +54,7 @@ impl View {
             | PanelAction::GoIn
             | PanelAction::GoOut
             | PanelAction::TakeRow
+            | PanelAction::ToggleRow
             | PanelAction::RowAtPointer
             | PanelAction::Close => {}
         }

@@ -358,12 +358,27 @@ fn enter_puts_the_definition_in_the_buffer_and_the_keys_stay_in_the_tree() {
 }
 
 #[test]
-fn enter_on_a_file_shows_the_whole_file_in_place_of_its_blocks() {
+fn enter_on_a_file_opens_it_and_closes_it_and_adds_nothing() {
+    let mut desk = Desk::on_nodes(&[AT]);
+    open_the_tree(&mut desk);
+    desk.press(TO_THE_FILE);
+    let open = rows(&desk.view);
+    assert_eq!(row_at_the_cursor(&desk.view), "       ▾ fixed_clock.rs ◦");
+
+    desk.press("enter");
+    assert_eq!(row_at_the_cursor(&desk.view), "       ▸ fixed_clock.rs ◦");
+    desk.press("enter");
+    assert_eq!(rows(&desk.view), open);
+    assert_eq!(blocks(&desk.view), [(A_PATH, AT)]);
+}
+
+#[test]
+fn command_enter_on_a_file_shows_the_whole_file_in_place_of_its_blocks() {
     let mut desk = Desk::on_nodes(&[AT, NOW]);
     open_the_tree(&mut desk);
     desk.press(TO_THE_FILE);
 
-    desk.press("enter");
+    desk.press("cmd-enter");
 
     assert_eq!(desk.view.blocks().len(), 1);
     assert_eq!(desk.text(), VERSION_A);
@@ -371,15 +386,55 @@ fn enter_on_a_file_shows_the_whole_file_in_place_of_its_blocks() {
 }
 
 #[test]
-fn enter_on_what_is_shown_adds_nothing_and_goes_to_it() {
+fn command_enter_on_what_is_shown_adds_nothing_and_goes_to_it() {
     let mut desk = Desk::on_nodes(&[AT, NOW]);
     open_the_tree(&mut desk);
     desk.press(TO_THE_FILE);
-    desk.press("G k enter");
+    desk.press("G k cmd-enter");
 
     assert_eq!(blocks(&desk.view), [(A_PATH, AT), (A_PATH, NOW)]);
     let head = desk.view.selections()[0].head();
     assert_eq!(head.block, desk.view.blocks()[1].number);
+}
+
+#[test]
+fn enter_on_a_definition_that_has_a_block_takes_it_out_and_again_brings_it_back() {
+    let mut desk = Desk::on_nodes(&[AT, NOW]);
+    open_the_tree(&mut desk);
+    desk.press(TO_THE_FILE);
+
+    desk.press("G k enter");
+    assert_eq!(blocks(&desk.view), [(A_PATH, AT)]);
+    assert_eq!(row_at_the_cursor(&desk.view), "             fn now");
+
+    desk.press("enter");
+    assert_eq!(blocks(&desk.view), [(A_PATH, AT), (A_PATH, NOW)]);
+    assert_eq!(row_at_the_cursor(&desk.view), "             fn now ●");
+}
+
+/// The text's cursor is in `at`, and `now` goes from below it.
+#[test]
+fn a_block_that_enter_takes_out_leaves_the_cursor_of_the_text_where_it_is() {
+    let mut desk = Desk::on_nodes(&[AT, NOW]);
+    let before = desk.view.selections()[0].head();
+    open_the_tree(&mut desk);
+    desk.press(TO_THE_FILE);
+
+    desk.press("G k enter");
+
+    assert_eq!(desk.view.selections()[0].head(), before);
+}
+
+#[test]
+fn enter_takes_out_no_larger_block_that_has_the_definition_in_it() {
+    let mut desk = Desk::on_version_a();
+    open_the_tree(&mut desk);
+    desk.press(TO_THE_FILE);
+
+    desk.press("G k enter");
+
+    assert_eq!(desk.view.blocks().len(), 1);
+    assert_eq!(desk.text(), VERSION_A);
 }
 
 #[test]

@@ -268,6 +268,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
             operator.is_some_and(|operator| operator.name != OperatorName::Copy)
         }
         Action::Panel(action) => match action {
+            PanelAction::ToggleRow => view.is_on_a_definition_in_the_tree(),
             PanelAction::Review
             | PanelAction::Tree
             | PanelAction::History

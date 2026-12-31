@@ -13,15 +13,18 @@ const SEEDS: std::ops::Range<u64> = 0..80;
 
 const NOW: &str = "fn now(&self) -> SystemTime {";
 
+/// Puts the row in the document, a whole file too.
+const TAKE: &str = "cmd-enter";
+
 /// The keys to press, those more often that go further. Two of them are only for the code.
 const KEYS: [&str; 24] = [
-    "j", "j", "j", "k", "k", "l", "l", "l", "l", "l", "l", "h", "h", "tab", "enter", "g g", "G",
+    "j", "j", "j", "k", "k", "l", "l", "l", "l", "l", TAKE, "h", "h", "tab", "enter", "g g", "G",
     "ctrl-d", "ctrl-u", "r", "x", "i", "space j", "u",
 ];
 
 const KEYS_TYPED_AHEAD: [&str; 15] = [
     "j", "j", "k", "l", "l", "l", "h", "tab", "enter", "G", "g g", "ctrl-d", "ctrl-u", "space e",
-    "space e",
+    TAKE,
 ];
 
 #[test]
@@ -50,7 +53,8 @@ fn whatever_is_pressed_in_the_tree_the_code_is_as_before() {
 
         for block in &blocks_before {
             let mut blocks = desk.view.blocks().iter();
-            assert!(blocks.any(|now| has_all_of(now, block)), "{so_far}");
+            let is_there = blocks.any(|now| has_all_of(now, block));
+            assert!(is_there || may_have_taken_a_block_out(&so_far), "{so_far}");
         }
         assert!(desk.view.blocks().iter().all(|block| !block.unsaved));
         if desk.view.blocks() == blocks_before && !so_far.contains("enter") {
@@ -89,6 +93,11 @@ fn keys_typed_ahead_of_every_answer_do_what_they_do_typed_slowly() {
         );
         assert_eq!(at_once.view.blocks(), slowly.view.blocks(), "{keys}");
     }
+}
+
+/// Whether `enter` was pressed or a row clicked, which may take a block out. `cmd-enter` never does.
+fn may_have_taken_a_block_out(so_far: &str) -> bool {
+    so_far.contains(" enter") || so_far.contains("(enter)")
 }
 
 /// Whether `now` shows all that `block` did: a block may be taken in by a larger one that was added.

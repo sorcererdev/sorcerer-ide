@@ -168,7 +168,7 @@ fn the_marks_stand_in_one_column_whatever_the_names_are(cx: &mut TestAppContext)
     let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
     let column = character_width(&window, cx);
 
-    cx.simulate_keystrokes("space e G enter");
+    cx.simulate_keystrokes("space e G cmd-enter");
 
     let painted = last_painted(&window, cx);
     let named = rows(&painted);

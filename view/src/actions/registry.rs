@@ -370,6 +370,11 @@ static REGISTRY: &[Entry] = &[
         "Shows the definition or the file of the row in the document, or opens or closes a folder.",
     ),
     entry(
+        "toggle_row",
+        "",
+        "Opens or closes the folder or the file of the row, or puts its definition in the document or takes it out.",
+    ),
+    entry(
         "row_at_pointer",
         "",
         "Goes to the row of the tree that was clicked.",

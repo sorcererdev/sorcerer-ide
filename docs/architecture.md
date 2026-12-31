@@ -1892,9 +1892,14 @@ for the view's tests); the core never names them.
   drawn: the tree keeps no list of what is in the document. It is apart from the text of the row (`SideRow::mark`), and
   the window paints it in its column.
 
+  **`enter` toggles a row, and `cmd-enter` takes it.** `toggle_row` opens or closes a folder or a file, as `tab` does. For a
+  definition it is `take_row`, but where a block shows that definition and no more (`Tree::block_of_the_row`), it has the
+  core take the block out. A definition that is seen only inside a larger block has no block of its own to take out, so the
+  cursor goes to it. `take_row` never takes out, and is the one that puts a whole file in the document.
+
   **The mouse goes to what is under it, the tree or the text.** The window says which (`Input::ClickBeside`,
   `Input::WheelBeside`, or the click, the drag and the wheel over the text), and the mapping says what each does. A click
-  on a row is `row_at_pointer` and `take_row`, so it does what `enter` does there. It is on the row that was seen under
+  on a row is `row_at_pointer` and `toggle_row`, so it does what `enter` does there. It is on the row that was seen under
   the pointer (`pointed.rs` keeps its name), wherever that is when the click has its turn, and does nothing where the row
   is gone. A click on the text cannot run `row_at_pointer`, and falls to the layer above in the file: it puts the cursor
   there and closes the tree. What a click opens is not scrolled into sight, as it is for a key (`Hand`), so a second

@@ -62,6 +62,7 @@ impl View {
             PanelAction::GoOut => self.tree.go_out(),
             PanelAction::ReadAgain => self.tree.have_all_read(),
             PanelAction::TakeRow => return self.take_the_row(),
+            PanelAction::ToggleRow => return self.toggle_the_row(),
             PanelAction::Review
             | PanelAction::Tree
             | PanelAction::History
@@ -106,6 +107,28 @@ impl View {
                 Ran::GivesUp
             }
         }
+    }
+
+    /// Opens or closes the folder or the file of the row. The definition of a row it has the document show, or takes out the
+    /// block that shows that and no more. A definition inside a larger block stays: the cursor goes to it.
+    fn toggle_the_row(&mut self) -> Ran {
+        match self.tree.to_take() {
+            Taken::Folder | Taken::Block { node: None, .. } => self.open_or_close_the_row(),
+            Taken::Block { node: Some(_), .. } => match self.tree.block_of_the_row(self.blocks()) {
+                Some(block) => {
+                    self.exchange.ask_to_remove(block);
+                    Ran::Pauses
+                }
+                None => self.take_the_row(),
+            },
+            Taken::Nothing(_) => self.take_the_row(),
+        }
+    }
+
+    /// Whether the tree is open with its cursor on a definition, which only the core can put in the document or take out.
+    pub(crate) fn is_on_a_definition_in_the_tree(&self) -> bool {
+        let is_one = matches!(self.tree.to_take(), Taken::Block { node: Some(_), .. });
+        self.has_the_tree_open() && is_one
     }
 
     /// Goes to the first row in what is open, which may still be on its way, or opens what is closed.

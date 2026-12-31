@@ -186,8 +186,10 @@ that have every word of it, in any order. `ctrl-n` and `ctrl-p` or the arrows ch
 A document is a list of blocks, and each is one node of a file, or a whole file. In the window:
 
 - `space e` opens the tree of the files at the left on the code under the cursor, and gives it the keys. `j` and `k` go
-  over it, `l` opens a folder, or a file into its definitions, and `h` closes it. `enter` puts the definition or the whole
-  file in the document and stays in the tree; `o` does the same and takes you there. What you type behind `space e` or `l`
+  over it, `l` opens a folder, or a file into its definitions, and `h` closes it. `enter` opens or closes a folder or a
+  file too. On a definition it puts that in the document, and pressed again takes it out. `cmd-enter` puts a whole file in
+  the document, or a definition, and stays in the tree; `o` does the same and takes you there. What you type behind
+  `space e` or `l`
   acts on the rows that come. A `●` says that all of a row is in the document, a `◦` that a part is. What Git ignores is
   fainter. What an agent makes, changes, moves or deletes comes into the tree by itself, and what another program did once
   you come back to the window or press `r`. `q`, `escape` or `space e` closes the tree, and what you opened stays open for

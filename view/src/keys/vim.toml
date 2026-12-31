@@ -385,7 +385,8 @@ keys."k" = { do = "row up", name = "row before" }
 keys."l" = { do = "go_in", name = "open, or go in" }
 keys."h" = { do = "go_out", name = "close, or go out" }
 keys."tab" = { do = "open_row", name = "open or close" }
-keys."enter" = { do = "take_row", name = "put it in the buffer" }
+keys."enter" = { do = "toggle_row", name = "open or close, or a definition in or out" }
+keys."cmd-enter" = { do = "take_row", name = "put it in the buffer, a whole file too" }
 keys."o" = { do = ["take_row", "close_panel"], name = "put it in the buffer, and go there" }
 keys."g g" = { do = "row first", name = "first row" }
 keys."G" = { do = "row last", name = "last row" }
@@ -409,7 +410,7 @@ keys."space s s" = { do = ["close_panel", "search_lines"], name = "close, and se
 keys."space s p" = { do = ["close_panel", "find_text"], name = "close, and search: all files" }
 keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
 keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }
-click = { do = ["row_at_pointer", "take_row"], name = "put the row in the buffer, or open it" }
+click = { do = ["row_at_pointer", "toggle_row"], name = "open or close the row, or a definition in or out" }
 wheel = "scroll_with_wheel"
 
 # The versions of a definition, over the code. Only `enter` changes the code. It leaves a visual mode, as the `u` that takes

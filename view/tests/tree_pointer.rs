@@ -35,7 +35,7 @@ fn places(view: &View) -> Vec<(usize, usize)> {
 // --- A click on a row ----------------------------------------------------------------------------------
 
 #[test]
-fn a_click_on_a_row_takes_it() {
+fn a_click_on_a_definition_puts_it_in_the_document_and_another_takes_it_out() {
     let mut desk = Desk::on_nodes(&[NOW]);
     open_the_tree_at_the_cursor(&mut desk);
     assert_eq!(places(&desk.view), [(35, 37)]);
@@ -47,7 +47,7 @@ fn a_click_on_a_row_takes_it() {
     assert_eq!(desk.view.context("panel"), Some("tree"));
 
     click_on(&mut desk, "fn at");
-    assert_eq!(places(&desk.view).len(), 2, "a second click adds nothing");
+    assert_eq!(places(&desk.view), [(35, 37)]);
 }
 
 #[test]
@@ -114,8 +114,8 @@ fn a_click_behind_a_folder_that_opens_is_on_the_row_that_was_clicked() {
     view.take(Input::ClickBeside { row: 1 });
     view.take(inside(vec![folder("a", vec![entry("c", "file")])], vec![]));
 
-    assert_eq!(rows(&view), [" ▾ a", "   ▸ c", " ▸ b.rs"]);
-    assert_eq!(row_at_the_cursor(&view), " ▸ b.rs");
+    assert_eq!(rows(&view), [" ▾ a", "   ▸ c", " ▾ b.rs"]);
+    assert_eq!(row_at_the_cursor(&view), " ▾ b.rs");
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn the_wheel_over_the_text_does_not_wait_and_over_the_tree_it_has_its_turn() {
     }
     open_the_tree_at_the_cursor(&mut desk);
     let (tree, text) = (rows(&desk.view), desk.view.frame().rows);
-    click_with_the_reply_held(&mut desk, "▸ z00.txt");
+    click_with_the_reply_held(&mut desk, "fn now");
 
     desk.view.take(Input::Wheel { rows: 3 });
     desk.view.take(Input::WheelBeside { rows: 2 });

@@ -792,6 +792,11 @@ impl Tree {
             _ => Taken::Nothing(NOTHING_TO_SHOW.to_string()),
         }
     }
+
+    /// The number of the one of `blocks` that shows the definition with the cursor and no more.
+    pub(crate) fn block_of_the_row(&self, blocks: &[WireBlock]) -> Option<u64> {
+        self.rows.get(self.cursor)?.block_of_its_own(blocks)
+    }
 }
 
 fn unreadable(reason: Option<&str>) -> Inside {

@@ -48,6 +48,7 @@ impl View {
             PanelAction::GoIn
             | PanelAction::GoOut
             | PanelAction::TakeRow
+            | PanelAction::ToggleRow
             | PanelAction::RowAtPointer => self.has_the_tree_open(),
         }
     }

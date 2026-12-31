@@ -253,6 +253,23 @@ impl TreeRow {
             _ => InTheDocument::Nothing,
         }
     }
+
+    /// The number of the block that shows this definition and nothing around it. `None` for any other row, and for a
+    /// definition that is shown only as a part of its file or of a larger one.
+    pub(crate) fn block_of_its_own(&self, blocks: &[WireBlock]) -> Option<u64> {
+        let (RowName::Definition { file, .. }, TreeRowIs::Definition { lines, .. }) =
+            (&self.name, &self.is)
+        else {
+            return None;
+        };
+        let shows_it_alone = |block: &&WireBlock| {
+            is_up_to_date(block)
+                && block.kind != WHOLE_FILE
+                && block.file == *file
+                && block.lines == *lines
+        };
+        blocks.iter().find(shows_it_alone).map(|block| block.number)
+    }
 }
 
 fn of_the_blocks(

@@ -507,6 +507,7 @@ fn each_panel_has_its_own_keys() {
         "go_in",
         "go_out",
         "open_row",
+        "toggle_row",
         "take_row",
         "take_row close_panel",
         "row first",
@@ -530,7 +531,7 @@ fn each_panel_has_its_own_keys() {
         "close_panel find_text",
         "close_panel search",
         "close_panel ask_action",
-        "row_at_pointer take_row",
+        "row_at_pointer toggle_row",
         "scroll_with_wheel",
     ];
     assert_eq!(actions_in_the_panel("tree"), of_the_tree);
