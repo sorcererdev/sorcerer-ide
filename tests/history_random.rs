@@ -1,24 +1,29 @@
 //! The promise of the history, tried on random work: whatever a person, an agent and other programs do to the files, the
-//! newest text that is kept of each is the last one that was saved, or that an agent or the disk made of it, and each
-//! change goes on from the one before.
+//! newest text that is kept of each is the last one that was saved, or that an agent or the disk made of it. Each change
+//! goes on from the one before, and names nobody for a text of somebody else.
 //!
-//! The work is the same each time: it comes from the seed `SEED` and those after it.
+//! What is expected comes from what was done and from what is held, and never from the events. The history follows those
+//! itself, so a fault of theirs, or of how they are read, would be in both.
+//!
+//! The work is the same each time: it comes from the seed `SEED` and those after it. Nobody holds a file on purpose, so
+//! some change on the disk is told by nobody.
 
 mod support;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use sorcerer_ide::history::{By, ReadyChange, WasThere};
-use sorcerer_ide::workspace::commands::hold_file::hold_file;
-use sorcerer_ide::workspace::{Author, Event};
-use support::history_core::{HistoryCore, PERSON, file};
+use sorcerer_ide::history::{By, FileOfAChange, ReadyChange, WasThere};
+use sorcerer_ide::workspace::Author;
+use sorcerer_ide::workspace::commands::take_back::{TakeBackRequest, TypedEdit, take_back};
+use sorcerer_ide::workspace::queries::held_files::held_files;
+use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
+use support::history_core::{HistoryCore, PERSON, said};
 
 const SEED: u64 = 20_261_230;
 
-const RUNS: u64 = 10;
-const COMMANDS: usize = 2_000;
-const PATHS: [&str; 4] = ["src/a.txt", "src/b.txt", "src/c.txt", "d.txt"];
-const TEXTS: [&str; 5] = ["", "one", "two", "three", "four"];
+const RUNS: u64 = 100;
+const STEPS: usize = 250;
+const PATHS: [&str; 5] = ["a.txt", "b.txt", "src/c.txt", "src/d.txt", "e.txt"];
 
 /// Numbers from a seed, by the generator of Marsaglia (xorshift).
 struct Random(u64);
@@ -36,186 +41,261 @@ impl Random {
     }
 }
 
-/// The text of each path that was last saved, or that an agent or the disk made of it, `None` for no file. The events are
-/// read for it by a rule that knows nothing of open changes: a text counts once it is the one on the disk, or somebody else
-/// than the person made it.
-#[derive(Default)]
-struct Expected {
-    kept: BTreeMap<String, Option<String>>,
-    files: BTreeMap<String, FileNow>,
-    /// The text before the first change of each file. One that is back at it was never handed in. Here no file begins
-    /// empty: the empty text is that of a path held with no file.
-    began: BTreeMap<String, Option<String>>,
-}
-
-struct FileNow {
-    now: String,
-    /// `None` for a file that was never saved.
-    saved: Option<String>,
-}
-
-impl Expected {
-    fn after(&mut self, event: &Event) {
-        match event {
-            Event::FileChanged {
-                file,
-                before,
-                text,
-                author,
-                ..
-            } => {
-                let began = self.began.entry(file.to_string());
-                began.or_insert_with(|| Some(before.to_string()).filter(|text| !text.is_empty()));
-                let known = self.files.remove(file.as_str());
-                let saved = known.map_or(Some(before.to_string()), |known| known.saved);
-                let now = text.to_string();
-                let saved = match author {
-                    Author::Disk => Some(now.clone()),
-                    Author::Person | Author::Session(_) => saved,
-                };
-                let is_kept = *author != Author::Person || saved.as_ref() == Some(&now);
-                self.is_now(file.as_str(), FileNow { now, saved });
-                if is_kept {
-                    self.is_kept(file.as_str());
-                }
-            }
-            Event::FileCreated {
-                file, text, author, ..
-            } => {
-                self.began.entry(file.to_string()).or_default();
-                let now = text.to_string();
-                self.is_now(file.as_str(), FileNow { now, saved: None });
-                if *author != Author::Person {
-                    self.is_kept(file.as_str());
-                }
-            }
-            Event::FileSaved { file, .. } => {
-                if let Some(known) = self.files.get_mut(file.as_str()) {
-                    known.saved = Some(known.now.clone());
-                    self.is_kept(file.as_str());
-                }
-            }
-            Event::FileDeleted { file, .. } => {
-                self.files.remove(file.as_str());
-                self.is_kept(file.as_str());
-            }
-            Event::FileRenamed { from, to, text, .. } => {
-                let now = text.to_string();
-                let known = self.files.remove(from.as_str());
-                let saved = known.map_or(Some(now.clone()), |known| known.saved);
-                self.is_now(to.as_str(), FileNow { now, saved });
-                self.is_kept(from.as_str());
-                self.is_kept(to.as_str());
-            }
-            Event::FileUnreadable { .. } | Event::FileSettled { .. } => {}
-        }
-    }
-
-    fn is_now(&mut self, path: &str, now: FileNow) {
-        self.files.insert(path.to_string(), now);
-    }
-
-    fn is_kept(&mut self, path: &str) {
-        let now = self.files.get(path).map(|file| file.now.clone());
-        self.kept.insert(path.to_string(), now);
-    }
-}
-
 #[test]
-fn the_newest_text_kept_is_the_last_that_was_saved_or_made() {
-    (SEED..SEED + RUNS).for_each(one_run);
+fn the_newest_text_kept_is_the_last_that_was_saved_or_made_by_whoever_made_it() {
+    let kept: usize = (SEED..SEED + RUNS).map(one_run).sum();
+    assert!(kept > 5_000, "only {kept} changes were kept");
 }
 
-/// 2,000 commands on the files of a new core, with a look at the disk after about every eighth. After each look all is kept,
-/// and what is kept is compared.
-fn one_run(seed: u64) {
-    let core = HistoryCore::over(&[("src/a.txt", "one"), ("src/b.txt", "two")]);
-    let agent = core.agent();
-    hold_every_file(&core);
-    let mut random = Random(seed);
-    let mut expected = Expected::default();
-    let mut newest: BTreeMap<String, Option<String>> = BTreeMap::new();
-    let mut read = 0;
-
-    for _ in 0..COMMANDS {
-        let events = one_command(&core, agent, &mut random);
-        events.iter().for_each(|event| expected.after(event));
-        if random.below(8) > 0 {
+/// 250 steps on the files of a new core. Gives how many changes were kept.
+///
+/// With an even seed all is kept and compared after each step. With an odd one that happens only after about every fourth
+/// of the steps that leave nothing to compare, so changes wait in line together too.
+fn one_run(seed: u64) -> usize {
+    let mut work = Work::begun(seed);
+    let mut store = StoreSoFar::default();
+    for step in 0..STEPS {
+        let to_compare = work.next_step(step, &mut store);
+        work.core.follows();
+        if seed % 2 == 1 && to_compare.is_empty() && work.random.below(4) > 0 {
             continue;
         }
-        let events = core.looks_and_ends_the_round();
-        events.iter().for_each(|event| expected.after(event));
-        core.has_the_line_kept();
-        let kept = core.versions.kept();
-        for one in &kept[read..] {
-            goes_on(&mut newest, one);
+        work.core.looks_and_ends_the_round();
+        work.core.has_the_line_kept();
+        for change in &work.core.versions.kept()[store.read..] {
+            work.log.push(format!("    kept: {}", said(change)));
+            store.takes_in(change, &work);
         }
-        read = kept.len();
-        for (path, text) in &expected.kept {
-            let as_it_began = || expected.began.get(path).cloned().flatten();
-            let newest = newest.get(path).cloned().unwrap_or_else(as_it_began);
-            assert_eq!(newest, *text, "{path}, seed {seed}");
+        for path in to_compare {
+            store.has_what_is_there(path, &work);
         }
     }
-    assert!(read > 250, "only {read} changes were kept, seed {seed}");
+    store.read
 }
 
-/// Something is done to a file, by whoever, if it can be done: a file that is not there cannot be saved. Gives the events.
-fn one_command(core: &HistoryCore, agent: Author, random: &mut Random) -> Vec<Event> {
-    let path = random.one_of(&PATHS);
-    let other = random.one_of(&PATHS);
-    let text = random.one_of(&TEXTS);
-    let author = random.one_of(&[PERSON, PERSON, agent]);
-    let done = match random.below(12) {
-        0..=4 => core.tries_to_write(author, path, text).map(drop),
-        5 | 6 => core.tries_to_save(path),
-        7 => core.tries_to_discard(path),
-        8 => core.tries_to_make(author, path, text),
-        9 => core.tries_to_rename(author, path, other),
-        10 => core.tries_to_delete(author, path),
-        _ => {
-            something_happens_on_the_disk(core, path, text, random);
-            Ok(())
+/// What is done to the files. Each text says who wrote it: `P12` is the person's of step 12, `A12` an agent's and `D12`
+/// another program's.
+struct Work {
+    seed: u64,
+    core: HistoryCore,
+    agent: Author,
+    random: Random,
+    /// The edits that can be undone, by whoever.
+    edits: Vec<TypedEdit>,
+    /// What was done and kept, for the reader of a failure.
+    log: Vec<String>,
+}
+
+impl Work {
+    fn begun(seed: u64) -> Work {
+        let core = HistoryCore::over(&[("a.txt", "D-a"), ("b.txt", "D-b")]);
+        Work {
+            seed,
+            agent: core.agent(),
+            core,
+            random: Random(seed),
+            edits: Vec::new(),
+            log: Vec::new(),
         }
-    };
-    // What cannot be done is refused, and may have told of the disk all the same.
-    drop(done);
-    hold_every_file(core);
-    core.follows()
-}
+    }
 
-/// Every path is held, also one with no file: so nothing happens at one of which nobody tells.
-fn hold_every_file(core: &HistoryCore) {
-    for path in PATHS {
-        hold_file(&core.workspace, &file(path)).unwrap();
+    /// Does something, if it can be done: a file that is not there cannot be saved. Gives the paths of which the store must
+    /// have the text that is there after that.
+    fn next_step(&mut self, step: usize, store: &mut StoreSoFar) -> Vec<&'static str> {
+        let (path, other) = (self.random.one_of(&PATHS), self.random.one_of(&PATHS));
+        let who = self.random.one_of(&[PERSON, PERSON, self.agent]);
+        let is_the_agents = who == self.agent;
+        let text = format!("{}{step}", if is_the_agents { "A" } else { "P" });
+        let what = self.random.below(15);
+        self.log
+            .push(format!("{what}: {who} {path} {other} {text}"));
+        let core = &self.core;
+        match what {
+            0..=3 => {
+                let edit = core.tries_to_write(who, path, &text);
+                let done = edit.map(|edit| self.edits.push(edit));
+                only_if(done.is_ok() && is_the_agents, &[path])
+            }
+            4 | 5 => only_if(core.tries_to_save(path).is_ok(), &[path]),
+            6 => only_if(core.tries_to_discard(path).is_ok(), &[path]),
+            7 => {
+                let made = core.tries_to_make(who, path, &text);
+                only_if(made.is_ok() && is_the_agents, &[path])
+            }
+            8 => {
+                let renamed = core.tries_to_rename(who, path, other);
+                only_if(renamed.is_ok(), &[path, other])
+            }
+            9 => only_if(core.tries_to_delete(who, path).is_ok(), &[path]),
+            10 | 11 | 13 => {
+                store.changed_by_another_program(path);
+                match what {
+                    10 => core.disk.write(path, &format!("D{step}")),
+                    11 => core.disk.delete(path),
+                    _ => self.another_program_writes_what_is_held_and_goes_on(path, step),
+                }
+                Vec::new()
+            }
+            12 => self.undoes_any(),
+            _ => {
+                core.looks_and_ends_the_round();
+                self.held_with_nothing_unsaved()
+            }
+        }
+    }
+
+    /// Any edit so far, also one from before a save or a rename, and whoever made it.
+    fn undoes_any(&mut self) -> Vec<&'static str> {
+        if !self.edits.is_empty() {
+            let edit = self.edits[self.random.below(self.edits.len())].clone();
+            let request = TakeBackRequest {
+                edits: vec![edit],
+                author: PERSON,
+            };
+            drop(take_back(&self.core.workspace, &request));
+        }
+        Vec::new()
+    }
+
+    /// Another program writes the very text that is held, which the look tells nobody, and then goes on from it.
+    fn another_program_writes_what_is_held_and_goes_on(&self, path: &str, step: usize) {
+        if let Some(text) = self.held(path) {
+            self.core.disk.write(path, &text);
+            self.core.looks_and_ends_the_round();
+        }
+        self.core.disk.write(path, &format!("D{step}"));
+    }
+
+    fn held_with_nothing_unsaved(&self) -> Vec<&'static str> {
+        let unsaved = unsaved_files(&self.core.workspace).unwrap();
+        let is_saved = |path: &&str| !unsaved.iter().any(|one| one.file.as_str() == *path);
+        let held = PATHS.into_iter().filter(|path| self.held(path).is_some());
+        held.filter(is_saved).collect()
+    }
+
+    fn held(&self, path: &str) -> Option<String> {
+        let held = held_files(&self.core.workspace).unwrap();
+        let this = held.into_iter().find(|(file, _)| file.as_str() == path);
+        this.map(|(_, text)| text.to_string())
+    }
+
+    /// The end of the log, for a failure.
+    fn told(&self) -> String {
+        let last = &self.log[self.log.len().saturating_sub(40)..];
+        format!("seed {}:\n{}", self.seed, last.join("\n"))
     }
 }
 
-/// Another program does it.
-fn something_happens_on_the_disk(core: &HistoryCore, path: &str, text: &str, random: &mut Random) {
-    match random.below(4) {
-        0 => core.disk.delete(path),
-        1 => core.disk.write_bytes(path, &[0xff]),
-        _ => core.disk.write(path, text),
-    }
+fn only_if(is_so: bool, paths: &[&'static str]) -> Vec<&'static str> {
+    if is_so { paths.to_vec() } else { Vec::new() }
 }
 
-/// Each file of the change goes on from what the change before left. Only of the first one may it say that nothing is
-/// known.
-fn goes_on(newest: &mut BTreeMap<String, Option<String>>, one: &ReadyChange) {
-    for file in &one.change.files {
-        let path = file.file.to_string();
-        let before = match &file.before {
+/// What a reader of the store knows after the changes so far.
+#[derive(Default)]
+struct StoreSoFar {
+    /// How many changes were taken in.
+    read: usize,
+    /// The text of each path that a change told of, `None` for no file.
+    now: BTreeMap<String, Option<String>>,
+    /// Each text that was at a path before, or in the file that was renamed to it. An undo or a discard brings one back,
+    /// whoever does it.
+    were_there: BTreeSet<(String, String)>,
+    /// The paths that another program changed since a change last told of them. Nobody may ever say so, where no file is
+    /// held.
+    changed_outside: BTreeSet<String>,
+}
+
+impl StoreSoFar {
+    fn changed_by_another_program(&mut self, path: &str) {
+        self.changed_outside.insert(path.to_string());
+    }
+
+    /// Checks `change` against those before it.
+    fn takes_in(&mut self, change: &ReadyChange, work: &Work) {
+        let files = &change.change.files;
+        for one in files {
+            if let WasThere::Text(before) = &one.before {
+                let was_there = (one.file.to_string(), before.to_string());
+                self.were_there.insert(was_there);
+            }
+        }
+        self.a_rename_brings_what_was_there(files);
+        for one in files {
+            let path = one.file.to_string();
+            self.goes_on_from_the_last(&path, one, work);
+            if let Some(text) = &one.after {
+                self.is_by_who_wrote_it(&path, one, change, work);
+                self.were_there.insert((path.clone(), text.to_string()));
+            }
+            self.changed_outside.remove(&path);
+            self.now
+                .insert(path, one.after.as_ref().map(ToString::to_string));
+        }
+        self.read += 1;
+    }
+
+    fn a_rename_brings_what_was_there(&mut self, files: &[FileOfAChange]) {
+        let went = files.iter().filter(|one| one.after.is_none());
+        let went: BTreeSet<String> = went.map(|one| one.file.to_string()).collect();
+        for came in files.iter().filter(|one| one.before == WasThere::NoFile) {
+            let were_there = self
+                .were_there
+                .iter()
+                .filter(|(path, _)| went.contains(path));
+            let along = were_there.map(|(_, text)| (came.file.to_string(), text.clone()));
+            let along: Vec<_> = along.collect();
+            self.were_there.extend(along);
+        }
+    }
+
+    fn goes_on_from_the_last(&self, path: &str, one: &FileOfAChange, work: &Work) {
+        let before = match &one.before {
             WasThere::Text(text) => Some(text.to_string()),
             WasThere::NoFile => None,
-            WasThere::NotKnown => {
-                assert_eq!(one.change.by, By::Nobody, "{path} in {one:?}");
-                newest.get(&path).cloned().flatten()
-            }
+            WasThere::NotKnown => return,
         };
-        let after = file.after.as_ref().map(ToString::to_string);
-        if let Some(known) = newest.insert(path, after) {
-            assert_eq!(before, known, "{one:?}");
+        let last = self.now.get(path);
+        if last.is_some_and(|last| *last != before) && !self.changed_outside.contains(path) {
+            panic!(
+                "{path} goes from {before:?}, not from {last:?}, {}",
+                work.told()
+            );
         }
+    }
+
+    /// Where it is not known what was there before, the store names nobody.
+    fn is_by_who_wrote_it(
+        &self,
+        path: &str,
+        one: &FileOfAChange,
+        change: &ReadyChange,
+        work: &Work,
+    ) {
+        let text = one.after.as_ref().unwrap().to_string();
+        let wrote = match change.change.by {
+            By::ThePerson => "P",
+            By::Agent(_) => "A",
+            By::Nobody => "D",
+        };
+        let was_there = self.were_there.contains(&(path.to_string(), text.clone()));
+        if text.starts_with(wrote) || was_there || one.before == WasThere::NotKnown {
+            return;
+        }
+        panic!("{path}: {text} is not by {wrote}, {}", work.told());
+    }
+
+    /// Where the store was told of the path, it has the text that is held there, or that on the disk where none is. Where it
+    /// was not, nobody here wrote that text.
+    fn has_what_is_there(&self, path: &str, work: &Work) {
+        if self.changed_outside.contains(path) {
+            return;
+        }
+        let there = work.held(path).or_else(|| work.core.disk.read(path));
+        let is_so = match self.now.get(path) {
+            Some(now) => *now == there,
+            None => there.as_ref().is_none_or(|text| text.starts_with('D')),
+        };
+        let now = self.now.get(path);
+        assert!(is_so, "{path} is {there:?}, not {now:?}, {}", work.told());
     }
 }

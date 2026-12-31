@@ -10,6 +10,7 @@ use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder, Glob};
 
 use crate::platform::adapters::git_folder::git_folder;
+use crate::workspace::internals::adapters::persons_ignore_file::persons_ignore_file;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::folder::ToGit;
 
@@ -67,10 +68,10 @@ struct OfTheRepository {
 impl InForce {
     /// Before the first folder: none but the person's own. One such as `/built` holds in `root`.
     fn above(root: &Path) -> Result<InForce, String> {
-        let mut of_the_person = GitignoreBuilder::new(root);
-        in_the_case_of_the_disk(&mut of_the_person);
-        let (of_the_person, error) = of_the_person.build_global();
-        refuse_what_was_not_read(error)?;
+        let of_the_person = match persons_ignore_file(root)? {
+            Some(file) => rules_in(root, &file)?,
+            None => Gitignore::empty(),
+        };
         Ok(InForce {
             of_the_repository: None,
             of_the_person,

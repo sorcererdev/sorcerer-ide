@@ -16,6 +16,7 @@ use crate::history::internals::adapters::leyline_versions::LeylineVersions;
 use crate::history::internals::adapters::person_of_a_test::PersonOfATest;
 use crate::history::internals::domain::change_to_keep::{PersonNamed, ReadyChange};
 use crate::history::internals::domain::draft::Draft;
+use crate::history::internals::domain::left_out::LeftOut;
 use crate::history::internals::domain::shared_line::SharedLine;
 use crate::history::internals::ports::committing_person::CommittingPerson;
 use crate::history::internals::ports::version_store::VersionStore;
@@ -33,6 +34,7 @@ pub struct History {
     pub(super) agents: Arc<Agents>,
     draft: Mutex<Draft>,
     pub(super) line: SharedLine,
+    left_out: Mutex<LeftOut>,
     // The ports, each filled below.
     pub(super) versions: Arc<dyn VersionStore>,
     pub(super) person: Arc<dyn CommittingPerson>,
@@ -53,6 +55,7 @@ impl History {
             agents,
             draft: Mutex::default(),
             line: SharedLine::default(),
+            left_out: Mutex::default(),
             // Each port's real adapter.
             versions: Arc::new(LeylineVersions::of_the_repository_at(root, histories)),
             person: Arc::new(GitPerson::of_the_repository_at(root)),
@@ -75,6 +78,7 @@ impl History {
             agents,
             draft: Mutex::default(),
             line: SharedLine::default(),
+            left_out: Mutex::default(),
             // Each port's in-memory double.
             versions: Arc::clone(&versions.0) as Arc<_>,
             person: Arc::clone(&person.0) as Arc<_>,
@@ -100,6 +104,7 @@ impl History {
             agents,
             draft: Mutex::default(),
             line: SharedLine::default(),
+            left_out: Mutex::default(),
             versions: Arc::new(LeylineVersions::of_the_repository_at(root, histories)),
             person: Arc::clone(&person.0) as Arc<_>,
             clock,
@@ -114,6 +119,20 @@ impl History {
     /// draft that missed a part of an event hands in a text that the store then finds nobody the author of.
     pub(super) fn draft(&self) -> MutexGuard<'_, Draft> {
         self.draft.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The paths that were left out last. Only the thread that records reads them and changes them, so the lock is held for
+    /// no longer than that.
+    pub(super) fn left_out(&self) -> LeftOut {
+        self.locked_left_out().clone()
+    }
+
+    pub(super) fn is_left_out_now(&self, left_out: LeftOut) {
+        *self.locked_left_out() = left_out;
+    }
+
+    fn locked_left_out(&self) -> MutexGuard<'_, LeftOut> {
+        self.left_out.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

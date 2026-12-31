@@ -1,10 +1,13 @@
 //! A change on its way to the store: which files went from what to what, by whom, how and when.
 
+use std::collections::BTreeSet;
 use std::time::SystemTime;
 
 use crate::agents::WhoItIs;
 use crate::kernel::text::Text;
 use crate::workspace::FilePath;
+
+use super::left_out::LeftOut;
 
 /// The longest text that is kept, in bytes. A longer one is most often written by a program.
 const LONGEST_KEPT: usize = 2_000_000;
@@ -100,7 +103,8 @@ impl FileOfAChange {
         }
     }
 
-    fn is_too_long(&self) -> bool {
+    /// Whether the text after it is over 2 MB.
+    pub fn is_too_long(&self) -> bool {
         self.after
             .as_ref()
             .is_some_and(|text| text.len() > LONGEST_KEPT)
@@ -118,19 +122,24 @@ impl ChangeInLine {
         (!files.is_empty()).then_some(ChangeInLine { files, by, how, at })
     }
 
-    /// The change without the files that `is_left_out` names and those of over 2 MB. `None` where no file is left.
+    /// The change without the files in `stay_out`. `None` where no file is left.
     ///
     /// A rename is a file that went and one that came with its text. Where the one that went is left out, as `.env` is when
     /// it becomes `notes.txt`, the one that came has a text that nobody knows the author of: what was there before is then
-    /// not known, and no one is named for all of it.
-    pub fn without(self, is_left_out: impl Fn(&FilePath) -> bool) -> Option<ChangeInLine> {
-        let (left_out, kept): (Vec<_>, Vec<_>) = self
+    /// not known, and no one is named for all of it. It is not known either where the last change of a path was left out.
+    pub fn without(
+        self,
+        stay_out: &BTreeSet<FilePath>,
+        left_out_before: &LeftOut,
+    ) -> Option<ChangeInLine> {
+        let (out, kept): (Vec<_>, Vec<_>) = self
             .files
             .into_iter()
-            .partition(|one| one.is_too_long() || is_left_out(&one.file));
-        let one_that_went_is_out = left_out.iter().any(|one| one.after.is_none());
+            .partition(|one| stay_out.contains(&one.file));
+        let one_that_went_is_out = out.iter().any(|one| one.after.is_none());
         let files = kept.into_iter().map(|one| match one.before {
             WasThere::NoFile if one_that_went_is_out => one.with_nobody_named(),
+            WasThere::Text(_) if left_out_before.has(&one.file) => one.with_nobody_named(),
             _ => one.without_a_long_text_before(),
         });
         ChangeInLine::of(files.collect(), self.by, self.how, self.at)

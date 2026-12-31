@@ -302,13 +302,9 @@ impl DocumentCopy {
 
     /// This copy with `block`, which `change` has made, in place of the one with its number.
     ///
-    /// Where the version on the disk is not known the mark stays as it is. A change by `disk` gives it:
-    /// the core takes a text in from the disk only where nothing is unsaved, so its version is then the
-    /// one on the disk.
-    ///
-    /// Not covered: `discard` in another window takes the disk's text in too, and is told as a person's
-    /// change. If the disk had moved under the edits, the version kept here is an old one until the next
-    /// save or reading: the text on the disk is marked as unsaved, and an undo back to the old one is not.
+    /// Where the version on the disk is not known the mark stays as it is. A change by `disk` gives it: the core
+    /// takes a text in from the disk where nothing is unsaved, or where a person discards their edits after another
+    /// program wrote the file. Its version is then the one on the disk.
     fn moved_on(mut self, block: WireBlock, change: &WireBlockChange) -> DocumentCopy {
         if change.author == "disk" {
             self.on_the_disk

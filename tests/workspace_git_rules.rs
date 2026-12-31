@@ -1,14 +1,17 @@
 //! `by_the_rules_of_git` in `workspace`: whether Git ignores a path, on the real disk, also where no file is. It decides
 //! what may be written down for good, so it never says that an ignored file is kept.
 
+mod support;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::main::Workspace;
 use sorcerer_ide::workspace::queries::by_the_rules_of_git::by_the_rules_of_git;
 use sorcerer_ide::workspace::queries::every_file::every_file;
 use sorcerer_ide::workspace::{Author, FilePath, Refusal, ToGit};
+use support::git_folder::begin_a_repository;
 use tempfile::TempDir;
 
 /// A first line for the ignore rules of a test: it takes back whatever the machine's global ignore file names, as a rule of
@@ -18,7 +21,7 @@ const NOTHING_IGNORED_FROM_OUTSIDE: &str = "![!.]*\n";
 /// A repository with these ignore rules and these files, all of them empty.
 fn repository(rules: &str, files: &[&str]) -> TempDir {
     let dir = TempDir::new().unwrap();
-    write(dir.path(), ".git/config", "");
+    begin_a_repository(dir.path());
     write_rules(dir.path(), "", rules);
     for path in files {
         write(dir.path(), path, "");
@@ -127,9 +130,17 @@ fn it_agrees_with_the_list_of_files() {
 #[test]
 fn the_exclude_file_of_a_further_worktree_is_that_of_its_repository() {
     let dir = TempDir::new().unwrap();
+    begin_a_repository(&dir.path().join("main"));
     write(dir.path(), "main/.git/info/exclude", ".secret\n");
-    write(dir.path(), "main/.git/worktrees/tree/commondir", "../..\n");
     let git_folder = dir.path().join("main/.git/worktrees/tree");
+    let its_git_file = dir.path().join("tree/.git");
+    write(&git_folder, "HEAD", "ref: refs/heads/tree\n");
+    write(&git_folder, "commondir", "../..\n");
+    write(
+        &git_folder,
+        "gitdir",
+        &format!("{}\n", its_git_file.display()),
+    );
     let names_it = format!("gitdir: {}\n", git_folder.display());
     write(dir.path(), "tree/.git", &names_it);
     write_rules(dir.path(), "tree/", "");
@@ -175,4 +186,150 @@ fn rules_that_may_not_be_read_are_no_answer() {
 fn a_rule_holds_in_any_case_where_the_disk_ignores_it() {
     let dir = repository(".env\n", &[]);
     assert_eq!(asked(dir.path(), ".ENV"), Ok(ToGit::Ignored));
+}
+
+/// The repository's own configuration names the file here, in each way that Git has for it. Git itself is asked too.
+#[test]
+fn the_ignore_file_that_the_configuration_names_is_read_as_git_does() {
+    let ways = [
+        "[core]\n\texcludesFile = my-rules\n",
+        "[core]\n\texcludesFile = \"rules with a blank\"\n",
+        "[core]\n\texcludesFile = my-rules # mine\n",
+        "[core] excludesFile = my-rules\n",
+        "[CORE]\n\tEXCLUDESFILE = my-rules\n",
+        "[core]\n\texcludesFile = nowhere\n[core]\n\texcludesFile = my-rules\n",
+        "[include]\n\tpath = ../more\n",
+        "[includeIf \"onbranch:main\"]\n\tpath = ../more\n",
+    ];
+    for configuration in ways {
+        let dir = repository("", &[]);
+        write(dir.path(), ".git/config", configuration);
+        for rules in ["my-rules", "rules with a blank"] {
+            write(dir.path(), rules, "*.secret\n");
+        }
+        write(dir.path(), "more", "[core]\n\texcludesFile = my-rules\n");
+        fs::remove_file(dir.path().join(".gitignore")).unwrap();
+
+        assert_eq!(by_git_itself(dir.path(), "deep/a.secret"), ToGit::Ignored);
+        assert_git_agrees(&dir, "deep/a.secret", configuration);
+        assert_git_agrees(&dir, "deep/a.rs", configuration);
+    }
+}
+
+/// With `nowhere` last, no file is read. With an empty name none is either, and not the one that Git reads by default.
+#[test]
+fn a_configuration_that_names_no_file_adds_no_rules() {
+    let ways = [
+        "",
+        "[core]\n\texcludesFile = my-rules\n\texcludesFile = nowhere\n",
+        "[core]\n\texcludesFile =\n",
+        "[includeIf \"onbranch:other\"]\n\tpath = ../more\n",
+    ];
+    for configuration in ways {
+        let dir = repository("", &[]);
+        write(dir.path(), ".git/config", configuration);
+        write(dir.path(), "my-rules", "*.secret\n");
+        write(dir.path(), "more", "[core]\n\texcludesFile = my-rules\n");
+
+        assert_eq!(by_git_itself(dir.path(), "a.secret"), ToGit::Kept);
+        assert_git_agrees(&dir, "a.secret", configuration);
+    }
+}
+
+/// The rules of a `.gitignore` go before those of that file.
+#[test]
+fn a_rule_of_the_repository_wins_over_the_file_that_the_configuration_names() {
+    let dir = repository("!keep.secret\n", &[]);
+    write(
+        dir.path(),
+        ".git/config",
+        "[core]\n\texcludesFile = my-rules\n",
+    );
+    write(dir.path(), "my-rules", "*.secret\n");
+
+    assert_git_agrees(&dir, "keep.secret", "");
+    assert_eq!(asked(dir.path(), "keep.secret"), Ok(ToGit::Kept));
+}
+
+/// A line of it may name the file with the rules, so nobody may take the file for a kept one.
+#[test]
+fn a_configuration_that_cannot_be_read_is_no_answer() {
+    let dir = repository("", &[]);
+    write(dir.path(), ".git/config", "[core\n");
+
+    assert!(asked(dir.path(), "a.rs").is_err());
+}
+
+/// The person's own files are found by the environment, which a test may not change for the others beside it. So this
+/// test runs itself again, as a program with a home of its own.
+#[test]
+fn the_persons_own_configuration_and_ignore_file_are_read_as_git_does() {
+    const IS_THE_SECOND_RUN: &str = "SORCERER_TEST_HAS_A_HOME";
+    const ITS_NAME: &str = "the_persons_own_configuration_and_ignore_file_are_read_as_git_does";
+    if std::env::var_os(IS_THE_SECOND_RUN).is_some() {
+        return check_the_persons_own_files();
+    }
+    let home = TempDir::new().unwrap();
+    let mut itself = Command::new(std::env::current_exe().unwrap());
+    itself.args(["--exact", ITS_NAME, "--nocapture"]);
+    itself
+        .env(IS_THE_SECOND_RUN, "yes")
+        .env("HOME", home.path());
+    itself.env("GIT_CONFIG_NOSYSTEM", "1");
+    for variable in ["XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"] {
+        itself.env_remove(variable);
+    }
+    let run = itself.output().unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+}
+
+/// `HOME` is an empty temporary folder here.
+fn check_the_persons_own_files() {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    let dir = repository("", &[]);
+    fs::remove_file(dir.path().join(".gitignore")).unwrap();
+    assert_git_agrees(&dir, "a.secret", "nothing in the home");
+
+    write(&home, "my rules", "*.secret\n");
+    let ways = [
+        "[core]\n\texcludesFile = ~/my rules\n",
+        "[core]\n\texcludesFile = \"~/my rules\" ; mine\n",
+        "[include]\n\tpath = more\n",
+        "[includeIf \"gitdir:**\"]\n\tpath = ~/more\n",
+    ];
+    write(&home, "more", ways[0]);
+    for configuration in ways {
+        write(&home, ".gitconfig", configuration);
+        assert_eq!(by_git_itself(dir.path(), "a.secret"), ToGit::Ignored);
+        assert_git_agrees(&dir, "a.secret", configuration);
+    }
+
+    fs::remove_file(home.join(".gitconfig")).unwrap();
+    write(&home, ".config/git/ignore", "*.key\n");
+    assert_eq!(by_git_itself(dir.path(), "a.key"), ToGit::Ignored);
+    assert_git_agrees(&dir, "a.key", "the file that Git reads by default");
+    write(&home, ".gitconfig", "[core]\n\texcludesFile =\n");
+    assert_git_agrees(&dir, "a.key", "no file at all");
+}
+
+/// That we say of `path` what Git says. `why` is told where we do not.
+fn assert_git_agrees(dir: &TempDir, path: &str, why: &str) {
+    let ours = asked(dir.path(), path);
+    assert_eq!(ours, Ok(by_git_itself(dir.path(), path)), "{path}: {why}");
+}
+
+/// What `git check-ignore` says of `path`. It ends with 0 for an ignored path and with 1 for a kept one.
+fn by_git_itself(root: &Path, path: &str) -> ToGit {
+    let mut git = Command::new("git");
+    git.current_dir(root)
+        .args(["check-ignore", "--no-index", "-q", path]);
+    match git.status().unwrap().code() {
+        Some(0) => ToGit::Ignored,
+        Some(1) => ToGit::Kept,
+        ended => panic!("git ended with {ended:?}"),
+    }
 }

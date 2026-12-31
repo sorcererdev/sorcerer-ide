@@ -75,13 +75,15 @@ impl Draft {
     }
 
     /// What goes in line when the core starts with the files `held`: one change by nobody, of files that nobody knows the text
-    /// before of.
+    /// before of. A file that the draft has heard of already is left out: what is held of it may be older than that.
     pub fn held_at_the_start(
         &mut self,
         held: Vec<(FilePath, Text)>,
         at: SystemTime,
     ) -> Vec<ChangeInLine> {
-        let files = held.into_iter().map(|(file, text)| FileOfAChange {
+        let not_heard_of = |(file, _): &(FilePath, Text)| !self.files.contains_key(file);
+        let files = held.into_iter().filter(not_heard_of);
+        let files = files.map(|(file, text)| FileOfAChange {
             file,
             before: WasThere::NotKnown,
             after: Some(text),
@@ -162,7 +164,7 @@ impl Draft {
             self.is_typed(file, text, told);
             return;
         }
-        self.close_what_was_typed(file, How::BuiltOn, told);
+        self.end_what_was_typed(file, author, told);
         self.becomes(file, Some(text), author, told);
     }
 
@@ -193,7 +195,7 @@ impl Draft {
             draft.typed = None;
             return;
         }
-        self.close_what_was_typed(file, How::BuiltOn, told);
+        self.end_what_was_typed(file, author, told);
         self.becomes(file, None, author, told);
     }
 
@@ -218,6 +220,19 @@ impl Draft {
             .insert(from.clone(), FileDraft::made(LastChange::NoneYet));
         self.files.insert(to.clone(), draft);
         self.put(vec![went, came], author, told);
+    }
+
+    /// `author` is about to go on from what the person has typed, or in place of it.
+    ///
+    /// An agent and the person's own delete go on from it, so it goes in line first. The disk never does: the person has
+    /// dropped the typed text for what is there, or another program had written the same and then went on. It was not
+    /// saved, so it is in no change.
+    fn end_what_was_typed(&mut self, file: &FilePath, author: Author, told: &Told) {
+        if author != Author::Disk {
+            self.close_what_was_typed(file, How::BuiltOn, told);
+        } else if let Some(draft) = self.files.get_mut(file) {
+            draft.typed = None;
+        }
     }
 
     /// Puts what the person has typed in the file in line, if they have.

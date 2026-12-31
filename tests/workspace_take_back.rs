@@ -9,6 +9,7 @@ use sorcerer_ide::kernel::edit::{Change, Edit};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
+use sorcerer_ide::workspace::commands::discard_edits::{DiscardEditsRequest, discard_edits};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
@@ -807,6 +808,45 @@ fn an_edit_is_taken_back_through_a_change_from_the_disk() {
     assert_eq!(taken_back.changes.len(), 1);
     assert_eq!(taken_back.events.len(), 2);
     assert_eq!(text_now(&workspace, A_PATH), *VERSION_D);
+}
+
+/// Whoever the discard is said to be by, what was typed before it is taken back where its bytes are now. Here another
+/// program had written the typed `X` too, and a `!`.
+#[test]
+fn an_edit_is_taken_back_through_a_discard_that_kept_its_bytes() {
+    let (workspace, disk) = over(NOTES, LETTERS);
+    type_in(&workspace, NOTES, 0..0, "X");
+    disk.write(NOTES, &format!("X{LETTERS}!"));
+    discard(&workspace, NOTES);
+    assert_eq!(text_now(&workspace, NOTES), format!("X{LETTERS}!"));
+
+    undo(&workspace, NOTES, &[1]).unwrap();
+
+    assert_eq!(text_now(&workspace, NOTES), format!("{LETTERS}!"));
+}
+
+/// It is refused both ways: with the disk as it was last seen, and written by another program. Only the name differs.
+#[test]
+fn an_edit_that_a_discard_took_out_cannot_be_taken_back() {
+    let as_it_was = LETTERS.to_string();
+    let written = format!("{LETTERS}!");
+    for (on_the_disk, by) in [(as_it_was, PERSON), (written, Author::Disk)] {
+        let (workspace, disk) = over(NOTES, LETTERS);
+        type_in(&workspace, NOTES, 3..5, "typed");
+        disk.write(NOTES, &on_the_disk);
+        discard(&workspace, NOTES);
+
+        let refused = undo(&workspace, NOTES, &[1]).unwrap_err();
+        assert_eq!(refused, changed_since(NOTES, by));
+    }
+}
+
+fn discard(workspace: &Workspace, path: &str) {
+    let request = DiscardEditsRequest {
+        file: file(path),
+        author: PERSON,
+    };
+    discard_edits(workspace, &request).unwrap();
 }
 
 #[test]

@@ -405,6 +405,12 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   itself (`git_rules.rs`), in the order of the walk; a test holds the two against each other. Where the disk takes `.env`
   and `.ENV` for one name, a rule holds in any case. Rules that cannot be read are a refusal, never `Kept`. A tracked file
   that matches a rule counts as ignored.
+- **Which ignore file is the person's own is read by a reader of Git's configuration** (`persons_ignore_file.rs`, with
+  `gix`): `core.excludesFile` may be in the system's configuration, the person's, the repository's or a worktree's, and in
+  a file that one of them includes. A test holds each way against `git check-ignore`. Where a file of the configuration
+  cannot be read, the rules cannot be told. **Known limit:** the walks of the list and the tree look for that setting only
+  in the person's own configuration and by a simpler way, so they can show a file as kept that Git ignores.
+
 - **A node is found again by its mark** (`NodeMark`): its kind, its first line, its hash, and its rank
   among the nodes like it. Ranks are counted over the nodes that fill whole lines (`MarkedNodes`), both
   when a mark is made and when it is looked for. It is done in two parts. The query `marked_file` gives an
@@ -1203,8 +1209,15 @@ records and the ways to ask for it come next.
   text of over 2 MB. Each path is judged by itself (`by_the_rules_of_git`), also where no file is any more. Of a rename from
   an ignored path the new file goes in with `NotKnown` before it: nobody is named for all of its text. A tracked file that
   matches a rule counts as ignored.
+- **No text goes in unless its own path was judged as one that may be kept, also not as what was there before.** The paths
+  that were left out are remembered (`LeftOut`). Once the rule is gone, the next change of such a path has `NotKnown` before
+  it, and its deletion is dropped. So is the deletion of any file that the store does not have (`has` of `VersionStore`), as
+  it would only bring in the text that went: a folder that is deleted with its own `.gitignore` leaves nothing behind.
+
 - **A change is made ready once** (`record_the_next`): its files are judged, its id is drawn and the person is asked for. All
-  of that stays with it in the line, so each try hands in the same, and a store knows by the id what it has already.
+  of that stays with it in the line, so each try hands in the same, and a store knows by the id what it has already. Where
+  the store cannot say which files it has, nothing is settled yet, and the change waits as after any failed try.
+
 - **The first change is tried until it is kept or given up**, and the others wait behind it. After a try that failed the wait
   is 1 s, then twice as long each time, up to a minute. One that is refused, or that ended in a panic three times, leaves
   the line. A store that cannot be used before the next start ends the trying. Over 2,000 waiting changes the oldest is lost.
@@ -1214,8 +1227,15 @@ records and the ways to ask for it come next.
   is held. The line's is taken last, and nothing is called under it. Neither is held while the store writes, Git is asked or a
   file is read.
 - **What can be lost or wrong.** A crash loses the line. The next change of the file has the text before it, so the store
-  finds the gap and names nobody for it. When a person discards their edits of a file that another program has changed on the
-  disk meanwhile, the event says that the person made that text, and so does the history.
+  finds the gap and names nobody for it. Typed text that is not saved is in no version, also where another program happened
+  to write the same: the look that finds that tells nobody, and a later change of the disk goes on from the text before. A
+  discard back to a text that was saved so goes in line only with the next change of the file. A file that is deleted while
+  nobody holds it stays in the store as it was until its next change.
+- **What may go in though it was ignored once.** The rules are asked when a change is made ready. So a text goes in as what
+  was there before where the history first hears of the file after its rule went, and a change that was still in line as the
+  rule went, or that fell out of the line, is judged by the rules of that later moment or not at all. And a rule with braces,
+  such as `{a,b}.key`, is read as a choice, where Git takes the braces as they stand: the file `{a,b}.key` is then kept.
+
 
 ## What `definitions` is, as built
 

@@ -8,6 +8,7 @@ pub mod git_rules;
 pub mod in_memory_files;
 pub mod language;
 pub mod noted_disk_changes;
+pub mod persons_ignore_file;
 pub mod queued_announcements;
 pub mod repository_root;
 pub mod tidy_spans;

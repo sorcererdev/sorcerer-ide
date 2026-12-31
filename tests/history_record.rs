@@ -124,6 +124,25 @@ fn a_file_deleted_while_nobody_held_it_went_by_nobody() {
     assert_eq!(folders.record().versions(A), expected);
 }
 
+/// The one text that was never saved is nowhere. The old one stays the newest of the file, though the file is gone: nobody
+/// told of that, and the record finds it only with the next change of the file.
+#[test]
+fn a_file_deleted_while_nobody_held_it_and_made_and_dropped_there_is_in_the_record_as_it_was() {
+    let folders = Folders::new();
+    let first = folders.core_with(&[(A, "one")]);
+    saved(&first, A, "two");
+    drop(first);
+
+    let next = folders.core_with(&[]);
+    next.makes(PERSON, A, "never saved");
+    next.discards(A);
+    next.has_the_line_kept();
+
+    assert_eq!(folders.record().versions(A).len(), 2);
+    assert_eq!(folders.record().newest(A), b"two");
+    assert!(!is_in_a_file_of(&folders.histories(), "never saved"));
+}
+
 /// Another program wrote the file while no core ran. The next one finds that when it notes what it holds, and what the
 /// person then writes is theirs alone.
 #[test]

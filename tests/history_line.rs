@@ -213,11 +213,15 @@ fn a_file_that_was_ignored_and_is_renamed_names_no_author_of_its_text() {
 fn a_file_renamed_to_an_ignored_path_is_gone_and_the_new_one_is_not_handed_in() {
     let core = with_a_and_b();
     core.disk.ignore(".env");
-    core.text(A);
+    saved(&core, A, "two");
     core.renames(PERSON, A, ".env");
-    saved(&core, ".env", "two");
+    saved(&core, ".env", "three");
 
-    assert_eq!(core.kept(), [r#"Ann saved: src/a.txt "one" -> none"#]);
+    let expected = [
+        r#"Ann saved: src/a.txt "one" -> "two""#,
+        r#"Ann saved: src/a.txt "two" -> none"#,
+    ];
+    assert_eq!(core.kept(), expected);
 }
 
 /// The rules are asked for the path of the change, and not of what is there by the time it is made ready.

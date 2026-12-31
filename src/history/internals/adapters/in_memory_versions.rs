@@ -7,6 +7,7 @@ use crate::history::internals::domain::change_to_keep::{
 };
 use crate::history::internals::domain::not_kept::NotKept;
 use crate::history::internals::ports::version_store::VersionStore;
+use crate::workspace::FilePath;
 
 /// Keeps the changes in the order they came. It refuses what the real store refuses, and has the trouble that a test gives
 /// it.
@@ -83,6 +84,13 @@ impl VersionStore for InMemoryVersions {
                 Ok(())
             }
         }
+    }
+    fn has(&self, file: &FilePath) -> Result<bool, NotKept> {
+        let held = self.locked();
+        refuse_in_trouble(held.trouble)?;
+        let of_all = held.kept.iter().flat_map(|kept| &kept.change.files);
+        let last = of_all.filter(|one| one.file == *file).last();
+        Ok(last.is_some_and(|one| one.after.is_some()))
     }
 }
 

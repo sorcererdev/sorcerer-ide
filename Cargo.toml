@@ -19,6 +19,7 @@ blake3 = "1.8.9"
 clap = { version = "4", features = ["derive"] }
 crop = "0.4.3"
 getrandom = "0.4"
+gix = { version = "0.90", default-features = false, features = ["sha1"] }
 ignore = "0.4.35"
 memchr = "2"
 notify = "8.2.2"

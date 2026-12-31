@@ -163,7 +163,7 @@ fn a_file_that_an_agent_made_and_the_person_dropped_was_there() {
 
 #[test]
 fn a_file_made_where_one_went_is_told_once() {
-    let core = with_a();
+    let core = with_one_saved();
     core.deletes(PERSON, A);
     core.makes(core.agent(), A, "again");
     core.deletes(PERSON, A);
@@ -176,7 +176,7 @@ fn a_file_made_where_one_went_is_told_once() {
         r#"Ann saved: src/a.txt "again" -> none"#,
         r#"Ann saved: src/a.txt none -> "once more""#,
     ];
-    assert_eq!(core.kept(), expected);
+    assert_eq!(core.kept()[1..], expected);
 }
 
 #[test]
@@ -208,21 +208,21 @@ fn a_discard_after_a_rename_is_a_change_back() {
     assert_eq!(kept[2], r#"Ann saved: src/b.txt "two" -> "one""#);
 }
 
-/// The store is handed the text that was there before, and finds nobody the author of it. So the one who renamed the file
-/// is not named for what is in it.
+/// The store does not have the old path, so it is not said that the text was there. What was there is not known, and the one
+/// who renamed the file is not named for what is in it.
 #[test]
 fn a_file_never_changed_and_renamed_names_no_author_of_its_text() {
     let core = with_a();
     core.text(A);
     core.renames(PERSON, A, B);
 
-    let expected = [r#"Ann saved: src/a.txt "one" -> none, src/b.txt none -> "one""#];
-    assert_eq!(core.kept(), expected);
+    assert_eq!(core.kept(), [r#"Ann saved: src/b.txt ? -> "one""#]);
 }
 
 #[test]
 fn a_deleted_file_is_gone_by_who_deleted_it() {
-    let core = HistoryCore::over(&[(A, "one"), (B, "uno")]);
+    let core = with_one_saved();
+    core.makes(core.agent(), B, "uno");
     core.writes(PERSON, A, "two");
     core.deletes(core.agent(), A);
     core.deletes(PERSON, B);
@@ -232,7 +232,16 @@ fn a_deleted_file_is_gone_by_who_deleted_it() {
         r#"claude-code for Ann changed: src/a.txt "two" -> none"#,
         r#"Ann saved: src/b.txt "uno" -> none"#,
     ];
-    assert_eq!(core.kept(), expected);
+    assert_eq!(core.kept()[2..], expected);
+}
+
+/// Its text would be all that is kept of it, and nobody could say that it was never meant to be.
+#[test]
+fn a_deleted_file_that_the_store_never_had_leaves_nothing() {
+    let core = with_a();
+    core.deletes(PERSON, A);
+
+    assert!(core.kept().is_empty());
 }
 
 #[test]
@@ -243,20 +252,22 @@ fn a_round_of_looks_at_40_files_is_one_change() {
     for path in &paths {
         hold_file(&core.workspace, &file(path)).unwrap();
     }
+    note_the_held_files(&core.history);
+    assert_eq!(core.kept().len(), 1, "the start");
     for path in &paths[1..] {
         core.disk.write(path, "two");
     }
     core.disk.delete(&paths[0]);
 
     core.looks();
-    assert!(core.kept().is_empty(), "the round goes on");
+    assert_eq!(core.kept().len(), 1, "the round goes on");
     core.looks_and_ends_the_round();
 
     let kept = core.kept();
-    assert_eq!(kept.len(), 1);
+    assert_eq!(kept.len(), 2);
     let begins = r#"nobody on the disk: src/10.txt "one" -> none, src/11.txt "one" -> "two""#;
-    assert!(kept[0].starts_with(begins), "{}", kept[0]);
-    assert_eq!(core.versions.kept()[0].change.files.len(), 40);
+    assert!(kept[1].starts_with(begins), "{}", kept[1]);
+    assert_eq!(core.versions.kept()[1].change.files.len(), 40);
 }
 
 #[test]
@@ -304,6 +315,81 @@ fn our_own_save_is_told_once() {
     assert_eq!(core.kept(), [r#"Ann saved: src/a.txt "one" -> "two""#]);
 }
 
+/// Nobody discarded anything here. The typed text was on the disk for a while, but the person never saved it.
+#[test]
+fn typed_text_that_another_program_wrote_too_is_not_kept_when_the_disk_goes_on_from_it() {
+    let core = with_two_typed_and_written_by_another_program();
+    core.disk.write(A, "three");
+    core.looks_and_ends_the_round();
+
+    let expected = [r#"nobody on the disk: src/a.txt "one" -> "three""#];
+    assert_eq!(core.kept()[1..], expected);
+}
+
+#[test]
+fn typed_text_that_another_program_wrote_too_is_not_kept_when_the_file_is_deleted_there() {
+    let core = with_two_typed_and_written_by_another_program();
+    core.disk.delete(A);
+    core.looks_and_ends_the_round();
+
+    let expected = [r#"nobody on the disk: src/a.txt "one" -> none"#];
+    assert_eq!(core.kept()[1..], expected);
+}
+
+#[test]
+fn typed_text_that_another_program_wrote_too_is_the_persons_once_it_is_saved() {
+    let core = with_two_typed_and_written_by_another_program();
+    core.writes(PERSON, A, "two!");
+    core.saves(A);
+
+    let expected = [r#"Ann saved: src/a.txt "one" -> "two!""#];
+    assert_eq!(core.kept()[1..], expected);
+}
+
+/// The person typed `two` over `one` and did not save, and another program wrote `two` then. The look finds the file with
+/// nothing unsaved and tells of nothing.
+fn with_two_typed_and_written_by_another_program() -> HistoryCore {
+    let core = with_one_saved();
+    core.writes(PERSON, A, "two");
+    core.disk.write(A, "two");
+    assert!(core.looks_and_ends_the_round().is_empty());
+    core
+}
+
+/// The store has `one` as the first change, by the person.
+fn with_one_saved() -> HistoryCore {
+    let core = HistoryCore::over(&[(A, "zero")]);
+    core.writes(PERSON, A, "one");
+    core.saves(A);
+    core
+}
+
+/// What the person typed was never saved, so it is in no version, and the text of the other program is not theirs.
+#[test]
+fn a_discard_where_another_program_wrote_the_file_is_by_nobody() {
+    let core = with_a();
+    core.writes(PERSON, A, "typed");
+    core.disk.write(A, "from elsewhere");
+    core.discards(A);
+    core.looks_and_ends_the_round();
+
+    let expected = [r#"nobody on the disk: src/a.txt "one" -> "from elsewhere""#];
+    assert_eq!(core.kept(), expected);
+}
+
+#[test]
+fn a_discard_of_a_file_that_another_program_deleted_drops_what_was_typed() {
+    let core = with_one_saved();
+    core.writes(PERSON, A, "typed");
+    core.disk.delete(A);
+    core.tries_to_discard(A).unwrap_err();
+    core.follows();
+    core.looks_and_ends_the_round();
+
+    let expected = [r#"nobody on the disk: src/a.txt "one" -> none"#];
+    assert_eq!(core.kept()[1..], expected);
+}
+
 #[test]
 fn a_file_that_is_not_text_for_a_while_goes_on_from_its_last_text() {
     let core = with_a();
@@ -344,7 +430,7 @@ fn a_file_that_was_away_goes_on_from_the_text_it_is_opened_with() {
     core.saves(A);
 
     let expected = [
-        r#"Ann saved: src/a.txt "one" -> none, src/b.txt none -> "one""#,
+        r#"Ann saved: src/b.txt ? -> "one""#,
         r#"Ann saved: src/a.txt "from elsewhere" -> "typed""#,
     ];
     assert_eq!(core.kept(), expected);
@@ -360,4 +446,22 @@ fn the_start_is_one_change_by_nobody_of_the_files_with_nothing_unsaved() {
     note_the_held_files(&core.history);
 
     assert_eq!(core.kept(), [r#"nobody on the disk: src/a.txt ? -> "one""#]);
+}
+
+/// The thread that records may begin only after the first save was followed. What it finds then is older than that save, or
+/// the same.
+#[test]
+fn the_start_leaves_out_a_file_that_was_changed_already() {
+    let core = HistoryCore::over(&[(A, "one"), (B, "uno")]);
+    hold_file(&core.workspace, &file(B)).unwrap();
+    core.writes(PERSON, A, "two");
+    core.saves(A);
+
+    note_the_held_files(&core.history);
+
+    let expected = [
+        r#"Ann saved: src/a.txt "one" -> "two""#,
+        r#"nobody on the disk: src/b.txt ? -> "uno""#,
+    ];
+    assert_eq!(core.kept(), expected);
 }

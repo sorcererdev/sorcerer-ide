@@ -17,6 +17,7 @@ use crate::history::internals::domain::change_to_keep::{
 };
 use crate::history::internals::domain::not_kept::NotKept;
 use crate::history::internals::ports::version_store::VersionStore;
+use crate::workspace::FilePath;
 
 /// The record of the repository at `root`, one SQLite file among those of all projects. It is opened at the first change,
 /// and begun then where there is none: a project in which nothing changed has no record.
@@ -41,9 +42,25 @@ impl LeylineVersions {
         }
     }
 
+    /// Does `work` with the open record. That is taken out while it is used and put back only after work that went well. So
+    /// after an error, and after a panic, the next work opens it anew.
+    fn with_the_record<T>(
+        &self,
+        work: impl FnOnce(&mut LocalRecord) -> Result<T, RecordError>,
+    ) -> Result<T, NotKept> {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let still_there = open.take().filter(|open| open.is_still_of(&self.root));
+        let mut used = match still_there {
+            Some(open) => open,
+            None => self.opened()?,
+        };
+        let done = work(&mut used.record).map_err(not_recorded)?;
+        *open = Some(used);
+        Ok(done)
+    }
+
     fn opened(&self) -> Result<OpenRecord, NotKept> {
-        let records = self.histories.records();
-        let records = records.map_err(|why| NotKept::NoStore { why })?;
+        let records = self.records()?;
         let record = records.open(&self.root).map_err(not_opened)?;
         let id = id_of_the_record(&records, &self.root);
         Ok(OpenRecord {
@@ -52,22 +69,29 @@ impl LeylineVersions {
             record,
         })
     }
+
+    fn records(&self) -> Result<Records, NotKept> {
+        let records = self.histories.records();
+        records.map_err(|why| NotKept::NoStore { why })
+    }
 }
 
 impl VersionStore for LeylineVersions {
-    /// The open record is taken out while it is used and put back only after a change that was kept. So after an error, and
-    /// after a panic, the next change opens it anew.
     fn keep(&self, change: &ReadyChange) -> Result<(), NotKept> {
-        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-        let still_there = open.take().filter(|open| open.is_still_of(&self.root));
-        let mut used = match still_there {
-            Some(open) => open,
-            None => self.opened()?,
-        };
-        let kept = used.record.record_change(&as_leyline_has_it(change));
-        kept.map_err(not_recorded)?;
-        *open = Some(used);
-        Ok(())
+        let change = as_leyline_has_it(change);
+        self.with_the_record(|record| record.record_change(&change).map(drop))
+    }
+
+    /// Where the project has no record it has no file, and none is begun for the question.
+    fn has(&self, file: &FilePath) -> Result<bool, NotKept> {
+        let known = self.records()?.of_project(&self.root);
+        if let Known::New { .. } = known.map_err(not_opened)? {
+            return Ok(false);
+        }
+        self.with_the_record(|record| {
+            let its_own_step = record.definition_at(file.as_str(), "")?;
+            Ok(its_own_step.is_some())
+        })
     }
 }
 

@@ -11,6 +11,7 @@ pub mod document_core;
 pub mod file_changed;
 pub mod fixed_clock;
 pub mod four_languages;
+pub mod git_folder;
 pub mod history_core;
 pub mod kept_record;
 pub mod lines_of_nodes;

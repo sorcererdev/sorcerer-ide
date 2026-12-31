@@ -174,11 +174,28 @@ fn discard_takes_the_disk() {
     let events = discard(&workspace, A_PATH).unwrap();
 
     assert_eq!(held_text(&workspace, A_PATH), *VERSION_D);
-    let [Event::FileChanged { author, .. }] = events.as_slice() else {
-        panic!("not one change: {events:?}");
-    };
-    assert_eq!(*author, Author::Person);
+    assert_eq!(authors(&events), [Author::Disk], "another program wrote it");
     assert_eq!(unsaved_files(&workspace), Ok(vec![]));
+}
+
+#[test]
+fn discard_of_a_file_that_nobody_wrote_meanwhile_is_by_who_asked() {
+    let (workspace, _disk) = workspace_with_version_a();
+    comment_now(&workspace);
+
+    let events = discard(&workspace, A_PATH).unwrap();
+
+    assert_eq!(held_text(&workspace, A_PATH), VERSION_A);
+    assert_eq!(authors(&events), [Author::Person]);
+}
+
+/// The authors of `events`, all of which are changes of a file's text.
+fn authors(events: &[Event]) -> Vec<Author> {
+    let author_of = |event: &Event| match event {
+        Event::FileChanged { author, .. } => *author,
+        other => panic!("not a change: {other:?}"),
+    };
+    events.iter().map(author_of).collect()
 }
 
 #[test]

@@ -187,6 +187,20 @@ fn a_discard_gives_a_file_the_hunks_of_its_saved_text() {
     assert_eq!(core.in_short(FILE), hunk(5, "FIVE\n", "5\n"));
 }
 
+/// The person sees the other program's text only once it is there, so nobody has read the agent's line in it.
+#[test]
+fn a_discard_where_another_program_changed_an_agents_line_leaves_it_to_review() {
+    let core = five_is_saved(&TestStore::default());
+    core.types(Author::Person, FILE, 0..0, "typed\n");
+    core.core
+        .disk
+        .write(FILE, &TEN.replace("5\n", "FIVE and more\n"));
+
+    discard(&core, FILE);
+
+    assert_eq!(core.in_short(FILE), hunk(5, "FIVE and more\n", "5\n"));
+}
+
 /// Both changes are made before the first of them is followed. The key alone leaves no hunk in a text that is not the
 /// file's any more, and that is not what is saved.
 #[test]

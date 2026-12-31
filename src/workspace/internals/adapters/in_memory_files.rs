@@ -148,6 +148,11 @@ impl InMemoryFiles {
         self.ignored().insert(path.to_string());
     }
 
+    /// Takes back what `ignore` said of this path.
+    pub fn ignore_no_longer(&self, path: &str) {
+        self.ignored().remove(path);
+    }
+
     /// From now on `by_the_rules_of_git` has no answer.
     pub fn lose_the_rules_of_git(&self) {
         self.rules_are_lost.store(true, Ordering::Relaxed);

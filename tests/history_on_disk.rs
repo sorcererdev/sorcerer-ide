@@ -15,6 +15,7 @@ use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_f
 use sorcerer_ide::workspace::main::{Announced, Workspace};
 use sorcerer_ide::workspace::{Author, SessionNumber};
 use support::MovedClock;
+use support::git_folder::begin_a_repository;
 use support::history_core::{file, said};
 use tempfile::TempDir;
 
@@ -33,7 +34,7 @@ struct Repository {
 impl Repository {
     fn new() -> Repository {
         let dir = TempDir::new().unwrap();
-        fs::create_dir(dir.path().join(".git")).unwrap();
+        begin_a_repository(dir.path());
         fs::write(dir.path().join(".gitignore"), "![!.]*\n.env\n/build\n").unwrap();
         let (workspace, announced) = Workspace::real(dir.path().to_path_buf());
         let workspace = Arc::new(workspace);
@@ -109,7 +110,7 @@ fn a_file_that_was_renamed_since_is_judged_by_the_path_of_each_change() {
 fn nothing_is_handed_in_where_git_has_no_answer() {
     let repository = Repository::new();
     repository.makes("src/new.txt");
-    fs::remove_dir(repository.dir.path().join(".git")).unwrap();
+    fs::remove_dir_all(repository.dir.path().join(".git")).unwrap();
 
     assert!(repository.kept().is_empty());
     assert!(repository.versions.tried().is_empty());

@@ -323,6 +323,11 @@ impl TestDisk {
         self.0.ignore(path);
     }
 
+    /// Takes back what `ignore` said of this path, as when a person takes a line out of a `.gitignore`.
+    pub fn ignore_no_longer(&self, path: &str) {
+        self.0.ignore_no_longer(path);
+    }
+
     /// From now on nobody can say what Git's rules make of a path, as when a `.gitignore` may not be read. A folder is
     /// listed all the same.
     pub fn lose_the_rules_of_git(&self) {
