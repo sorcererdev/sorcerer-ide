@@ -96,7 +96,8 @@ short form.
   and the two tools of the buffer know the document `main` alone. A
   line is a question or a task by the mark at its beginning, which a key puts there, and only `kernel/note_line.rs` reads
   one. `give_line` gives a line through `give_task`, and `give_at_code` gives what was asked in the code and puts it as the
-  last line, only where the file is there. A task carries the fact that it stands in the notes (`say_it_is_noted`), said once
+  last line, only where the file is there. What is asked on the start page is about no code, also when a block comes while
+  it is typed, and its line names no place. A task carries the fact that it stands in the notes (`say_it_is_noted`), said once
   its number is in the line. `write_ends`, on the thread that tells of the tasks, writes the end of those tasks and no other
   below their lines, the mark first, as an edit that takes the place of no typed text. The feature has no state and no lock.
   A question's ticket has only the tools that read, `blocks` and `add_blocks`, and the core refuses its session every other.
@@ -200,7 +201,9 @@ The rules above are the core's. The two other crates have their own, short:
   only on the marks that were shown when the key was pressed.
 - **What an older core would do wrongly, it is to refuse.** The core that serves can be older than the window. A question is
   a request of its own (`ask_question`) and no field of `give_task`, which such a core would read past and have the code
-  changed. `view/src/older_core.rs` alone turns the refusal of an unknown request into words for a person.
+  changed. So is what is given at no code (`give_at_no_code`). `view/src/older_core.rs` alone turns the refusal of an
+  unknown request into words for a person. An older window reads what is told of a task at no code too: its file is empty
+  and its lines are 0 and 0.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

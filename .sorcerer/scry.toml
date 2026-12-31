@@ -180,13 +180,15 @@ that takes a path in that folder, or that names a file in it, is a finding. A li
 the mark at its beginning, which a key puts there: only `kernel/note_line.rs` reads or writes a mark, and code that guesses
 from any other text that a line is for an agent is a finding. `give_line` gives a line through `give_task`, and
 `give_at_code` gives what was asked in the code and puts it as the last line of a file that is there, with a line end before
-and behind it. Nothing but a request of a window calls either. A task that stands in the notes carries that fact
+and behind it. What was asked on the start page is about no code: code that gives it a place, or a line that names one, is a
+finding. Nothing but a request of a window calls either. A task that stands in the notes carries that fact
 (`say_it_is_noted`), said only once its number is in the line. `write_ends` writes what became of each such task that is
 over, and code that finds a task by the number in a mark alone is a finding: the mark first, so that no answer
 is written twice, and then the answer, at a point. An edit of `notes` that takes the place of typed text is a finding, and
 so is a key that waits for the end of an agent. The feature has no state and no lock. The ticket of a question has only the
 tools that read, `blocks` and `add_blocks`, and the core refuses its session every other: a check that rests on the flags of
-the program alone is a finding, and so is a question that is sent as `give_task`."""
+the program alone is a finding, and so is a question that is sent as `give_task`, or what is given at no code. An older
+window reads the list of the tasks: one at no code has the empty file and the lines 0 and 0 there."""
 
 [[rule]]
 id = "the-history-is-kept-for-good"
