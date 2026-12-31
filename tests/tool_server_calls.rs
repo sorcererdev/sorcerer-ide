@@ -17,6 +17,7 @@ use sorcerer_ide::tool_server::main::ToolServer;
 use sorcerer_ide::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
+use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::{Author, Event, FilePath, SessionNumber, TextEdit, TimeOfTheVersion};
@@ -123,6 +124,59 @@ fn replace_now(room: &Room, session: SessionNumber, node: &str) -> ToolAnswer {
         Tool::ReplaceNode,
         json!({"file": A_PATH, "node": node, "text": NOW_COMMENTED}),
     )
+}
+
+/// The person's notes are for nobody else, however the path is spelled, and whether they are there or not.
+#[test]
+fn no_tool_is_given_the_notes() {
+    let room = room();
+    let notes = ".sorcerer-ide/notes.md";
+    room.disk.write(notes, "a thought\n");
+
+    for path in [notes, ".Sorcerer-IDE/notes.md", ".sorcerer-ide/a/b.rs"] {
+        let calls = [
+            (Tool::Nodes, json!({"file": path})),
+            (Tool::ReadNode, json!({"file": path, "node": NOW_ID})),
+            (
+                Tool::ReplaceNode,
+                json!({"file": path, "node": NOW_ID, "text": "x"}),
+            ),
+            (
+                Tool::InsertNode,
+                json!({"file": path, "after": NOW_ID, "text": "x"}),
+            ),
+            (Tool::DeleteNode, json!({"file": path, "node": NOW_ID})),
+            (Tool::CreateFile, json!({"file": path, "text": "x"})),
+            (Tool::DeleteFile, json!({"file": path, "node": NOW_ID})),
+            (Tool::RenameFile, json!({"file": path, "to": "a.rs"})),
+            (Tool::RenameFile, json!({"file": A_PATH, "to": path})),
+            (Tool::SaveFile, json!({"file": path})),
+        ];
+        for (tool, arguments) in calls {
+            assert_eq!(
+                room.refusal_of(tool, arguments),
+                format!("`{path}` is the editor's own, and no tool reads or changes it."),
+                "{tool:?}"
+            );
+        }
+    }
+    assert_eq!(room.disk.read(notes).as_deref(), Some("a thought\n"));
+}
+
+#[test]
+fn unsaved_notes_are_named_to_no_agent() {
+    let room = room();
+    let request = CreateFileRequest {
+        file: FilePath::new(".sorcerer-ide/notes.md").unwrap(),
+        text: "a thought\n".to_string(),
+        author: Author::Person,
+    };
+    create_file(&room.workspace, &request).unwrap();
+
+    assert_eq!(
+        room.text_of(Tool::UnsavedFiles, json!({})),
+        "nothing unsaved"
+    );
 }
 
 #[test]

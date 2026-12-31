@@ -16,6 +16,8 @@ pub enum Refusal {
     PathOutsideTheRoot { path: String },
     /// The path goes into `.git`, such as `.git/config`.
     PathIntoGit { path: String },
+    /// The path goes into the editor's own folder, such as `.sorcerer-ide/notes.md`. Only a tool of an agent is refused so.
+    EditorsOwn { path: FilePath },
     /// The path names a file the disk spells another way, through a link or in another case,
     /// such as `src/A.rs` for `src/a.rs`. One file is one open file, under its own spelling.
     AnotherSpelling { path: FilePath, spelling: FilePath },
@@ -137,6 +139,9 @@ impl Refusal {
                 format!("`{path}` is not a path inside the repository.")
             }
             Refusal::PathIntoGit { path } => format!("`{path}` is inside .git, which is not read."),
+            Refusal::EditorsOwn { path } => {
+                format!("`{path}` is the editor's own, and no tool reads or changes it.")
+            }
             Refusal::AnotherSpelling { path, spelling } => {
                 format!("`{path}` is another name for `{spelling}`: use `{spelling}`.")
             }

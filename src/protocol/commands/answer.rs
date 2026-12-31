@@ -34,6 +34,8 @@ use crate::documents::{
 use crate::kernel::hash::Hash;
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::kernel::node_id::NodeId;
+use crate::notes::NotesRefusal;
+use crate::notes::commands::open_notes::open_notes;
 use crate::protocol::commands::pass_told_on::pass_told_on;
 use crate::protocol::commands::push_tasks::{push_tasks, wire_task};
 use crate::protocol::commands::tell_to_review::tell_to_review;
@@ -330,6 +332,12 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
         Request::ForgetTask { task } => {
             forget_task(&protocol.tasks, TaskNumber(task)).map_err(tasks_refusal)?;
             Ok(Answer::TaskForgotten)
+        }
+        Request::OpenNotes => {
+            let file = open_notes(&protocol.notes).map_err(notes_refusal)?;
+            Ok(Answer::NotesOpen {
+                file: file.to_string(),
+            })
         }
         Request::LookAtTheDisk => {
             look_again(workspace).map_err(wire_refusal)?;
@@ -1002,6 +1010,13 @@ fn tasks_refusal(refusal: TasksRefusal) -> Refused {
     refusal_of(reason, refusal.text())
 }
 
+/// A refusal of the notes feature, as the reply carries it: that of the workspace.
+fn notes_refusal(refusal: NotesRefusal) -> Refused {
+    match refusal {
+        NotesRefusal::Workspace(refusal) => wire_refusal(refusal),
+    }
+}
+
 /// A refusal that is all said by its reason and its text.
 fn refusal_of(reason: &str, text: String) -> Refused {
     Box::new(WireRefusal {
@@ -1178,6 +1193,7 @@ fn reason_of(refusal: &Refusal) -> &'static str {
     match refusal {
         Refusal::PathOutsideTheRoot { .. } => "path_outside_the_root",
         Refusal::PathIntoGit { .. } => "path_into_git",
+        Refusal::EditorsOwn { .. } => "editors_own",
         Refusal::AnotherSpelling { .. } => "another_spelling",
         Refusal::NoSuchFile { .. } => "no_such_file",
         Refusal::AlreadyThere { .. } => "already_there",

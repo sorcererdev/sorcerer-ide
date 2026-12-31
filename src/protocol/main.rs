@@ -11,6 +11,7 @@ use crate::agents::main::Agents;
 
 use crate::definitions::main::Definitions;
 use crate::documents::main::Documents;
+use crate::notes::main::Notes;
 use crate::platform::ports::core_sockets::CoreSockets;
 use crate::protocol::internals::adapters::in_memory_link::InMemoryLink;
 use crate::protocol::internals::adapters::socket_link::SocketLink;
@@ -33,6 +34,8 @@ pub struct Protocol {
     pub(super) review: Arc<Review>,
     /// The tasks that agents were given, built over the same documents and agents.
     pub(super) tasks: Arc<Tasks>,
+    /// The person's notes, built here over the same parts, as they have nothing of their own to share.
+    pub(super) notes: Notes,
     telling: Mutex<()>,
     // The ports, each filled by `real` and `in_memory` below.
     pub(super) link: Arc<dyn Link>,
@@ -61,6 +64,7 @@ impl Protocol {
         sockets: Arc<dyn CoreSockets>,
     ) -> Self {
         Self {
+            notes: Notes::over(Arc::clone(&workspace)),
             workspace,
             agents,
             documents,
@@ -85,6 +89,7 @@ impl Protocol {
         tasks: Arc<Tasks>,
     ) -> Self {
         Self {
+            notes: Notes::over(Arc::clone(&workspace)),
             workspace,
             agents,
             documents,

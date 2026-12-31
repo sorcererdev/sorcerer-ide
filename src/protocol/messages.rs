@@ -90,6 +90,9 @@ pub enum Request {
     /// Look at every file the core holds, as the disk may have changed. It is answered at once, and what
     /// the looks find is pushed to every client that watches. Read as JSON: `{"ask":"look_at_the_disk"}`.
     LookAtTheDisk,
+    /// Make the file of the person's notes where it is missing, in a folder that Git ignores, and say where it is. Read as
+    /// JSON: `{"ask":"open_notes"}`.
+    OpenNotes,
     /// Take a block out of a document. Read as JSON:
     /// `{"ask":"remove_block","document":"main","block":1}`.
     RemoveBlock { document: String, block: u64 },
@@ -817,6 +820,10 @@ pub enum Answer {
     /// The task was told to stop, or was over already. A push tells when it is.
     TaskStopping,
     TaskForgotten,
+    /// The file of the person's notes, which is there now.
+    NotesOpen {
+        file: String,
+    },
     Stopped,
 }
 

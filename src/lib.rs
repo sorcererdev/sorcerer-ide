@@ -10,6 +10,7 @@ pub mod cli;
 pub mod definitions;
 pub mod documents;
 pub mod kernel;
+pub mod notes;
 pub mod platform;
 pub mod protocol;
 pub mod review;

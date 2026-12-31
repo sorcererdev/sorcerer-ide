@@ -152,6 +152,18 @@ fn an_agents_find_is_given_no_ignored_file() {
     });
 }
 
+/// Also where Git does not ignore the folder, as when a person has taken the file away that says so.
+#[test]
+fn find_and_search_do_not_name_the_notes() {
+    in_a_room(|room| {
+        room.disk
+            .write(".sorcerer-ide/notes.md", "a sesame thought\n");
+
+        assert_eq!(room.found("files", "notes"), "no file has that name.");
+        assert_eq!(room.searched("sesame"), "no line has that text.");
+    });
+}
+
 #[test]
 fn a_text_is_found_and_its_definition_read() {
     in_a_room(|room| {

@@ -24,7 +24,7 @@ use crate::workspace::commands::save_file::{SaveFileRequest, save_file};
 use crate::workspace::commands::wait_for_a_new_look::wait_for_a_new_look;
 use crate::workspace::queries::nodes::{NodesRequest, nodes};
 use crate::workspace::queries::read_node::{ReadNodeRequest, read_node};
-use crate::workspace::queries::unsaved_files::unsaved_files;
+use crate::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
 use crate::workspace::{
     Author, Beside, Event, FilePath, HeldNode, Refusal, SessionNumber, ShortForm,
 };
@@ -227,9 +227,14 @@ impl Given<'_> {
     }
 
     /// The path in a required argument: for `name` `"to"` and the arguments `{"to": "src/b.rs"}`,
-    /// the path `src/b.rs`. A missing argument, or a path the workspace cannot take, is a refusal.
+    /// the path `src/b.rs`. Refused are a missing argument, a path the workspace cannot take, and one to the person's notes.
+    /// Every path that a tool is given is read here.
     fn path(&self, name: &'static str) -> Result<FilePath, ToolOutcome> {
-        FilePath::new(&self.text(name)?).map_err(refused)
+        let path = FilePath::new(&self.text(name)?).map_err(refused)?;
+        if path.is_the_editors_own() {
+            return Err(refused(Refusal::EditorsOwn { path }));
+        }
+        Ok(path)
     }
 
     fn node(&self) -> Result<HeldNode, ToolOutcome> {
@@ -421,7 +426,8 @@ impl Call {
                 };
                 save_file(workspace, &request).map(|events| ToolOutcome::Saved { file, events })
             }
-            Call::UnsavedFiles => unsaved_files(workspace).map(ToolOutcome::Unsaved),
+            Call::UnsavedFiles => unsaved_files(workspace)
+                .map(|unsaved| ToolOutcome::Unsaved(without_the_editors_own(unsaved))),
         };
         done.unwrap_or_else(refused)
     }
@@ -436,5 +442,13 @@ fn found_after_a_reading(
     wait_for_a_new_look(&tool_server.workspace);
     wait_for_a_new_reading(&tool_server.definitions);
     let what = request.what;
-    find(&tool_server.definitions, request).map(|found| ToolOutcome::Found { what, found })
+    let mut found = find(&tool_server.definitions, request)?;
+    found.rows.retain(|row| !row.file.is_the_editors_own());
+    Ok(ToolOutcome::Found { what, found })
+}
+
+/// The person's notes are named to no agent.
+fn without_the_editors_own(mut unsaved: Vec<UnsavedFile>) -> Vec<UnsavedFile> {
+    unsaved.retain(|one| !one.file.is_the_editors_own());
+    unsaved
 }

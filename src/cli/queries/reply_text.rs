@@ -136,6 +136,7 @@ fn answer_text(answer: &Answer) -> String {
         Answer::TaskGiven { task } => format!("task {}: {}", task.number, task.title),
         Answer::TaskStopping => "the task is stopping".to_string(),
         Answer::TaskForgotten => "the task is forgotten".to_string(),
+        Answer::NotesOpen { file } => file.clone(),
         Answer::Looking => "looking".to_string(),
         Answer::Stopped => "stopped".to_string(),
     }

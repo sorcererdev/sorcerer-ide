@@ -638,6 +638,7 @@ fn refusal_text(refusal: &Refusal) -> String {
              kind file) and replace it whole.",
         ),
         Refusal::Closed => "the core is stopping. Nothing was done.".to_string(),
+        Refusal::EditorsOwn { .. } => refusal.text(),
         Refusal::PathIntoGit { .. }
         | Refusal::AnotherSpelling { .. }
         | Refusal::NoSuchFile { .. }

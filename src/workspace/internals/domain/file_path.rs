@@ -92,6 +92,13 @@ impl FilePath {
         self.0.rsplit_once('/').unwrap_or(("", &self.0))
     }
 
+    /// Whether the file is the editor's own: in the folder `.sorcerer-ide` at the root, in any case, as a disk may take
+    /// `.Sorcerer-IDE` for the same folder. The person's notes are there. No agent is given such a file.
+    pub fn is_the_editors_own(&self) -> bool {
+        let first = self.0.split('/').next();
+        first.is_some_and(|part| part.eq_ignore_ascii_case(".sorcerer-ide"))
+    }
+
     /// Whether this path is the file's own spelling on the disk, so that one file on the disk is
     /// only ever one open file. A path with nothing at it is checked as it would lie. A link that
     /// leads outside the root, or into `.git` in any case, is refused as that path typed would

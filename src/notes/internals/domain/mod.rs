@@ -1,0 +1,7 @@
+//! The domain of the notes feature: its own types and pure functions. It uses
+//! the kernel and the standard library only, and does no I/O.
+
+// spellbook:region files-of-a-folder (from src/notes/internals/domain/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod places;
+pub mod refusal;
+// spellbook:end files-of-a-folder
