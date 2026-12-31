@@ -50,7 +50,7 @@ impl DocumentWindow {
         if event.is_held || press.name == "space" {
             return false;
         }
-        match self.view.press_would(&press) {
+        match self.view().press_would(&press) {
             PressWould::OnlyType => true,
             PressWould::WaitItsTurn => is_an_accent_and_no_command(&press),
             PressWould::DoMore => false,
@@ -58,8 +58,8 @@ impl DocumentWindow {
     }
 
     fn composed_line(&self) -> ComposedLine {
-        let (line, head) = self.view.line_at_the_head().unwrap_or_default();
-        let composed = self.view.composition().map_or("", |open| &open.text);
+        let (line, head) = self.view().line_at_the_head().unwrap_or_default();
+        let composed = self.view().composition().map_or("", |open| &open.text);
         ComposedLine {
             text: [&line[..head], composed, &line[head..]].concat(),
             marked: head..head + composed.len(),
@@ -77,7 +77,7 @@ impl DocumentWindow {
     /// otherwise stand beside what it was to replace. An open composition is given up with it.
     fn leave_out_the_text(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
         self.marked_by_the_system = None;
-        if self.view.composition().is_some() {
+        if self.view().composition().is_some() {
             self.take(Input::Composing(String::new()), window, cx);
         }
     }
@@ -115,7 +115,7 @@ impl EntityInputHandler for DocumentWindow {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<UTF16Selection> {
-        if !ignore_disabled_input && !self.view.takes_composed_text() {
+        if !ignore_disabled_input && !self.view().takes_composed_text() {
             return None;
         }
         let line = self.composed_line();
@@ -131,7 +131,7 @@ impl EntityInputHandler for DocumentWindow {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Range<usize>> {
-        self.view.composition()?;
+        self.view().composition()?;
         let line = self.composed_line();
         Some(utf16_range_of(&line.text, line.marked))
     }
@@ -139,7 +139,7 @@ impl EntityInputHandler for DocumentWindow {
     /// The composition ends as it is, on a click for example: its text is typed.
     fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.marked_by_the_system = None;
-        if let Some(open) = self.view.composition().cloned() {
+        if let Some(open) = self.view().composition().cloned() {
             self.take(Input::Composed(open.text), window, cx);
         }
     }
@@ -157,7 +157,7 @@ impl EntityInputHandler for DocumentWindow {
             return self.leave_out_the_text(window, cx);
         }
         let marked = self.marked_by_the_system.take();
-        let was_given_up = self.view.composition().is_none() && marked.as_deref() == Some(text);
+        let was_given_up = self.view().composition().is_none() && marked.as_deref() == Some(text);
         if !was_given_up {
             self.take(Input::Composed(text.to_string()), window, cx);
         }
@@ -216,7 +216,7 @@ impl EntityInputHandler for DocumentWindow {
     }
 
     fn accepts_text_input(&self, _window: &mut Window, _cx: &mut Context<Self>) -> bool {
-        self.view.takes_composed_text()
+        self.view().takes_composed_text()
     }
 }
 

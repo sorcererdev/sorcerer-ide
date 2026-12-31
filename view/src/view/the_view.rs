@@ -28,7 +28,7 @@ use crate::keys::lookup::{
 use crate::keys::mapping::Mapping;
 use crate::keys::settings_in_force::InForce;
 use crate::local_time::LocalTime;
-use crate::opening::{Awaited, Opening};
+use crate::opening::{Awaited, Opening, ToShow};
 use crate::pointed::Pointed;
 use crate::prompt::Prompt;
 use crate::register::Register;
@@ -63,8 +63,10 @@ pub struct View {
     /// What was looked for last, and where the person came from while they type another text.
     pub(super) search: Search,
     pub(super) opening: Opening,
-    /// The file the window was opened with, which each new connection is to show too.
-    pub(super) show: Option<String>,
+    /// What each new connection is to show: the file the window was opened with, or the notes.
+    pub(super) to_show: ToShow,
+    /// What the other buffer is to go on with, from when a key said to go there until the two have changed places.
+    pub(super) left_to_the_other: Option<Vec<Action>>,
     /// The file of each block when the last connection closed, by the block's number: a core that was
     /// started again may give the numbers anew. `None` until a connection has closed after its document came.
     pub(super) files_before: Option<BTreeMap<u64, String>>,
@@ -138,12 +140,24 @@ impl View {
     /// is a file to add at the top when the document has no block of it, and to go to when it has.
     /// `mapping` says what each key does.
     pub fn opening(show: Option<String>, colors: Box<dyn Colors>, mapping: Mapping) -> View {
+        let to_show = show.map_or(ToShow::Nothing, ToShow::TheFile);
+        View::that_is_to_show(to_show, colors, mapping)
+    }
+
+    /// The view of the person's notes, which waits for the document of the notes that its link watches. Then it has the
+    /// core make the file where it is missing, and shows the whole of it.
+    pub fn opening_the_notes(colors: Box<dyn Colors>, mapping: Mapping) -> View {
+        View::that_is_to_show(ToShow::TheNotes, colors, mapping)
+    }
+
+    fn that_is_to_show(to_show: ToShow, colors: Box<dyn Colors>, mapping: Mapping) -> View {
         View {
             document: ShownDocument::default(),
             selections: SelectionSet::default(),
             search: Search::default(),
-            show: show.clone(),
-            opening: Opening::Awaiting(Awaited::Document { show }),
+            opening: Opening::Awaiting(Awaited::Document {
+                to_show: to_show.clone(),
+            }),
             files_before: None,
             exchange: Exchange::default(),
             changes: Changes::default(),
@@ -154,7 +168,9 @@ impl View {
             colors,
             start_keys: start_keys(&mapping),
             star_step: 0,
-            keys: KeyState::at_the_start(mapping),
+            keys: KeyState::at_the_start(mapping).in_the_buffer(to_show.buffer()),
+            to_show,
+            left_to_the_other: None,
             key_target: KeyTarget::Current,
             register: None,
             effects: VecDeque::new(),
@@ -206,6 +222,8 @@ impl View {
     /// person can go on moving in the copy. With another connection the document is read as at the start,
     /// and what is pressed before it has come waits for it.
     pub fn take(&mut self, input: Input) {
+        // Only a view that is alone has it still. There is no other buffer then.
+        self.left_to_the_other = None;
         match input {
             // It was read before the connection closed, and what it answers was given up.
             Input::FromCore(_) if self.core_is_gone() => {}
@@ -258,7 +276,7 @@ impl View {
     /// Does what is to be done after each input and each action run by name: what the view refuses by
     /// itself is refused, and what is in line has its turn, until the line is empty, a row pauses again
     /// or the document is to be read.
-    fn go_on_after_an_input(&mut self) {
+    pub(super) fn go_on_after_an_input(&mut self) {
         loop {
             self.refuse_an_edit_of_a_text_out_of_date();
             self.ask_for_the_definition_where_the_cursor_is();
@@ -293,7 +311,7 @@ impl View {
     }
 
     fn next_in_line(&mut self) -> Option<(InLine, KeyTarget)> {
-        if self.is_opening() {
+        if self.is_opening() || self.left_to_the_other.is_some() {
             return None;
         }
         self.exchange.next_in_line()

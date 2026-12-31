@@ -797,6 +797,17 @@ impl Exchange {
         self.in_line.clear();
     }
 
+    /// The line goes on in the other buffer: gives what is in it, which is then in line here no more. A click or a drag
+    /// was at a place in the text here, and what was typed for a text that is gone has none at all: those are let go.
+    pub(crate) fn take_the_keys_in_line(&mut self) -> Vec<InLine> {
+        let goes_along = |(next, key_target): &(InLine, KeyTarget)| {
+            let has_its_own_place = matches!(next, InLine::Pointed(_) | InLine::CompositionBegun);
+            *key_target == KeyTarget::Current && !has_its_own_place
+        };
+        let in_line = std::mem::take(&mut self.in_line).into_iter();
+        in_line.filter(goes_along).map(|(next, _)| next).collect()
+    }
+
     /// The text of the first cursor is shown no more. The row that waits was typed for it, and so was all that is
     /// in line. A click has a place of its own.
     pub(crate) fn what_waits_was_typed_for_what_is_gone(&mut self) {

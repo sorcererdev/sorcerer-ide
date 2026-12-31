@@ -227,6 +227,11 @@ static REGISTRY: &[Entry] = &[
         "Asks what an agent is to do with the selection, or the definition at the cursor, and has it work.",
     ),
     entry(
+        "other_buffer",
+        "",
+        "Shows the notes, and from the notes the code. The rest of its row runs there.",
+    ),
+    entry(
         "answer_yes",
         "",
         "Does what the question asks about. Any other key does not.",

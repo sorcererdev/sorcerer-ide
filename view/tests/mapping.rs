@@ -441,7 +441,7 @@ fn the_keys_after_a_space_are_bound_where_characters_are_not_typed() {
 }
 
 #[test]
-fn the_editor_has_six_contexts_of_its_own() {
+fn the_editor_has_seven_contexts_of_its_own() {
     let contexts = editor_contexts();
 
     let words: Vec<_> = contexts
@@ -460,6 +460,7 @@ fn the_editor_has_six_contexts_of_its_own() {
             ("prompt", "closed open question".to_string()),
             ("list", "closed open".to_string()),
             ("panel", "closed review tree".to_string()),
+            ("buffer", "code notes".to_string()),
         ]
     );
 }
@@ -486,6 +487,7 @@ fn each_panel_has_its_own_keys() {
         "close_panel find_file",
         "close_panel new_file set mode normal",
         "close_panel search_lines",
+        "close_panel other_buffer",
         "close_panel find_text",
         "close_panel search",
         "close_panel ask_action",
@@ -513,6 +515,7 @@ fn each_panel_has_its_own_keys() {
         "close_panel",
         "close_panel",
         "close_panel review",
+        "close_panel other_buffer",
         "close_panel give_task",
         "close_panel find_definition",
         "close_panel find_file",

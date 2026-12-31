@@ -6,6 +6,7 @@ use sorcerer_ide::protocol::messages::{
     Answer, Reply, Request, WireByteInFile, WireNode, WireNodeLine, WirePlace,
 };
 
+use crate::buffers::Buffer;
 use crate::choosing::WHOLE_FILE;
 use crate::copy::DocumentCopy;
 use crate::exchange::request_to_read;
@@ -25,8 +26,10 @@ pub(crate) enum Opening {
 
 /// The reply the opening exchange awaits.
 pub(crate) enum Awaited {
-    /// The document, whose `Watch` the link sent; `show` is the file to add, if any.
-    Document { show: Option<String> },
+    /// The document, whose `Watch` the link sent, and what it is to show then.
+    Document { to_show: ToShow },
+    /// The file of the notes, which the core makes where it is missing.
+    NotesOpen,
     /// The own node of `file`, to add it.
     OwnNode { file: String },
     /// The block made of that node.
@@ -34,6 +37,27 @@ pub(crate) enum Awaited {
     /// The document once more, now with that block: the reply before says nothing of the others, and so not
     /// where the block is among them.
     DocumentWithTheBlock,
+}
+
+/// What a document is to show once it has come. Each new connection is to show it too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ToShow {
+    /// What it has.
+    Nothing,
+    /// This file, which the window was opened with.
+    TheFile(String),
+    /// The person's notes, wherever the core has them.
+    TheNotes,
+}
+
+impl ToShow {
+    /// The buffer that shows it.
+    pub(crate) fn buffer(&self) -> Buffer {
+        match self {
+            ToShow::TheNotes => Buffer::Notes,
+            ToShow::Nothing | ToShow::TheFile(_) => Buffer::Code,
+        }
+    }
 }
 
 impl Opening {
@@ -44,7 +68,23 @@ impl Opening {
         match (self, reply) {
             (_, Reply::Refused(_)) => Opening::Done,
             (
-                Opening::Awaiting(Awaited::Document { show: Some(file) }),
+                Opening::Awaiting(Awaited::Document {
+                    to_show: ToShow::TheNotes,
+                }),
+                Reply::Ok(Answer::Document(_)),
+            ) => Opening::of_the_notes(),
+            (Opening::Awaiting(Awaited::NotesOpen), Reply::Ok(Answer::NotesOpen { file }))
+                if !copy.shows(file) =>
+            {
+                Opening::with_the_block_added(copy, file.clone(), None)
+            }
+            (Opening::Awaiting(Awaited::NotesOpen), Reply::Ok(Answer::NotesOpen { .. })) => {
+                Opening::Done
+            }
+            (
+                Opening::Awaiting(Awaited::Document {
+                    to_show: ToShow::TheFile(file),
+                }),
                 Reply::Ok(Answer::Document(_)),
             ) if !copy.shows(&file) => Opening::ToSend {
                 request: own_node_of(&file),
@@ -56,16 +96,7 @@ impl Opening {
             ) => Opening::Done,
             (Opening::Awaiting(Awaited::OwnNode { file }), Reply::Ok(Answer::Nodes(lines))) => {
                 match the_file_node(lines) {
-                    Some(node) => Opening::ToSend {
-                        request: request_to_add(
-                            copy.name(),
-                            file,
-                            Some(node),
-                            None,
-                            WirePlace::Top,
-                        ),
-                        then: Awaited::Block,
-                    },
+                    Some(node) => Opening::with_the_block_added(copy, file, Some(node)),
                     None => Opening::Done,
                 }
             }
@@ -76,6 +107,22 @@ impl Opening {
                 }
             }
             (unchanged, _) => unchanged,
+        }
+    }
+
+    /// The core is to make the notes where they are missing, and to say where they are.
+    pub(crate) fn of_the_notes() -> Opening {
+        Opening::ToSend {
+            request: Request::OpenNotes,
+            then: Awaited::NotesOpen,
+        }
+    }
+
+    /// The core is to add `node` of `file` as the top block, or the whole file with no node.
+    fn with_the_block_added(copy: &DocumentCopy, file: String, node: Option<WireNode>) -> Opening {
+        Opening::ToSend {
+            request: request_to_add(copy.name(), file, node, None, WirePlace::Top),
+            then: Awaited::Block,
         }
     }
 

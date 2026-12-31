@@ -335,6 +335,11 @@ fn mapping_of(toml: &str) -> Mapping {
     read_mapping(toml, &|name| built_in(name)).unwrap()
 }
 
+/// The input that a press of `spelling` is, such as `G` or `ctrl-d`.
+pub fn key_input(spelling: &str) -> Input {
+    Input::Key(press_spelled(spelling))
+}
+
 /// The press a keyboard makes for `spelling`. `G` is a press that types `G`, `space` one that
 /// types a space, and `ctrl-d` and `escape` type nothing.
 fn press_spelled(spelling: &str) -> KeyPress {

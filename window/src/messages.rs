@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
 use gpui::{AsyncWindowContext, Context, Task, WeakEntity, Window};
+use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::reading::{FromTheLink, Reading, read_for_ever};
@@ -172,23 +173,51 @@ pub(crate) enum Asked {
     Nothing,
 }
 
+/// The connection of one of the two buffers to the core: the link that it asks on and what that tells.
+pub(crate) struct Connection {
+    /// `None` while the core is gone.
+    pub(crate) link: Option<Arc<dyn CoreLink>>,
+    arrivals: Rc<Arrivals>,
+    /// The task that takes what the core tells. It ends with the window.
+    _listens: Task<()>,
+}
+
+impl Connection {
+    /// The connection of `buffer` on `link`, of which `messages` tell.
+    pub(crate) fn of(
+        buffer: Buffer,
+        link: Arc<dyn CoreLink>,
+        messages: Receiver<FromTheLink>,
+        window: &Window,
+        cx: &Context<DocumentWindow>,
+    ) -> Connection {
+        let arrivals = Rc::new(Arrivals::of(messages));
+        Connection {
+            link: Some(link),
+            _listens: DocumentWindow::listen(buffer, Rc::clone(&arrivals), window, cx),
+            arrivals,
+        }
+    }
+}
+
 impl DocumentWindow {
     /// The task that takes each message as it comes, for as long as the window is there. It waits for no
     /// frame, as a window that is covered gets none.
     ///
     /// With 1,000 messages there at once it takes them for 4 ms, lets the event loop have its turn, and goes
     /// on with the others.
-    pub(crate) fn listen(
+    fn listen(
+        buffer: Buffer,
         arrivals: Rc<Arrivals>,
         window: &Window,
         cx: &Context<DocumentWindow>,
     ) -> Task<()> {
         cx.spawn_in(window, async move |document, cx| {
             while arrivals.wait().await == Come::AMessage {
-                if change(&document, cx, DocumentWindow::hear_for_a_turn)
-                    .await
-                    .is_none()
-                {
+                let heard = change(&document, cx, |document, window, cx| {
+                    document.hear_for_a_turn(buffer, window, cx);
+                });
+                if heard.await.is_none() {
                     return;
                 }
                 if !arrivals.is_empty() {
@@ -199,11 +228,18 @@ impl DocumentWindow {
     }
 
     /// Takes the messages that are there, for [`A_TURN`] and one message more at most.
-    fn hear_for_a_turn(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
-        let arrivals = Rc::clone(&self.arrivals);
+    fn hear_for_a_turn(
+        &mut self,
+        buffer: Buffer,
+        window: &mut Window,
+        cx: &mut Context<DocumentWindow>,
+    ) {
+        let Some(arrivals) = self.arrivals_of(buffer) else {
+            return;
+        };
         let until = cx.background_executor().now() + A_TURN;
         while let Some(told) = arrivals.take() {
-            self.hear(told, window, cx);
+            self.hear(buffer, told, window, cx);
             if cx.background_executor().now() >= until {
                 break;
             }
@@ -213,28 +249,50 @@ impl DocumentWindow {
 
     /// Takes what the reading told. The link is changed and the view told of it in one step, so that
     /// nothing is asked on the wrong one.
-    fn hear(&mut self, told: FromTheLink, window: &mut Window, cx: &mut Context<DocumentWindow>) {
+    fn hear(
+        &mut self,
+        buffer: Buffer,
+        told: FromTheLink,
+        window: &mut Window,
+        cx: &mut Context<DocumentWindow>,
+    ) {
+        let Some(connection) = self.connection_mut(buffer) else {
+            return;
+        };
         let input = match told {
             FromTheLink::Message(message) => Input::FromCore(*message),
             FromTheLink::Closed => {
-                self.link = None;
+                connection.link = None;
                 Input::LinkClosed
             }
             FromTheLink::Opened(link) => {
-                self.link = Some(link);
+                connection.link = Some(link);
                 Input::LinkOpened
             }
             FromTheLink::TryingAgain => return,
         };
-        self.give(input, window, cx);
-        self.ask_what_the_view_asks();
+        self.give_to(buffer, input, window, cx);
+        self.ask_what_the_views_ask();
     }
 
-    /// Asks the link for what the view has to ask, if anything, and says whether it was asked. The link
+    /// Asks each link for what its view has to ask, if anything, and says whether the view that is shown asked. The link
     /// writes it on a thread of its own. One that fails is no fault here: the link is closing, and the
     /// reading tells of that.
-    pub(crate) fn ask_what_the_view_asks(&mut self) -> Asked {
-        match (self.view.next_request(), &self.link) {
+    pub(crate) fn ask_what_the_views_ask(&mut self) -> Asked {
+        let of_the_code = self.ask_what_the_view_asks(Buffer::Code);
+        let of_the_notes = self.ask_what_the_view_asks(Buffer::Notes);
+        match self.buffers.shown() {
+            Buffer::Code => of_the_code,
+            Buffer::Notes => of_the_notes,
+        }
+    }
+
+    fn ask_what_the_view_asks(&mut self, buffer: Buffer) -> Asked {
+        let request = self.buffers.next_request(buffer);
+        let link = self
+            .connection_mut(buffer)
+            .and_then(|connection| connection.link.as_ref());
+        match (request, link) {
             (Some(request), Some(link)) if link.ask(&request).is_ok() => Asked::Something,
             _ => Asked::Nothing,
         }
@@ -248,16 +306,19 @@ impl DocumentWindow {
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
-        let arrivals = Rc::clone(&self.arrivals);
+        let shown = self.buffers.shown();
+        let Some(arrivals) = self.arrivals_of(shown) else {
+            return;
+        };
         let executor = cx.foreground_executor().clone();
         let until = cx.background_executor().now() + ECHO_WAIT;
         let echo = async {
-            while !self.view.settled()
+            while self.awaits_an_echo_in(shown)
                 && cx.background_executor().now() < until
                 && arrivals.wait_before_the_listener().await == Come::AMessage
             {
                 if let Some(told) = arrivals.take() {
-                    self.hear(told, window, cx);
+                    self.hear(shown, told, window, cx);
                 }
             }
         };
@@ -266,10 +327,30 @@ impl DocumentWindow {
         arrivals.wake_the_listener();
     }
 
+    /// Whether `buffer` is shown and awaits a reply. A key in line can have gone to the other one meanwhile.
+    fn awaits_an_echo_in(&self, buffer: Buffer) -> bool {
+        self.buffers.shown() == buffer && !self.view().settled()
+    }
+
+    fn arrivals_of(&self, buffer: Buffer) -> Option<Rc<Arrivals>> {
+        let connection = match buffer {
+            Buffer::Code => Some(&self.code),
+            Buffer::Notes => self.notes.as_ref(),
+        };
+        connection.map(|connection| Rc::clone(&connection.arrivals))
+    }
+
+    fn connection_mut(&mut self, buffer: Buffer) -> Option<&mut Connection> {
+        match buffer {
+            Buffer::Code => Some(&mut self.code),
+            Buffer::Notes => self.notes.as_mut(),
+        }
+    }
+
     /// Gives the view the moment it wants, once [`A_MOMENT`] has passed. One that has begun goes on
     /// whatever comes: begun again at each push, it would never end while somebody types elsewhere.
     pub(crate) fn begin_a_moment(&mut self, window: &Window, cx: &Context<DocumentWindow>) {
-        if self.moment.is_some() || !self.view.wants_a_moment() {
+        if self.moment.is_some() || !self.buffers.wants_a_moment() {
             return;
         }
         self.moment = Some(cx.spawn_in(window, async move |document, cx| {
@@ -281,9 +362,9 @@ impl DocumentWindow {
 
     fn end_the_moment(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
         self.moment = None;
-        if self.view.wants_a_moment() {
+        if self.buffers.wants_a_moment() {
             self.give(Input::AMomentPassed, window, cx);
-            self.ask_what_the_view_asks();
+            self.ask_what_the_views_ask();
             cx.notify();
         }
     }
@@ -292,7 +373,7 @@ impl DocumentWindow {
     /// after the last of them. One that is timed already goes on, whatever comes meanwhile. The timer of one
     /// that is no longer wanted is dropped, which stops it.
     pub(crate) fn follow_the_keys(&mut self, window: &Window, cx: &Context<DocumentWindow>) {
-        let wanted = self.view.wait_wanted();
+        let wanted = self.view().wait_wanted();
         let timed = self.keys_wait.as_ref().map(|(wait, _)| *wait);
         if wanted != timed {
             self.keys_wait = wanted.map(|wait| (wait, DocumentWindow::time_the_keys(window, cx)));
@@ -311,7 +392,7 @@ impl DocumentWindow {
     fn end_the_keys_wait(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
         if let Some((wait, _)) = self.keys_wait.take() {
             self.give(Input::KeysHaveWaited(wait), window, cx);
-            self.ask_what_the_view_asks();
+            self.ask_what_the_views_ask();
             cx.notify();
         }
     }
@@ -320,7 +401,7 @@ impl DocumentWindow {
     /// the movement is on. A step that is timed already goes on, whatever comes meanwhile. Else there is no timer.
     pub(crate) fn follow_the_stars(&mut self, window: &Window, cx: &Context<DocumentWindow>) {
         let are_to_move =
-            self.view.shows_stars() && window.is_window_active() && !cx.reduce_motion();
+            self.view().shows_stars() && window.is_window_active() && !cx.reduce_motion();
         self.stars = are_to_move.then(|| {
             let timed = self.stars.take();
             timed.unwrap_or_else(|| DocumentWindow::time_the_stars(window, cx))

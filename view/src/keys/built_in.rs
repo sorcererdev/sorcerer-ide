@@ -2,6 +2,8 @@
 //! has of its own.
 
 use crate::actions::action::OperatorName;
+
+use crate::buffers::Buffer;
 use crate::keys::mapping::{DeclaredContext, Mapping};
 use crate::keys::read_mapping::read_mapping;
 
@@ -14,6 +16,8 @@ pub(crate) const NO_PANEL: &str = "closed";
 pub(crate) const REVIEW_PANEL: &str = "review";
 /// Its value while the tree of the files is open.
 pub(crate) const TREE_PANEL: &str = "tree";
+/// The context that says which buffer the view is of: the code or the notes.
+pub(crate) const BUFFER: &str = "buffer";
 
 /// The mapping built into the program of that name, or `None`. Only `vim` is.
 pub fn built_in(name: &str) -> Option<Mapping> {
@@ -27,9 +31,10 @@ pub fn default_mapping() -> Mapping {
 }
 
 /// The contexts the editor has of its own, which every mapping may test: `waiting`, `count`,
-/// `register`, `prompt`, `list` and `panel`, each with its first value as the start.
+/// `register`, `prompt`, `list`, `panel` and `buffer`, each with its first value as the start.
 pub fn editor_contexts() -> Vec<DeclaredContext> {
     let what_waits = std::iter::once("nothing").chain(OperatorName::words());
+    let buffers = [Buffer::Code, Buffer::Notes].map(Buffer::name);
     vec![
         declared("waiting", what_waits),
         declared("count", ["none", "begun"].into_iter()),
@@ -37,6 +42,7 @@ pub fn editor_contexts() -> Vec<DeclaredContext> {
         declared("prompt", ["closed", "open", "question"].into_iter()),
         declared("list", ["closed", "open"].into_iter()),
         declared(PANEL, [NO_PANEL, REVIEW_PANEL, TREE_PANEL].into_iter()),
+        declared(BUFFER, buffers.into_iter()),
     ]
 }
 

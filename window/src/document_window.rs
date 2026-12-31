@@ -3,7 +3,6 @@
 //! comes back to it, and follows the system's light or dark setting.
 
 use std::mem;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -12,6 +11,7 @@ use gpui::{
     App, Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, MouseDownEvent,
     Pixels, Point, Render, ScrollDelta, Subscription, Task, Window, WindowAppearance, px,
 };
+use sorcerer_ide_view::buffers::{Buffer, Buffers};
 use sorcerer_ide_view::effect::{ColorsOwed, Effect};
 use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::{Input, Pointer};
@@ -26,7 +26,7 @@ use crate::coloring::Coloring;
 use crate::frame_element::{FrameElement, Painted};
 use crate::kept_rows::{InSight, KeptRows, SlidingRows};
 use crate::measuring::{Paint, tell_of_the_paint};
-use crate::messages::{Arrivals, Asked};
+use crate::messages::{Asked, Connection};
 use crate::moving::{Homes, Moving};
 use crate::shaped_rows::LINE_HEIGHT;
 use crate::theme::{Palette, Theme};
@@ -37,7 +37,7 @@ pub fn title_of(repository: &str) -> String {
     format!("{repository} — Sorcerer IDE")
 }
 
-/// The root of the window: the view of the document, the link to the core and what comes from it, the
+/// The root of the window: the views of the code and the notes, the connection of each to the core, the
 /// input method's text, the rows and columns the view was last told it has, the part of a row the wheel
 /// has turned, where the pointer drags, the focus its element holds, the last key pressed, the
 /// theme, and what was painted last. The last key and what was painted are kept here for the
@@ -46,10 +46,11 @@ pub fn title_of(repository: &str) -> String {
 /// Over version A of `fixed_clock.rs` in a window 400 pixels high, the view is told it has 19 rows
 /// of text, and the window paints the header, lines 1 to 18 and the status row.
 pub struct DocumentWindow {
-    pub(crate) view: View,
-    /// The connection to ask on. `None` while the core is gone.
-    pub(crate) link: Option<Arc<dyn CoreLink>>,
-    pub(crate) arrivals: Rc<Arrivals>,
+    pub(crate) buffers: Buffers,
+    /// The connection of the code, which watches `main`.
+    pub(crate) code: Connection,
+    /// That of the notes, on a link of its own. `None` in a window with no notes.
+    pub(crate) notes: Option<Connection>,
     /// Where the colors of long blocks are asked for. The thread that works them out ends once this is gone.
     asks_for_colors: Sender<ColorsOwed>,
     /// The moment that the view wants, while it passes.
@@ -84,8 +85,6 @@ pub struct DocumentWindow {
     pub(crate) tells_of_paints: Option<Sender<Paint>>,
     _follows_the_system: Subscription,
     _hears_of_the_activation: Subscription,
-    /// The task that takes what the core tells. It ends with the window.
-    _listens: Task<()>,
     /// The task that takes the colors of long blocks. It ends with the window too.
     _listens_for_colors: Task<()>,
 }
@@ -121,14 +120,13 @@ impl DocumentWindow {
             });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let arrivals = Rc::new(Arrivals::of(messages));
-        let listens = DocumentWindow::listen(Rc::clone(&arrivals), window, cx);
+        let code = Connection::of(Buffer::Code, link, messages, window, cx);
         let (asks_for_colors, answers) = coloring;
         let listens_for_colors = DocumentWindow::listen_for_colors(answers, window, cx);
         DocumentWindow {
-            view,
-            link: Some(link),
-            arrivals,
+            buffers: Buffers::of(view),
+            code,
+            notes: None,
             asks_for_colors,
             moment: None,
             keys_wait: None,
@@ -150,9 +148,25 @@ impl DocumentWindow {
             tells_of_paints: None,
             _follows_the_system: follows_the_system,
             _hears_of_the_activation: hears_of_the_activation,
-            _listens: listens,
             _listens_for_colors: listens_for_colors,
         }
+    }
+
+    /// Takes in the person's notes, which are behind the code. Their `view` has not settled: it asks on `link`, which
+    /// watches the notes, once it is shown for the first time.
+    pub fn take_in_the_notes(
+        &mut self,
+        view: View,
+        link: Arc<dyn CoreLink>,
+        messages: Receiver<FromTheLink>,
+        window: &Window,
+        cx: &Context<DocumentWindow>,
+    ) {
+        self.buffers.take_in_the_notes(view);
+        self.notes = Some(Connection::of(Buffer::Notes, link, messages, window, cx));
+        // The next frame tells the size of the window, to this view too.
+        self.rows_told = None;
+        self.columns_told = None;
     }
 
     /// The system's setting is now `appearance`: the window paints again in that palette of its theme.
@@ -169,7 +183,7 @@ impl DocumentWindow {
     /// files in another program. No reply is waited for, as nothing was typed.
     pub fn became_active(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
         self.give(Input::BecameActive, window, cx);
-        self.ask_what_the_view_asks();
+        self.ask_what_the_views_ask();
     }
 
     /// The number of rows of text the view was last told the window has: 0 before the first frame.
@@ -222,7 +236,15 @@ impl DocumentWindow {
     /// The view's frame as it is now, and the palette to paint it in. It can be a frame that is not
     /// painted yet.
     pub(crate) fn frame_now(&self) -> (Frame, Palette) {
-        (self.view.frame(), self.theme.palette_for(self.appearance))
+        (
+            self.buffers.frame(),
+            self.theme.palette_for(self.appearance),
+        )
+    }
+
+    /// The view that is shown: that of the code or that of the notes.
+    pub(crate) fn view(&self) -> &View {
+        self.buffers.view()
     }
 
     /// Keeps what the element painted, for [`DocumentWindow::painted`].
@@ -316,7 +338,7 @@ impl DocumentWindow {
             return;
         }
         let is_on_the_text = matches!(on, PressedOn::TheText(_));
-        self.the_click_moved_the_text = is_on_the_text && self.view.frame().side.is_some();
+        self.the_click_moved_the_text = is_on_the_text && self.buffers.frame().side.is_some();
         match on {
             PressedOn::TheText(pointer) => {
                 self.held = (!self.the_click_moved_the_text).then_some(HeldButton {
@@ -368,7 +390,7 @@ impl DocumentWindow {
         cx: &mut Context<DocumentWindow>,
     ) {
         self.give(input, window, cx);
-        if self.ask_what_the_view_asks() == Asked::Something {
+        if self.ask_what_the_views_ask() == Asked::Something {
             self.wait_for_the_echo(window, cx);
         }
         cx.notify();
@@ -382,24 +404,66 @@ impl DocumentWindow {
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
-        self.view.take(input);
-        while let Some(effect) = self.view.next_effect() {
-            self.carry_out(effect, window, cx);
+        let shown_before = self.buffers.shown();
+        self.buffers.take(input);
+        self.do_what_the_views_ask(shown_before, window, cx);
+    }
+
+    /// The same with what is for the view of `buffer` alone, shown or not: what its link tells.
+    pub(crate) fn give_to(
+        &mut self,
+        buffer: Buffer,
+        input: Input,
+        window: &mut Window,
+        cx: &mut Context<DocumentWindow>,
+    ) {
+        let shown_before = self.buffers.shown();
+        self.buffers.take_for(buffer, input);
+        self.do_what_the_views_ask(shown_before, window, cx);
+    }
+
+    fn do_what_the_views_ask(
+        &mut self,
+        shown_before: Buffer,
+        window: &mut Window,
+        cx: &mut Context<DocumentWindow>,
+    ) {
+        while let Some((asked_by, effect)) = self.buffers.next_effect() {
+            self.carry_out(asked_by, effect, window, cx);
+        }
+        if self.buffers.shown() != shown_before {
+            self.put_the_text_in_place();
         }
         self.begin_a_moment(window, cx);
         self.follow_the_keys(window, cx);
         self.follow_the_stars(window, cx);
     }
 
+    /// The window shows another buffer: its text is painted in its place, and nothing of the one before slides or is
+    /// dragged on.
+    fn put_the_text_in_place(&mut self) {
+        self.moving = Moving::default();
+        self.moved_at = None;
+        self.kept = KeptRows::default();
+        self.wheel = Wheel::default();
+        self.held = None;
+    }
+
     /// Does one thing the view asks of the window. Closing it ends the program, as closing it by hand
     /// does: it is the last window. A paste waits for what the clipboard holds, so that is always answered,
     /// also when it is no text.
-    fn carry_out(&mut self, effect: Effect, window: &mut Window, cx: &mut Context<DocumentWindow>) {
+    fn carry_out(
+        &mut self,
+        asked_by: Buffer,
+        effect: Effect,
+        window: &mut Window,
+        cx: &mut Context<DocumentWindow>,
+    ) {
         match effect {
             Effect::ToClipboard(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             Effect::ReadClipboard => {
                 let text = cx.read_from_clipboard().and_then(|item| item.text());
-                self.view.take(Input::Clipboard(text));
+                self.buffers.take_for(asked_by, Input::Clipboard(text));
             }
             Effect::CloseWindow => window.remove_window(),
             // With no thread to take it, the block keeps the colors it has.
@@ -424,7 +488,8 @@ impl Drop for DocumentWindow {
     /// The threads that read and write the link hold it too, and end once it is closed. The one that colors
     /// ends as its channels go with the window.
     fn drop(&mut self) {
-        if let Some(link) = &self.link {
+        let connections = std::iter::once(&self.code).chain(&self.notes);
+        for link in connections.filter_map(|connection| connection.link.as_ref()) {
             link.close();
         }
     }

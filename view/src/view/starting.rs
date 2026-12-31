@@ -1,5 +1,6 @@
 //! When the page of an empty document shows, and which keys it names.
 
+use crate::buffers::Buffer;
 use crate::context::Context;
 use crate::keys::key_list::key_list;
 use crate::keys::lookup::active_layers;
@@ -13,7 +14,8 @@ impl View {
     pub fn shows_the_start_page(&self) -> bool {
         let copy = self.document.copy();
         let has_been_read = !copy.name().is_empty();
-        has_been_read && copy.blocks().is_empty() && !self.has_the_review_open()
+        let is_of_the_code = self.buffer() == Buffer::Code;
+        is_of_the_code && has_been_read && copy.blocks().is_empty() && !self.has_the_review_open()
     }
 
     /// The start page, while it shows.

@@ -175,7 +175,7 @@ impl Run {
                 .map_err(|_| closed_text())?;
             while !self
                 .document
-                .read_with(cx, |document, _| document.view.settled())
+                .read_with(cx, |document, _| document.view().settled())
             {
                 pause(cx).await;
             }

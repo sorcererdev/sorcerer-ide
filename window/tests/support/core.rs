@@ -152,6 +152,20 @@ impl TestCore {
         }
     }
 
+    /// A view of the notes, as the window is given it: only the document of its link has come, and it asks for more once it
+    /// is shown.
+    pub fn notes(&self) -> Settled {
+        let link = InProcessCoreLink::watching(&self.core, "notes").unwrap();
+        let (messages, for_the_window) = async_channel::unbounded();
+        let link = TestLink::of(link, messages);
+        link.bring_the_reply();
+        Settled {
+            view: View::opening_the_notes(Box::new(GrammarColors::new()), default_mapping()),
+            link: Arc::new(link),
+            messages: for_the_window,
+        }
+    }
+
     /// Has `author` put a comment in the function `now` of version A. The push of it is on its way to every
     /// link that watches when this returns.
     pub fn change_now(&self, author: Author, comment: &str) {

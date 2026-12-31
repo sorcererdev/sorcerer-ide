@@ -1,6 +1,7 @@
 //! The context: the named values the conditions of a mapping's layers test.
 
-use crate::keys::built_in::{NO_PANEL, PANEL, editor_contexts};
+use crate::buffers::Buffer;
+use crate::keys::built_in::{BUFFER, NO_PANEL, PANEL, editor_contexts};
 use crate::keys::mapping::{DeclaredContext, Mapping};
 use crate::prompt::Prompt;
 use crate::question::Question;
@@ -95,6 +96,11 @@ impl Context {
     /// This context with `panel` at `value`: `review` or `tree` while that panel is open, and else `closed`.
     pub(crate) fn with_the_panel(&self, value: &str) -> Context {
         self.with_the_editors(&[(PANEL, value)])
+    }
+
+    /// This context with `buffer` at the name of `buffer`: `notes` in the view of the notes, for as long as there is one.
+    pub(crate) fn with_the_buffer(&self, buffer: Buffer) -> Context {
+        self.with_the_editors(&[(BUFFER, buffer.name())])
     }
 
     /// Whether a panel is open, over the document or beside it.

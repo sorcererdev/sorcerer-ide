@@ -13,7 +13,7 @@ use crate::copy::{Applied, DocumentCopy, Left, Told};
 use crate::exchange::{AfterRefusal, Asked, Way};
 use crate::finding::WhatWasFound;
 use crate::keys::lookup::PendingKeys;
-use crate::opening::{Awaited, Opening};
+use crate::opening::{Awaited, Opening, ToShow};
 use crate::out_of_date::why_out_of_date;
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
@@ -84,8 +84,8 @@ impl View {
     /// There is another connection. The document is awaited as at the start, with the same file to show, and an open list of
     /// what the repository has gets its rows again behind it. So does an open tree.
     pub(super) fn open_again(&mut self) {
-        let show = self.show.clone();
-        self.opening = Opening::Awaiting(Awaited::Document { show });
+        let to_show = self.to_show.clone();
+        self.opening = Opening::Awaiting(Awaited::Document { to_show });
         self.have_the_core_find_again();
         self.tree.have_all_read();
     }
@@ -568,10 +568,12 @@ impl View {
     /// show their text. With no file, or none of its blocks shown, it stays at the top. A block that is still to be
     /// added goes in at the top, where the cursor is. The window begins at the block.
     fn go_to_the_file_to_show(&mut self) {
-        let copy = self.document.copy();
-        let is_of_the_file = |block: &&WireBlock| {
-            self.show.as_ref() == Some(&block.file) && copy.is_up_to_date(block.number)
+        let ToShow::TheFile(file) = &self.to_show else {
+            return;
         };
+        let copy = self.document.copy();
+        let is_of_the_file =
+            |block: &&WireBlock| *file == block.file && copy.is_up_to_date(block.number);
         if let Some(block) = copy.blocks().iter().find(is_of_the_file) {
             let start = Position {
                 block: block.number,
@@ -779,7 +781,9 @@ impl View {
         let typed_for = self.place_typed_for();
         (self.selections, self.search) = self
             .every_selection(|selections| selections.in_blocks(|block| of_before.contains(&block)));
-        if typed_for.is_some_and(|place| !of_before.contains(&place.block)) {
+        // What is typed while a view opens for the first time is for the text that comes.
+        let had_a_text = self.files_before.is_some();
+        if had_a_text && typed_for.is_some_and(|place| !of_before.contains(&place.block)) {
             self.let_go_of_what_was_typed_for_it();
         }
     }

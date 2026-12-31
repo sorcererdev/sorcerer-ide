@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_channel::Receiver;
 use gpui::{
     App, AppContext, Bounds, Entity, QuitMode, TaskExt, TitlebarOptions, Window, WindowBounds,
     WindowOptions, px, size,
@@ -14,11 +15,13 @@ use gpui::{
 use gpui_platform::application;
 use sorcerer_ide_view::color::GrammarColors;
 use sorcerer_ide_view::keys::built_in::default_mapping;
+use sorcerer_ide_view::keys::mapping::Mapping;
 use sorcerer_ide_view::keys::mapping_at_start::{KEYS_FILE, mapping_at_start};
 use sorcerer_ide_view::link::asked_on_a_thread::AskedOnAThread;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::find_core::{Standing, find_core, path_from_the_root};
 use sorcerer_ide_view::link::own_files::own_file_text;
+use sorcerer_ide_view::link::reading::FromTheLink;
 use sorcerer_ide_view::link::settle::settle;
 use sorcerer_ide_view::link::socket_core_link::SocketCoreLink;
 use sorcerer_ide_view::link::time_zone::local_time;
@@ -36,6 +39,9 @@ use crate::system_motion;
 
 /// The document the window shows.
 const DOCUMENT: &str = "main";
+
+/// The document that shows the person's notes, on a connection of its own.
+const NOTES: &str = "notes";
 
 /// How long each reply of the opening exchange is awaited.
 const REPLY_WAIT: Duration = Duration::from_secs(5);
@@ -94,10 +100,12 @@ fn open_with(
     };
     let show = typed.map(|typed| path_from_the_root(&standing, &here, &typed));
     let (movement, fault) = movement_at_start(own_file_text(WINDOW_FILE));
-    let view = with_the_notice(fault, view_with_the_mapping(show, own));
-    match settled(view, &standing) {
-        Ok((view, link)) => {
-            run_the_window(view, link, standing, movement, once_open);
+    let view = with_the_notice(fault, view_with_the_mapping(show, own.clone()));
+    let Standing { root, repository } = standing;
+    match settled(view, &root) {
+        Ok(code) => {
+            let notes = Opened::of_the_notes(notes_with_the_mapping(own), &root);
+            run_the_window(code, notes, repository, movement, once_open);
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -115,20 +123,48 @@ fn standing_here() -> Option<(Standing, PathBuf)> {
     Some((standing, here))
 }
 
-/// `view`, a view of `main`, on the core serving the repository, settled: the document has come and
+/// `view`, a view of `main`, on the core serving the repository at `root`, settled: the document has come and
 /// the file it is to show, when the document has no block of it, is added at the top or refused. The link it
 /// settled on comes with it.
-fn settled(mut view: View, standing: &Standing) -> Result<(View, Arc<dyn CoreLink>), LinkError> {
-    let link = watching_main(&standing.root)?;
+fn settled(mut view: View, root: &Path) -> Result<Opened, LinkError> {
+    let link = watching(root, DOCUMENT)?;
     settle(&mut view, link.as_ref(), REPLY_WAIT)?;
-    Ok((view, link))
+    Ok(Opened::read(view, link, root, DOCUMENT))
 }
 
-/// A new connection to the core serving the repository at `root`, which watches `main`. What is asked on it
+/// A new connection to the core serving the repository at `root`, which watches `document`. What is asked on it
 /// is written on a thread of its own, so that a core that does not read holds up no key.
-fn watching_main(root: &Path) -> Result<Arc<dyn CoreLink>, LinkError> {
-    let socket = SocketCoreLink::watching(root, DOCUMENT)?;
+fn watching(root: &Path, document: &str) -> Result<Arc<dyn CoreLink>, LinkError> {
+    let socket = SocketCoreLink::watching(root, document)?;
     Ok(Arc::new(AskedOnAThread::over(Arc::new(socket))))
+}
+
+/// A view on its link, and what the thread that reads the link tells of it.
+struct Opened {
+    view: View,
+    link: Arc<dyn CoreLink>,
+    messages: Receiver<FromTheLink>,
+}
+
+impl Opened {
+    /// `view` on `link`, which watches `document` of the core that serves the repository at `root`. The link is read on a
+    /// thread of its own from now on.
+    fn read(view: View, link: Arc<dyn CoreLink>, root: &Path, document: &'static str) -> Opened {
+        let root = root.to_path_buf();
+        let messages = read_on_a_thread(Arc::clone(&link), move || watching(&root, document));
+        Opened {
+            view,
+            link,
+            messages,
+        }
+    }
+
+    /// `view` of the notes on a second connection. Nothing waits for its reply. Where there is no second connection there
+    /// are no notes, and the code is shown all the same.
+    fn of_the_notes(view: View, root: &Path) -> Option<Opened> {
+        let link = watching(root, NOTES).ok()?;
+        Some(Opened::read(view, link, root, NOTES))
+    }
 }
 
 /// A view that is about to open, with `show` to add. Its keys do what `own`, the person's own file,
@@ -137,12 +173,24 @@ fn watching_main(root: &Path) -> Result<Arc<dyn CoreLink>, LinkError> {
 /// A file with a fault, or one that cannot be read, is set aside for the built-in mapping. The
 /// status row then says why until the first key, such as `keys.toml, line 7: no action named moov`.
 pub fn view_with_the_mapping(show: Option<String>, own: Option<Result<String, String>>) -> View {
-    let (mapping, notice) = match own.transpose() {
-        Ok(text) => mapping_at_start(text.as_deref()),
-        Err(why) => (default_mapping(), Some(why)),
-    };
+    let (mapping, notice) = mapping_of(own);
     let view = View::opening(show, Box::new(GrammarColors::new()), mapping);
     with_the_notice(notice, view.with_local_time(local_time()))
+}
+
+/// The view of the notes with the same keys. A fault in the person's file is said over the code, and not here again.
+fn notes_with_the_mapping(own: Option<Result<String, String>>) -> View {
+    let (mapping, _) = mapping_of(own);
+    let view = View::opening_the_notes(Box::new(GrammarColors::new()), mapping);
+    view.with_local_time(local_time())
+}
+
+/// What the keys do, and what is wrong with the person's `own` file, if anything.
+fn mapping_of(own: Option<Result<String, String>>) -> (Mapping, Option<String>) {
+    match own.transpose() {
+        Ok(text) => mapping_at_start(text.as_deref()),
+        Err(why) => (default_mapping(), Some(why)),
+    }
 }
 
 fn with_the_notice(notice: Option<String>, view: View) -> View {
@@ -152,17 +200,15 @@ fn with_the_notice(notice: Option<String>, view: View) -> View {
     }
 }
 
-/// Opens the window over `view` and runs until it is closed: the program ends with its last
+/// Opens the window over `code`, with `notes` behind it, and runs until it is closed: the program ends with its last
 /// window. `once_open` is given the document's window as soon as it is there.
 fn run_the_window(
-    view: View,
-    link: Arc<dyn CoreLink>,
-    standing: Standing,
+    code: Opened,
+    notes: Option<Opened>,
+    repository: String,
     movement: Movement,
     once_open: impl FnOnce(Entity<DocumentWindow>, &Window, &mut App) + 'static,
 ) {
-    let Standing { root, repository } = standing;
-    let messages = read_on_a_thread(Arc::clone(&link), move || watching_main(&root));
     let coloring = color_on_a_thread(Box::new(GrammarColors::new()));
     application()
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -177,7 +223,30 @@ fn run_the_window(
                         set_the_movement(movement, cx);
                     })
                     .detach();
-                    DocumentWindow::new(view, link, messages, coloring, &repository, window, cx)
+                    let Opened {
+                        view,
+                        link,
+                        messages,
+                    } = code;
+                    let mut document = DocumentWindow::new(
+                        view,
+                        link,
+                        messages,
+                        coloring,
+                        &repository,
+                        window,
+                        cx,
+                    );
+                    if let Some(notes) = notes {
+                        document.take_in_the_notes(
+                            notes.view,
+                            notes.link,
+                            notes.messages,
+                            window,
+                            cx,
+                        );
+                    }
+                    document
                 });
                 once_open(document.clone(), window, cx);
                 document

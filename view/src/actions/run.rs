@@ -10,6 +10,7 @@
 use crate::actions::action::{Action, Object, OperatorName, PanelAction, Target};
 use crate::actions::row::{Ran, Row};
 use crate::actions::typing::Typing;
+use crate::buffers::Buffer;
 use crate::changes::{EditOn, FirstEdit, Recording};
 use crate::choosing::Accepted;
 use crate::effect::Effect;
@@ -90,6 +91,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask
+        | Action::OtherBuffer
         | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -147,8 +149,6 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Redo
         | Action::Repeat
         | Action::Save
-        | Action::RemoveFromDocument
-        | Action::RemoveAllFromDocument
         | Action::ShowKeys
         | Action::ScrollWithWheel
         | Action::Quit => true,
@@ -165,9 +165,12 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::AddToDocument
         | Action::Find(_)
         | Action::NewFile
-        | Action::WholeFile
-        | Action::DeleteDefinition
-        | Action::GiveTask => view.prompt().is_none(),
+        | Action::OtherBuffer => view.prompt().is_none(),
+        Action::WholeFile | Action::DeleteDefinition | Action::GiveTask => {
+            view.prompt().is_none() && view.buffer() == Buffer::Code
+        }
+        // The one block of the notes stays: a person could not get it back but by looking at the notes again.
+        Action::RemoveFromDocument | Action::RemoveAllFromDocument => view.buffer() == Buffer::Code,
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
             view.prompt().is_some()
@@ -279,6 +282,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::PlaceCursor
         | Action::DragSelection
         | Action::ScrollWithWheel
+        | Action::OtherBuffer
         | Action::Quit => false,
     }
 }
@@ -343,6 +347,10 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
             Some(Ran::PausesAtItsEnd) => {
                 row.take_all();
                 return RowIs::Paused;
+            }
+            Some(Ran::GoesOnInTheOtherBuffer) => {
+                view.go_on_in_the_other_buffer(row.take_all());
+                return RowIs::AtItsEnd;
             }
             Some(Ran::GoesOnFromALanding | Ran::GoesOnFromAMatch) => {
                 row.has_run(step);
@@ -488,6 +496,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask
+        | Action::OtherBuffer
         | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -554,6 +563,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask
+        | Action::OtherBuffer
         | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -659,6 +669,7 @@ impl ToAnOperator<'_> {
             | Action::Find(_)
             | Action::NewFile
             | Action::GiveTask
+            | Action::OtherBuffer
             | Action::Cancel
             | Action::PlaceCursor
             | Action::DragSelection => ToAnOperator::GiveUpFirst,
@@ -756,6 +767,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::WholeFile => return view.show_the_whole_file_or_go_back(),
         Action::DeleteDefinition => return view.ask_whether_to_delete(),
         Action::GiveTask => return view.ask_for_an_instruction(),
+        Action::OtherBuffer => return Ran::GoesOnInTheOtherBuffer,
         Action::AnswerYes => return view.do_what_was_asked_about(),
         Action::ChooseNext => {
             return choose_a_row(view, LinesAround::next, Prompt::with_the_next_chosen);

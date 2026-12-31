@@ -299,6 +299,9 @@ pub enum Action {
     /// Opens the prompt for an instruction to an agent, about what is selected or the definition around the first head.
     /// `PromptAccept` has the core start an agent on it, and the prompt closes once it did.
     GiveTask,
+    /// Shows the notes, and from the notes the code. What is left of its row runs there, and so do the keys that were
+    /// pressed behind it. The notes are saved when they are left.
+    OtherBuffer,
     /// Deletes what the question is about. It cannot run while none is open.
     AnswerYes,
     /// Chooses the next row of the list that can be chosen, or stays at the last.
@@ -361,6 +364,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("whole_file", Action::WholeFile),
     ("delete_definition", Action::DeleteDefinition),
     ("give_task", Action::GiveTask),
+    ("other_buffer", Action::OtherBuffer),
     ("answer_yes", Action::AnswerYes),
     ("choose_next", Action::ChooseNext),
     ("choose_previous", Action::ChoosePrevious),
@@ -663,6 +667,7 @@ impl Action {
             | Action::WholeFile
             | Action::DeleteDefinition
             | Action::GiveTask
+            | Action::OtherBuffer
             | Action::AnswerYes
             | Action::ChooseNext
             | Action::ChoosePrevious

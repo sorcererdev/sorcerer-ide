@@ -31,6 +31,8 @@ pub(crate) enum Ran {
     PausesAndRunsAgain,
     /// It waits for an answer first, and nothing more of it runs then: after `o` on a folder the tree is still open.
     PausesAtItsEnd,
+    /// The window is to show the other buffer, and what is left of the row runs there.
+    GoesOnInTheOtherBuffer,
     /// The action could not do what it is there for, and has said why. Nothing more of the row runs.
     GivesUp,
 }

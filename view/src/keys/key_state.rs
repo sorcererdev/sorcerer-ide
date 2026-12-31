@@ -1,6 +1,7 @@
 //! The state of the keys: the mapping, and all that the keys pressed so far have left.
 
 use crate::actions::action::Action;
+use crate::buffers::Buffer;
 use crate::context::Context;
 use crate::keys::built_in::{NO_PANEL, REVIEW_PANEL, TREE_PANEL};
 use crate::keys::lookup::{KeysWait, PendingKeys, Press, default_action, layers_that_hold};
@@ -62,6 +63,14 @@ impl KeyState {
             prompt: None,
             question: None,
             panel: None,
+        }
+    }
+
+    /// The same state in the view of `buffer`, which the contexts say from then on.
+    pub fn in_the_buffer(self, buffer: Buffer) -> KeyState {
+        KeyState {
+            context: self.context.with_the_buffer(buffer),
+            ..self
         }
     }
 
