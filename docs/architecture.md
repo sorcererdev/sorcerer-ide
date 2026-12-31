@@ -674,8 +674,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   the default name is `main`, and the core holds an empty `main` from the start, so `document`
   and `add` work on a fresh core before any window has watched it), `add_block` (a node, checked
   as `replace_node` checks one, or a whole file as it is now, at the `top`, at the `bottom` or `below` a block),
-  `remove_block`, `remove_all_blocks`, `delete_definition`, and the queries `document_text`, `definition_in_block` and
-  `nodes_to_add`. The
+  `shrink_block`, `remove_block`, `remove_all_blocks`, `delete_definition`, and the queries `document_text`,
+  `definition_in_block` and `nodes_to_add`. The
   last lists the nodes of a file that a person may add, to any depth, each with the block that shows some of it. Any
   other name is `no_such_document` until `watch` opens it. `add_block` opens the block's file and it stays open, so that
   a change of the disk to it can be told of too.
@@ -683,7 +683,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   that are added, it shows them already: nothing changes, and the answer names it. Where the lines hold every block that
   is in their way, those go away and the new one stands where the first of them stood. Only where a block has a part of
   them and more is the add refused, and names it (`block_overlaps`). The answer has the first byte of the lines that is
-  no blank, in the block that shows them, for the cursor.
+  no blank, in the block that shows them, for the cursor. The new block keeps the numbers of those that went
+  (`stands_for`), and `shrink_block` shows them again, as a turn of an undo would. One that is lost or blank by then stays
+  away, and where none can be shown the block stays and the request is refused (`nothing_to_go_back_to`). It is no step
+  of the history, as an add is none. What was typed outside the blocks that come back still waits for a save.
 - **An add may name a place** (`at`: a byte, and the version of the text it was found in). Then a block that shows that
   place will do, whatever node is named, and the answer has the place in the block. So a match in a file typed broken goes to
   the block that shows it, and does not put the whole file there. Where the file has another text by now the add is
@@ -828,8 +831,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   reaches the disk after `space x` too. Once its file is saved, whoever saves it, it waits no more, until an undo or a
   redo in the document changes that file. So the half-made text of an agent in a file that nobody sees here is not
   written. `save_document` asks whether the file has anything left to save, and a `FileSaved` that is followed counts
-  for the blocks that are at the version saved. Each away block that waits for no save and that no group names is
-  forgotten then. Nothing else forgets a block that a person took out.
+  for the blocks that are at the version saved. Each away block that waits for no save, that no group names and that no
+  block stands for is forgotten then. Nothing else forgets a block that a person took out.
 - **A block has one of three states.** `shown`: its text is there. `lost`: its node is not in its file, or
   the file is not there. `unreadable`: the file's bytes are not UTF-8, and the workspace's refusal is kept as
   the reason. Only a `shown` block has text; the others keep their place, label and lines. Both are looked for
@@ -873,6 +876,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 - **On the wire and on the command line.** `watch {document}` is `open_document`, and its reply is
   the document; the connection then stays open (see above). `document_text`, `add_block`, `remove_block` and
   `nodes_to_add` have requests of their own, and `files` lists the files of the repository to pick from.
+  `{"ask":"shrink_block","document":"main","block":3}` is answered with `block_shrunk`, which has the blocks that came back
+  in full, top first.
   `look_at_the_disk` is `look_again` of `workspace`: it is answered at once, with
   `looking`, and what the looks find comes to every connection that watches as pushes. A block's state is
   the word `shown`, `unreadable` (with a `reason`) or `lost`. The command line has
@@ -906,11 +911,13 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 - **What the view does with them.** It takes both into its copy, and reads nothing. After a `blocks_changed` it
   has the blocks of `order`, in that order: each as it was given in full, or else as the copy had it. It reads
   the document again only where a push is missing, where `order` has a block that nobody gave it, or where the
-  push has no number, as from an older core. It also reads it once after its own `add_block` or `remove_block`,
-  whose reply changes nothing in the copy. A reply can be here before a list from before it, so a block can be
-  given in full with an older text than the copy has: then only its label is taken. After another finding
+  push has no number, as from an older core. It also reads it once after its own `add_block`, `shrink_block` or
+  `remove_block`, whose reply changes nothing in the copy. A reply can be here before a list from before it, so a block can
+  be given in full with an older text than the copy has: then only its label is taken. After another finding
   the document is read again, and so it is where the copy's text is out of date, as it may be of a core that ran
-  before. The view keeps the last text it showed of a
+  before.
+
+  The view keeps the last text it showed of a
   block that is `lost` or `unreadable`, with the cursor in it, under a header that
   ends with the state and the label. It can be read and copied. An edit in it changes no file, and the status
   row says why. When the block is found again, the `blocks_changed` that says so brings its text. A file that is
@@ -961,8 +968,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   `follow_changes`, which follows it, finds the nodes again and keeps the documents, then `pass_told_on`, and then
   `review`'s `follow_changes`, `tell_to_review` with the files that this gives, and `keep_review`,
   one event after another. (A connection's thread calls
-  `pass_told_on` too, after `add_block`, `remove_block`, `delete_definition`, `undo`, `redo` and `reject`, and
-  `tell_to_review` after `accept` and `reject`.) Then it calls
+  `pass_told_on` too, after `add_block`, `shrink_block`, `remove_block`, `delete_definition`, `undo`, `redo` and `reject`,
+  and `tell_to_review` after `accept` and `reject`.) Then it calls
   `settle` for each file among them that was changed or renamed. A parse therefore delays the pushes
   of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
   `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if
@@ -1297,7 +1304,8 @@ for the view's tests); the core never names them.
     blanks is left (`view/given_indents.rs`);
   - the **view** itself (`view/`): `the_view.rs` (the value, the input it takes, the line),
     `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs`, `pasting.rs`,
-    `searching.rs`, `listing_lines.rs`, `making_a_file.rs`, `deleting.rs`, `reviewing.rs` and `browsing.rs` (what the
+    `searching.rs`, `listing_lines.rs`, `making_a_file.rs`, `deleting.rs`, `reviewing.rs`, `browsing.rs` and
+    `whole_file.rs` (what the
     actions have it do), `panels.rs` (which panel is open, and the columns that it leaves for the text), `starting.rs`
     (the page of an empty document), `composing.rs` and `given_indents.rs`;
   - the **link** (`link/`), the one place that does I/O: `CoreLink` is the trait, and gives replies
@@ -1332,6 +1340,14 @@ for the view's tests); the core never names them.
   again. `remove_all_from_document` takes out all of them, and the undo of it puts the cursor at the top. Keys pressed
   while any of these is awaited are taken after it, in order; those typed for a block
   that does not come, or behind a refusal, edit nothing.
+
+  **One key shows the whole file, and the same key the blocks of before.** `whole_file` asks `add_block` for the file of
+  the block that the cursor is in, and in a block that is a whole file it asks `shrink_block` (`whole_file_step.rs`,
+  `view/whole_file.rs`). The cursor stays on its line of the file, as many bytes into it, and as far below the top of the
+  window as it was, or as near to that as the rows allow. All of that is noted as the key is pressed and looked for in the
+  document that is read after the answer, and it counts as no scrolling, so nothing slides. Where no block that came back
+  has the line, the cursor goes to the first of them, and where there is nothing to go back to that is said and nothing
+  changes.
 
   **What is found in the repository follows from the line that is typed.** `find_definition` and `find_file` open the
   same prompt with another list under it (`finding.rs` has the value, `view/finding.rs` what the view does with it). The

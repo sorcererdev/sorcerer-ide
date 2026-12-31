@@ -38,7 +38,7 @@ each ending with something you can run:
    edits, undoes and saves, and shows what an agent changes as it is made. `space a` finds a definition anywhere in the
    repository by a few of its letters and adds it, `space f` opens a file in the same way, also one that Git ignores,
    `space e` opens the tree of the files and their definitions beside the text, to add from,
-   `space n` makes a new file,
+   `space n` makes a new file, `space z` shows the whole file of a piece and goes back to the piece,
    `space x` takes a piece out and `space X` all of them, and `space d` deletes the definition at the cursor from its file
    once `y` has answered; in a list `ctrl-n`, `ctrl-p` and the arrows choose,
    `enter` accepts and `escape` goes back. `space t` gives an agent a task about the code at the cursor, and `space r`

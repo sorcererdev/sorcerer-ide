@@ -179,6 +179,10 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   in it.
 - `space X` takes all blocks out at once, to begin afresh, and the start page shows. It does not ask: one `u` brings them
   all back, in their order. The files stay as they are, and `space w` saves what you typed in them.
+- `space z` shows the whole file in the place of the block that the cursor is in, and of the other blocks of that file.
+  `space z` in the whole file brings those blocks back. The cursor stays on its line; where no block has that line, it goes
+  to the first of them. What you typed elsewhere in the file is still there, and `space w` saves it. A file that you opened
+  whole has nothing to go back to, and neither has any whole file once the core was started again.
 - `space d` deletes the definition that the cursor is in from its file: a function, a type, an `impl`, a section of a
   Markdown file, a table of a TOML file. It asks first, `delete fn now from fixed_clock.rs, lines 35-37? y/n`. Only
   `y` deletes. Any other key, or a click, closes the question and does nothing else. The text is not put on the
