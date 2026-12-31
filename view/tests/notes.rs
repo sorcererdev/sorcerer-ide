@@ -1,0 +1,285 @@
+//! The lines of the notes that are for an agent: marked by a key, given by a key, and answered while the person types on.
+
+mod support;
+
+use sorcerer_ide::workspace::SessionNumber;
+use sorcerer_ide_view::buffers::Buffer;
+use sorcerer_ide_view::frame::Row;
+use sorcerer_ide_view::sorcerer_ide;
+use sorcerer_ide_view::view::View;
+use support::two_buffers::{NOTES, TwoBuffers};
+use support::{A_PATH, TestCore, head};
+
+/// The two buffers with `text` as the notes, which are shown, and the cursor on their first line.
+fn on_the_notes(text: &str) -> TwoBuffers {
+    let core = TestCore::with_version_a();
+    core.disk.write(NOTES, text);
+    let mut two = TwoBuffers::over(core);
+    two.press("space p");
+    two
+}
+
+fn programs_started(two: &TwoBuffers) -> usize {
+    two.core.task_agents.programs.started().len()
+}
+
+/// Whether the text of the notes has `text`, as `take_until` asks it.
+fn has(text: &str) -> impl Fn(&View) -> bool + '_ {
+    move |view| view.blocks()[0].text.contains(text)
+}
+
+fn status(two: &TwoBuffers) -> String {
+    two.buffers.view().status().into_owned()
+}
+
+/// The text of the line with the cursor in the notes.
+fn line_with_the_cursor(two: &TwoBuffers) -> String {
+    let text = two.text_of_the_notes();
+    let byte = head(two.view(Buffer::Notes));
+    let start = text[..byte].rfind('\n').map_or(0, |end| end + 1);
+    text[start..].lines().next().unwrap_or("").to_string()
+}
+
+/// The text of each row of code in the window. Their numbers may be others once lines came above them.
+fn rows_shown(two: &TwoBuffers) -> Vec<String> {
+    let text_of = |row: &Row| match row {
+        Row::Line { runs, .. } => runs.iter().map(|run| run.text.as_str()).collect(),
+        Row::Gap | Row::Header { .. } => String::new(),
+    };
+    two.buffers.frame().rows.iter().map(text_of).collect()
+}
+
+#[test]
+fn space_t_on_a_blank_line_marks_it_and_types() {
+    let mut two = on_the_notes("a wish\n   \nmore\n");
+
+    two.press("j space t g o escape");
+
+    assert_eq!(two.text_of_the_notes(), "a wish\n- [ ] go\nmore\n");
+    assert_eq!(two.mode(), Some("normal"));
+}
+
+#[test]
+fn in_notes_with_nothing_in_them_the_first_line_is_marked() {
+    let mut two = TwoBuffers::over_version_a();
+
+    two.press("space p space q w h y escape");
+
+    assert_eq!(two.text_of_the_notes(), "- [?] why");
+}
+
+#[test]
+fn space_q_on_a_written_line_opens_one_below() {
+    let mut two = on_the_notes("- [ ] a task\n  more of it\n\nend\n");
+
+    two.press("space q w h y escape");
+
+    assert_eq!(
+        two.text_of_the_notes(),
+        "- [ ] a task\n  more of it\n- [?] why\n\nend\n"
+    );
+}
+
+/// The mark and what was typed behind it are one change.
+#[test]
+fn one_undo_takes_a_marked_line_back() {
+    let mut two = on_the_notes("a wish\n");
+    two.press("space t g o escape");
+    assert_eq!(two.text_of_the_notes(), "a wish\n- [ ] go\n");
+
+    two.press("u");
+
+    assert_eq!(two.text_of_the_notes(), "a wish\n");
+}
+
+#[test]
+fn enter_on_a_note_gives_nothing_and_says_why() {
+    let mut two = on_the_notes("why is it so?\n");
+
+    two.press("enter");
+
+    assert_eq!(
+        status(&two),
+        "a note is only for you: space q asks, space t makes a task"
+    );
+    assert_eq!(programs_started(&two), 0);
+    assert_eq!(two.text_of_the_notes(), "why is it so?\n");
+}
+
+#[test]
+fn enter_on_a_question_gives_it_and_the_answer_comes_below() {
+    let mut two = on_the_notes("- [?] who reads it?\nmore\n");
+
+    two.press("enter");
+    two.take_until(Buffer::Notes, has("- [?~1] who reads it?"));
+    assert_eq!(programs_started(&two), 1);
+    let told = two.core.task_agents.told(0);
+    assert!(told.ends_with("The question:\nwho reads it?\n"), "{told}");
+
+    two.core.task_agents.connects(0);
+    two.core.task_agents.is_done(0, "Nobody does.");
+    two.take_until(Buffer::Notes, has("Nobody"));
+
+    assert_eq!(
+        two.text_of_the_notes(),
+        "- [?x1] who reads it?\n  Nobody does.\nmore\n"
+    );
+}
+
+#[test]
+fn a_line_at_work_is_not_given_twice() {
+    let mut two = on_the_notes("- [?] who reads it?\n");
+    two.press("enter");
+    two.take_until(Buffer::Notes, |view| {
+        has("[?~1]")(view) && view.frame().status.contains("1 task working")
+    });
+
+    two.press("enter");
+
+    assert_eq!(status(&two), "the agent is at work on this line");
+    assert_eq!(programs_started(&two), 1);
+}
+
+/// The person types on, also at the end of the very line below which the answer comes.
+#[test]
+fn an_answer_that_comes_leaves_the_cursor_and_what_is_typed() {
+    let mut two = on_the_notes("- [?] who reads it?\n  and when\n");
+    two.press("enter");
+    two.take_until(Buffer::Notes, has("[?~1]"));
+    two.core.task_agents.connects(0);
+    two.press("j A space o n");
+
+    two.core.task_agents.is_done(0, "Nobody.");
+    two.take_until(Buffer::Notes, has("Nobody."));
+    assert_eq!(line_with_the_cursor(&two), "  and when on");
+    assert_eq!(two.mode(), Some("insert"));
+    two.press("e escape");
+
+    assert_eq!(
+        two.text_of_the_notes(),
+        "- [?x1] who reads it?\n  and when one\n  Nobody.\n"
+    );
+}
+
+/// Letters that were pressed and not sent yet when the answer came are all there.
+#[test]
+fn letters_on_their_way_when_the_answer_comes_are_kept() {
+    let mut two = on_the_notes("- [?] who reads it?\nnotes\n");
+    two.press("enter");
+    two.take_until(Buffer::Notes, has("[?~1]"));
+    two.core.task_agents.connects(0);
+    two.press("j A");
+
+    two.press_at_once("a b c");
+    two.core.task_agents.is_done(0, "Nobody.");
+    two.press_at_once("d e");
+    two.settle();
+    two.take_until(Buffer::Notes, has("Nobody."));
+
+    assert_eq!(
+        two.text_of_the_notes(),
+        "- [?x1] who reads it?\n  Nobody.\nnotesabcde\n"
+    );
+}
+
+#[test]
+fn an_answer_above_the_window_leaves_the_same_rows_shown() {
+    let lines: String = (1..=60).map(|line| format!("line {line}\n")).collect();
+    let mut two = on_the_notes(&format!("- [?] who?\n{lines}"));
+    two.press("enter");
+    two.take_until(Buffer::Notes, has("[?~1]"));
+    two.core.task_agents.connects(0);
+    two.press("4 0 G");
+    let before = rows_shown(&two);
+
+    two.core.task_agents.is_done(0, "One.\nTwo.\nThree.");
+    two.take_until(Buffer::Notes, has("Three."));
+
+    assert_eq!(rows_shown(&two), before);
+}
+
+/// Another run of the core gave the number: its agent is gone, and the line can be given again.
+#[test]
+fn a_line_that_was_given_in_an_earlier_run_is_given_again() {
+    let mut two = on_the_notes("- [?~7] who reads it?\n");
+
+    two.press("enter");
+    two.take_until(Buffer::Notes, has("[?~1]"));
+
+    assert_eq!(programs_started(&two), 1);
+}
+
+#[test]
+fn enter_on_an_answered_question_says_where_the_answer_is() {
+    let mut two = on_the_notes("- [?x1] who?\n  Nobody.\n");
+    two.press("enter");
+    assert_eq!(status(&two), "it is answered: the answer is below it");
+    assert_eq!(programs_started(&two), 0);
+}
+
+const TASK: &str = "- [ ] name it at_time\n";
+const FN_AT: &str = "pub fn at(time: SystemTime) -> Self {";
+const FN_AT_TIME: &str =
+    "pub fn at_time(time: SystemTime) -> Self {\n        FixedClock { time }\n    }";
+
+/// The notes with a task that is done, whose agent changed version A.
+fn with_a_task_that_is_done() -> TwoBuffers {
+    let mut two = on_the_notes(TASK);
+    two.press("enter");
+    two.take_until(Buffer::Notes, has("[~1]"));
+    // The first session of the core, whose changes `agent_replaces` makes.
+    assert_eq!(two.core.task_agents.connects(0), SessionNumber::FIRST);
+    two.core.agent_replaces(A_PATH, FN_AT, FN_AT_TIME);
+    two.core.task_agents.is_done(0, "It has another name.");
+    two.take_until(Buffer::Notes, has("another name"));
+    two
+}
+
+#[test]
+fn enter_on_a_done_task_shows_its_code() {
+    let mut two = with_a_task_that_is_done();
+    assert_eq!(
+        two.text_of_the_notes(),
+        "- [x1] name it at_time\n  It has another name.\n"
+    );
+
+    two.press("enter");
+    two.take_what_has_come();
+
+    assert_eq!(two.buffers.shown(), Buffer::Code);
+    let code = two.view(Buffer::Code);
+    let at = head(code);
+    assert!(
+        code.blocks()[0].text[at..].starts_with("pub fn at_time"),
+        "{at}"
+    );
+}
+
+#[test]
+fn enter_on_a_done_task_of_an_earlier_run_stays_and_says_so() {
+    let mut two = on_the_notes("- [x1] name it at_time\n");
+
+    two.press("enter");
+
+    assert_eq!(two.buffers.shown(), Buffer::Notes);
+    assert_eq!(
+        status(&two),
+        "what its agent changed is not known any more: space r has all that is to review"
+    );
+}
+
+/// What the agent wrote into the notes is to review too, and is no code to go to.
+#[test]
+fn a_done_task_that_changed_no_code_says_so() {
+    let mut two = on_the_notes(TASK);
+    two.press("enter");
+    two.take_until(Buffer::Notes, has("[~1]"));
+    two.core.task_agents.connects(0);
+    two.core.task_agents.is_done(0, "It had that name.");
+    two.take_until(Buffer::Notes, has("that name"));
+
+    two.press("enter");
+
+    assert_eq!(two.buffers.shown(), Buffer::Code);
+    assert_eq!(status(&two), "task 1 has left nothing to review");
+}

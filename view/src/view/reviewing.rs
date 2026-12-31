@@ -178,6 +178,10 @@ impl View {
             (ReviewStep::Find(row), Reply::Ok(Answer::ToReview { groups })) => {
                 self.go_to_where_it_is_now(&row, groups);
             }
+            (ReviewStep::CodeOfTask(task), Reply::Ok(Answer::ToReview { groups })) => {
+                self.go_to_the_code_of(task, groups);
+            }
+            (ReviewStep::GiveLine(_), Reply::Ok(Answer::TaskGiven { .. })) => {}
             (ReviewStep::NodesOf(place), Reply::Ok(Answer::NodesToAdd(nodes))) => {
                 match place.node_to_add(nodes) {
                     Some(node) => {
@@ -198,7 +202,7 @@ impl View {
         }
     }
 
-    fn stop_reviewing_saying(&mut self, why: String) {
+    pub(super) fn stop_reviewing_saying(&mut self, why: String) {
         self.exchange.let_go_of_the_keys_in_line();
         self.end_the_row_saying(why);
     }
@@ -249,7 +253,11 @@ impl View {
     // --- Going to the code ---
 
     /// Goes to `row` in the block that shows it, or has a block of it added first. `groups` is the list as it is now.
-    fn go_to_where_it_is_now(&mut self, row: &WireReviewRow, groups: &[WireReviewGroup]) {
+    pub(super) fn go_to_where_it_is_now(
+        &mut self,
+        row: &WireReviewRow,
+        groups: &[WireReviewGroup],
+    ) {
         let Some(place) = place_of(row, groups) else {
             self.in_the_panel(ReviewPanel::mark_the_row_at_the_cursor);
             return self.exchange.let_go_of_the_keys_in_line();

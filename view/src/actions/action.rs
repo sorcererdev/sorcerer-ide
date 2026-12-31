@@ -211,6 +211,19 @@ pub enum RowStep {
     Last,
 }
 
+/// What a person does about the agents where they write: in the notes, and in the code that agents changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentAction {
+    /// Marks a line of the notes as a question: the line of the cursor where that is blank, and else a new one below it.
+    InsertQuestion,
+    /// The same as a task.
+    InsertTask,
+    /// Gives the marked line of the cursor to an agent. On a task that is done it goes to the code that was changed.
+    GiveLine,
+    /// Goes to the first change to review that the agent of the task with this number made.
+    CodeOfTask(u64),
+}
+
 /// One thing the editor can be asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -313,6 +326,8 @@ pub enum Action {
     ScrollWithWheel,
     /// Opens the panel of what agents changed, or does something in it.
     Panel(PanelAction),
+    /// What is done about the agents in the text.
+    Agent(AgentAction),
     Quit,
 }
 
@@ -328,6 +343,7 @@ const COUNT_DIGIT: &str = "count_digit";
 const SET: &str = "set";
 const INSERT_TEXT: &str = "insert_text";
 const ROW: &str = "row";
+const CODE_OF_TASK: &str = "code_of_task";
 
 /// The actions that take no argument, with their names.
 static PLAIN: &[(&str, Action)] = &[
@@ -365,6 +381,12 @@ static PLAIN: &[(&str, Action)] = &[
     ("delete_definition", Action::DeleteDefinition),
     ("give_task", Action::GiveTask),
     ("other_buffer", Action::OtherBuffer),
+    (
+        "insert_question",
+        Action::Agent(AgentAction::InsertQuestion),
+    ),
+    ("insert_task", Action::Agent(AgentAction::InsertTask)),
+    ("give_line", Action::Agent(AgentAction::GiveLine)),
     ("answer_yes", Action::AnswerYes),
     ("choose_next", Action::ChooseNext),
     ("choose_previous", Action::ChoosePrevious),
@@ -570,6 +592,9 @@ impl Action {
             ROW => one_word(name, "a step", &words)
                 .and_then(|word| value_of(ROW_STEPS, "step", word))
                 .map(|step| Action::Panel(PanelAction::Row(step))),
+            CODE_OF_TASK => one_word(name, "a task", &words)
+                .and_then(task_number)
+                .map(|task| Action::Agent(AgentAction::CodeOfTask(task))),
             SET => set_of_words(&words),
             INSERT_TEXT => Ok(Action::InsertText(
                 (!rest.is_empty()).then(|| rest.to_string()),
@@ -597,6 +622,7 @@ impl Action {
             }
             Action::CountDigit(digit) => format!("{COUNT_DIGIT} {digit}"),
             Action::Panel(PanelAction::Row(step)) => format!("{ROW} {}", word_of(ROW_STEPS, step)),
+            Action::Agent(AgentAction::CodeOfTask(task)) => format!("{CODE_OF_TASK} {task}"),
             Action::Set { context, value } => format!("{SET} {context} {value}"),
             Action::InsertText(text) => {
                 format!(
@@ -675,6 +701,7 @@ impl Action {
             | Action::DragSelection
             | Action::ScrollWithWheel
             | Action::Panel(_)
+            | Action::Agent(_)
             | Action::Quit => self,
         }
     }
@@ -811,6 +838,11 @@ fn digit(word: &str) -> Result<u8, String> {
             "count_digit takes one digit from 0 to 9, but got {word}"
         )),
     }
+}
+
+fn task_number(word: &str) -> Result<u64, String> {
+    word.parse::<u64>()
+        .map_err(|_| format!("code_of_task takes the number of a task, but got {word}"))
 }
 
 fn set_of_words(words: &[&str]) -> Result<Action, String> {

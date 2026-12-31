@@ -7,7 +7,7 @@
 //! what it is to the heads ([`to_the_heads`]) and what it is to the record of a change
 //! ([`to_a_record`]). The work itself is elsewhere: an arm of [`run`] only calls it.
 
-use crate::actions::action::{Action, Object, OperatorName, PanelAction, Target};
+use crate::actions::action::{Action, AgentAction, Object, OperatorName, PanelAction, Target};
 use crate::actions::row::{Ran, Row};
 use crate::actions::typing::Typing;
 use crate::buffers::Buffer;
@@ -96,6 +96,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::ChooseNext
         | Action::ChoosePrevious
         | Action::Panel(_)
+        | Action::Agent(_)
         | Action::Quit => !action.wants_a_character(),
     }
 }
@@ -159,6 +160,12 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
             view.prompt().is_none() && !view.has_a_panel_open()
         }
         Action::Panel(action) => view.has_the_panel_open_for(*action),
+        Action::Agent(AgentAction::CodeOfTask(_)) => {
+            view.prompt().is_none() && view.buffer() == Buffer::Code
+        }
+        Action::Agent(_) => {
+            has_a_cursor && view.prompt().is_none() && view.buffer() == Buffer::Notes
+        }
         Action::AskAction
         | Action::Search
         | Action::SearchLines
@@ -241,6 +248,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::DeleteDefinition
         | Action::GiveTask
         | Action::AnswerYes => true,
+        Action::Agent(_) => true,
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_none(),
         Action::ChooseNext | Action::ChoosePrevious => view.waits_for_rows(),
         Action::PromptAccept => view.is_choosing() || view.has_an_instruction(),
@@ -502,6 +510,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::ChoosePrevious
         | Action::ScrollWithWheel
         | Action::Panel(_)
+        | Action::Agent(_)
         | Action::Quit => ToTheHeads::NoMatter,
     }
 }
@@ -528,7 +537,12 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::Collapse(_)
         | Action::Set { .. }
         | Action::Cancel => ToARecord::IsInIt,
-        Action::DeleteBack | Action::BreakLine | Action::OpenLine(_) => ToARecord::EditsAtTheCursor,
+        Action::DeleteBack
+        | Action::BreakLine
+        | Action::OpenLine(_)
+        | Action::Agent(AgentAction::InsertQuestion | AgentAction::InsertTask) => {
+            ToARecord::EditsAtTheCursor
+        }
         Action::InsertText(_) if view.prompt().is_some() => ToARecord::NeverInOne,
         Action::Operator(OperatorName::Delete | OperatorName::Change | OperatorName::Shift(_))
         | Action::Delete
@@ -571,6 +585,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::DragSelection
         | Action::ScrollWithWheel
         | Action::Panel(_)
+        | Action::Agent(_)
         | Action::Quit => ToARecord::NeverInOne,
     }
 }
@@ -702,6 +717,7 @@ impl ToAnOperator<'_> {
             | Action::ChooseNext
             | Action::ChoosePrevious
             | Action::Panel(_)
+            | Action::Agent(_)
             | Action::Quit => ToAnOperator::GiveUpInstead,
         }
     }
@@ -783,6 +799,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::DragSelection => view.drag_the_selections(),
         Action::ScrollWithWheel => view.scroll_with_the_wheel(),
         Action::Panel(action) => return view.run_in_the_panel(*action),
+        Action::Agent(action) => return view.run_about_the_agents(*action),
         Action::Quit => view.ask_the_window(Effect::CloseWindow),
     }
     Ran::GoesOn

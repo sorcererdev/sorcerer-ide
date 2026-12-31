@@ -95,6 +95,9 @@ impl NoteMark {
 /// What a line below a marked one begins with when it belongs to that one: more of what the person asks, or the answer.
 pub const BELONGS: &str = "  ";
 
+/// The file of the notes, from the root of the repository. The window knows by it what is of the notes.
+pub const NOTES_FILE: &str = ".sorcerer-ide/notes.md";
+
 /// Whether `line` belongs to the marked line above it.
 pub fn belongs_to_the_line_above(line: &str) -> bool {
     line.starts_with(BELONGS)

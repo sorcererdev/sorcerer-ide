@@ -12,6 +12,7 @@ pub mod giving_a_task;
 pub mod going_over;
 pub mod listing_lines;
 pub mod making_a_file;
+pub mod noting;
 pub mod operators;
 pub mod panels;
 pub mod pasting;

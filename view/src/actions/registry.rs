@@ -232,6 +232,26 @@ static REGISTRY: &[Entry] = &[
         "Shows the notes, and from the notes the code. The rest of its row runs there.",
     ),
     entry(
+        "insert_question",
+        "",
+        "Marks a line of the notes as a question for an agent: a blank line, or a new one below the cursor's.",
+    ),
+    entry(
+        "insert_task",
+        "",
+        "Marks a line of the notes as a task for an agent: a blank line, or a new one below the cursor's.",
+    ),
+    entry(
+        "give_line",
+        "",
+        "Gives the marked line of the notes to an agent. On a task that is done it goes to the code.",
+    ),
+    entry(
+        "code_of_task",
+        "<task>",
+        "Goes to the first change to review that the agent of the task with this number made.",
+    ),
+    entry(
         "answer_yes",
         "",
         "Does what the question asks about. Any other key does not.",
