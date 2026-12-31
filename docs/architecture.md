@@ -1555,7 +1555,7 @@ for the view's tests); the core never names them.
     blanks is left (`view/given_indents.rs`);
   - the **view** itself (`view/`): `the_view.rs` (the value, the input it takes, the line),
     `from_core.rs` (replies, changes and a closed link), `for_actions.rs`, `operators.rs`, `pasting.rs`,
-    `searching.rs`, `listing_lines.rs`, `making_a_file.rs`, `deleting.rs`, `reviewing.rs`, `browsing.rs` and
+    `searching.rs`, `listing_lines.rs`, `making_a_file.rs`, `deleting.rs`, `reviewing.rs`, `browsing.rs`, `past.rs` and
     `whole_file.rs` (what the
     actions have it do), `panels.rs` (which panel is open, and the columns that it leaves for the text), `starting.rs`
     (the page of an empty document), `composing.rs` and `given_indents.rs`;
@@ -1782,18 +1782,35 @@ for the view's tests); the core never names them.
   block is in the way. For a row of the notes nothing is added: the window goes over to them, to that line. A header, and a
   new file that is rejected, are asked about first (`question.rs`).
 
-  The editor's own context `panel` is `review` while it is open, `tree` while the tree of the files is, and else `closed`
+  The editor's own context `panel` is `review` while it is open, `tree` while the tree of the files is, `history` while the
+  versions of a definition are, and else `closed`
   (`view/panels.rs`). While it is not `closed` only the
   layers whose condition names `panel` are in force (`lookup.rs`), so no key of the document reaches the code behind it.
-  With a mapping that has no layer for that panel, `review` and `tree` open nothing, and the status row says that no key
-  would close it.
-  What the cursor and the selections are is still said by the layers of the document. In the review, which covers the
-  text, a click and a drag are `cancel`.
-  The wheel takes the cursor of the review or of the tree along, so it has its turn in line behind the keys pressed before
+  With a mapping that has no layer for that panel, `review`, `tree` and `history` open nothing, and the status row says that
+  no key would close it.
+  What the cursor and the selections are is still said by the layers of the document. In the review and the history, which
+  cover the text, a click and a drag are `cancel`.
+  The wheel takes the cursor of the panel along, so it has its turn in line behind the keys pressed before
   it. Over the text, also beside the tree, it changes only what is shown and never waits.
-  `undo` and `redo` run, and the status row says what they turned. The panel stays open when the connection closes, and
+  In the review `undo` and `redo` run, and the status row says what they turned. The panel stays open when the connection
+  closes, and
   says that the code changed since. The day and the time of an earlier run are those of the person's zone. The window
   gives the view the function for it (`local_time.rs`), and `link/time_zone.rs` reads the zone from the system.
+
+  **The versions of a definition are a panel over the document** (`history_panel.rs`, `history_rows.rs`, `view/past.rs`).
+  `history` opens it on the definition at the first cursor: at once, with `reading…` in its title and before anything is
+  asked. The request goes behind all else, as that for the tree does, and has the block, the version and the byte of the
+  moment that the key had its turn. No row of actions pauses for it: what is pressed for the rows is kept in the panel
+  itself and done once they are there, and `close_panel` closes it at any moment. Each opening has a number, and an answer
+  for another one, or for none, changes nothing. An edit that is typed right after the panel closed waits for the answer
+  that is on its way, as one request is in flight at a time: about 40 ms for the longest file.
+  The rows are a list that was read once. A save, a push or an agent's change moves none of them: `read_again` does, and
+  `row down` on the last one where the core has older ones, which asks for 1,000 in the place of 100. The cursor and the open
+  row then stay on their versions. One row is open at a time, with the whole text of that version and what it changed in it.
+  Where that goes by, the version's own row stands in the first line, so the row that a key acts on is always seen. Every row
+  is cut to the columns of the window (`columns.rs`). `today` is the day on which the list was read, and the days are those
+  of the person's zone. A refusal stands in the title, or below the open row, also that of an older core, which does not know
+  the request; what was read stays there when the connection closes. Nothing here changes code.
 
   **The tree of the files is a panel beside the document** (`tree.rs`, `tree_rows.rs`, `view/browsing.rs`). `tree` opens
   it. The frame then has a `Side`, and no cursor in the text: the keys are for the tree until `close_panel` takes it off

@@ -93,7 +93,7 @@ impl Context {
         self.with_the_editors(&[("prompt", value)])
     }
 
-    /// This context with `panel` at `value`: `review` or `tree` while that panel is open, and else `closed`.
+    /// This context with `panel` at `value`: `review`, `tree` or `history` while that panel is open, and else `closed`.
     pub(crate) fn with_the_panel(&self, value: &str) -> Context {
         self.with_the_editors(&[(PANEL, value)])
     }

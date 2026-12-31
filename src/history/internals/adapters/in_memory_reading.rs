@@ -77,14 +77,17 @@ fn with_a_change(so_far: Vec<Told>, ready: &ReadyChange) -> Vec<Told> {
     };
     ready.change.files.iter().fold(so_far, |so_far, one| {
         let is_known = so_far.iter().any(|told| told.version.is.file == one.file);
-        let so_far = match &one.before {
+        let (so_far, said) = match &one.before {
             WasThere::Text(before) if !is_known => {
-                with_a_text(so_far, &one.file, Some(before.to_string()), &first_seen)
+                let before = Some(before.to_string());
+                let so_far = with_a_text(so_far, &one.file, before, &first_seen);
+                (so_far, &said)
             }
-            _ => so_far,
+            WasThere::NotKnown if !is_known => (so_far, &first_seen),
+            _ => (so_far, &said),
         };
         let after = one.after.as_ref().map(ToString::to_string);
-        with_a_text(so_far, &one.file, after, &said)
+        with_a_text(so_far, &one.file, after, said)
     })
 }
 

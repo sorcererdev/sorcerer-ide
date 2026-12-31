@@ -14,7 +14,6 @@ use crate::actions::edits::Landing;
 use crate::actions::row::Ran;
 use crate::choosing::last_part;
 use crate::exchange::Way;
-use crate::frame::Panel;
 use crate::keys::built_in::REVIEW_PANEL;
 use crate::keys::key_state::OpenPanel;
 use crate::review_panel::{Left, ReviewPanel, ToDecide};
@@ -37,11 +36,6 @@ const MOST_FILES_NAMED: usize = 3;
 pub(super) type Rejects = Vec<(u64, Vec<String>)>;
 
 impl View {
-    /// The panel as the window shows it, while it is open.
-    pub(super) fn frame_of_the_panel(&self) -> Option<Panel> {
-        self.keys.review_panel().map(ReviewPanel::frame)
-    }
-
     // --- What the keys do ---
 
     pub(super) fn run_in_the_review(&mut self, action: PanelAction) -> Ran {
@@ -55,6 +49,7 @@ impl View {
             PanelAction::StopTask => return self.stop_the_task(),
             PanelAction::Review
             | PanelAction::Tree
+            | PanelAction::History
             | PanelAction::GoIn
             | PanelAction::GoOut
             | PanelAction::TakeRow
@@ -333,6 +328,7 @@ impl View {
     /// what the rows are now, and another core gives the groups of its rejects other numbers.
     pub(super) fn keep_the_panel_without_a_core(&mut self) {
         self.in_the_panel(ReviewPanel::is_not_sure_of_the_code);
+        self.keep_the_history_without_a_core();
         self.rejects.clear();
     }
 
@@ -355,7 +351,7 @@ impl View {
         let reject = self.rejects.iter().find(|(it, _)| *it == group);
         match reject {
             Some((_, files)) => Some(turned_text(way, "a reject", files)),
-            None if self.has_the_review_open() => {
+            None if self.has_a_panel_over_the_text() => {
                 Some(turned_text(way, "a change", &self.files_of(changes)))
             }
             None => None,

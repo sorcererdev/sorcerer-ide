@@ -20,7 +20,7 @@ use support::{
 const SEEDS: u64 = 6;
 const STEPS: usize = 40;
 
-const KEYS_THAT_CHANGE_NO_TEXT: [&str; 31] = [
+const KEYS_THAT_CHANGE_NO_TEXT: [&str; 33] = [
     "j",
     "k",
     "5 j",
@@ -51,6 +51,8 @@ const KEYS_THAT_CHANGE_NO_TEXT: [&str; 31] = [
     // The first opens the tree, or closes it where it is open.
     "space e",
     "space e",
+    "space h",
+    "space h tab ctrl-d q",
     "l l l",
     "space e ctrl-d q",
 ];

@@ -16,6 +16,8 @@ pub(crate) const NO_PANEL: &str = "closed";
 pub(crate) const REVIEW_PANEL: &str = "review";
 /// Its value while the tree of the files is open.
 pub(crate) const TREE_PANEL: &str = "tree";
+/// Its value while the versions of a definition are.
+pub(crate) const HISTORY_PANEL: &str = "history";
 /// The context that says which buffer the view is of: the code or the notes.
 pub(crate) const BUFFER: &str = "buffer";
 
@@ -35,13 +37,14 @@ pub fn default_mapping() -> Mapping {
 pub fn editor_contexts() -> Vec<DeclaredContext> {
     let what_waits = std::iter::once("nothing").chain(OperatorName::words());
     let buffers = [Buffer::Code, Buffer::Notes].map(Buffer::name);
+    let panels = [NO_PANEL, REVIEW_PANEL, TREE_PANEL, HISTORY_PANEL];
     vec![
         declared("waiting", what_waits),
         declared("count", ["none", "begun"].into_iter()),
         declared("register", ["none", "named"].into_iter()),
         declared("prompt", ["closed", "open", "question"].into_iter()),
         declared("list", ["closed", "open"].into_iter()),
-        declared(PANEL, [NO_PANEL, REVIEW_PANEL, TREE_PANEL].into_iter()),
+        declared(PANEL, panels.into_iter()),
         declared(BUFFER, buffers.into_iter()),
     ]
 }

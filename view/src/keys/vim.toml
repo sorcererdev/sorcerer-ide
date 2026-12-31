@@ -50,6 +50,7 @@ keys.":" = "ask_action"
 keys."space a" = { do = "find_definition", name = "find a definition" }
 keys."space f" = { do = "find_file", name = "open a file" }
 keys."space e" = { do = "tree", name = "the files and their definitions" }
+keys."space h" = { do = "history", name = "history of this definition" }
 keys."space n" = { do = "new_file", name = "make a new file" }
 keys."h" = "move left"
 keys."j" = "move down"
@@ -409,4 +410,35 @@ keys."space s p" = { do = ["close_panel", "find_text"], name = "close, and searc
 keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
 keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }
 click = { do = ["row_at_pointer", "take_row"], name = "put the row in the buffer, or open it" }
+wheel = "scroll_with_wheel"
+
+# The versions of a definition, over the code. It changes nothing.
+[[layer]]
+when = "panel == history"
+keys."j" = { do = "row down", name = "next version" }
+keys."k" = { do = "row up", name = "version before" }
+keys."tab" = { do = "open_row", name = "show or hide its text" }
+keys."g g" = { do = "row first", name = "newest version" }
+keys."G" = { do = "row last", name = "last row" }
+keys."g r" = { do = "read_again", name = "read the versions again" }
+keys."ctrl-d" = { do = "row half_window_down", name = "half a window down" }
+keys."ctrl-u" = { do = "row half_window_up", name = "half a window up" }
+keys."q" = { do = "close_panel", name = "close" }
+keys."escape" = { do = "close_panel", name = "close" }
+keys."space h" = { do = "close_panel", name = "close" }
+keys."space e" = { do = ["close_panel", "tree"], name = "close, and go to the files" }
+keys."space r" = { do = ["close_panel", "review"], name = "close, and review" }
+keys."space p" = { do = ["close_panel", "other_buffer"], name = "close, and go to the notes" }
+keys."space v" = { do = "both_panes", name = "the notes beside it, or not" }
+keys."ctrl-l" = { do = "to_the_notes", name = "close, and go to the notes beside it" }
+# What begins a line to type closes the panel first, as in the two others.
+keys."space t" = { do = ["close_panel", "give_task"], name = "close, and give an agent a task" }
+keys."space q" = { do = ["close_panel", "ask_question"], name = "close, and ask an agent a question" }
+keys."space a" = { do = ["close_panel", "find_definition"], name = "close, and find a definition" }
+keys."space f" = { do = ["close_panel", "find_file"], name = "close, and open a file" }
+keys."space n" = { do = ["close_panel", "new_file", "set mode normal"], name = "close, and make a new file" }
+keys."space s s" = { do = ["close_panel", "search_lines"], name = "close, and search: lines" }
+keys."space s p" = { do = ["close_panel", "find_text"], name = "close, and search: all files" }
+keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
+keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }
 wheel = "scroll_with_wheel"

@@ -315,6 +315,11 @@ static REGISTRY: &[Entry] = &[
         "Goes a row down or up in the panel, to the first or the last one, or moves it by half a window.",
     ),
     entry(
+        "history",
+        "",
+        "Opens the versions of the definition at the cursor, over the document.",
+    ),
+    entry(
         "open_row",
         "",
         "Shows or hides what is below the row: the lines of a change, or what is in a folder or a file.",

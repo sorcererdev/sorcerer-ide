@@ -16,6 +16,7 @@ pub mod making_a_file;
 pub mod noting;
 pub mod operators;
 pub mod panels;
+pub mod past;
 pub mod pasting;
 pub mod reviewing;
 pub mod said_of_agents;

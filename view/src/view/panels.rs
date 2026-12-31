@@ -1,8 +1,10 @@
-//! The two panels, of which one at most is open: that of what agents changed, over the document, and the tree of the files,
-//! beside it. Which one is open, how it opens and closes, and the columns that this leaves for the text.
-
+//! The three panels, of which one at most is open: what agents changed, over the document, the tree of the files,
+//! beside it, and the versions of a definition, over it too. Which one is open, how it opens and closes, and the columns
+//! that this leaves for the text.
 use crate::actions::action::PanelAction;
 use crate::actions::row::Ran;
+use crate::frame::Panel;
+use crate::history_panel::HistoryStep;
 use crate::keys::key_state::OpenPanel;
 use crate::keys::lookup::has_a_layer_for_the_panel;
 use crate::tree::Tree;
@@ -14,9 +16,9 @@ impl View {
         self.keys.panel().is_some()
     }
 
-    /// Whether the panel of what agents changed is open, which covers the document.
-    pub(super) fn has_the_review_open(&self) -> bool {
-        self.keys.review_panel().is_some()
+    /// Whether a panel is open that covers the document: that of what agents changed, or that of the versions.
+    pub(super) fn has_a_panel_over_the_text(&self) -> bool {
+        self.keys.review_panel().is_some() || self.has_the_history_open()
     }
 
     /// Whether the tree of the files is open, beside the document.
@@ -24,10 +26,15 @@ impl View {
         matches!(self.keys.panel(), Some(OpenPanel::Tree))
     }
 
+    /// Whether the panel of the versions of a definition is open, which covers the document too.
+    fn has_the_history_open(&self) -> bool {
+        self.keys.history_panel().is_some()
+    }
+
     /// Whether the panel is open that `action` does something in. What opens a panel is for none.
     pub(crate) fn has_the_panel_open_for(&self, action: PanelAction) -> bool {
         match action {
-            PanelAction::Review | PanelAction::Tree => false,
+            PanelAction::Review | PanelAction::Tree | PanelAction::History => false,
             PanelAction::Row(_)
             | PanelAction::OpenRow
             | PanelAction::ReadAgain
@@ -35,7 +42,7 @@ impl View {
             PanelAction::Accept
             | PanelAction::Reject
             | PanelAction::GoToCode
-            | PanelAction::StopTask => self.has_the_review_open(),
+            | PanelAction::StopTask => self.keys.review_panel().is_some(),
             PanelAction::GoIn
             | PanelAction::GoOut
             | PanelAction::TakeRow
@@ -48,18 +55,46 @@ impl View {
         match action {
             PanelAction::Review => self.read_what_is_to_review(),
             PanelAction::Tree => self.open_the_tree(),
+            PanelAction::History => self.open_the_history(),
             PanelAction::Close => {
                 self.close_the_panel();
                 Ran::GoesOn
             }
             action if self.has_the_tree_open() => self.run_in_the_tree(action),
+            action if self.has_the_history_open() => self.run_in_the_history(action),
             action => self.run_in_the_review(action),
         }
     }
 
+    // --- A panel over the document ---
+
+    /// The panel over the document as the window shows it, while one is open.
+    pub(super) fn frame_of_the_panel(&self) -> Option<Panel> {
+        match self.keys.panel()? {
+            OpenPanel::Review(panel) => Some(panel.frame()),
+            OpenPanel::History(panel) => Some(panel.frame(self.columns)),
+            OpenPanel::Tree => None,
+        }
+    }
+
+    /// Moves the rows of the panel over the document by `rows`, down when positive.
+    pub(super) fn scroll_the_panel(&mut self, rows: i32) {
+        self.in_the_panel(|panel| panel.scrolled(rows));
+        self.take_in_the_history(HistoryStep::Wheel(rows));
+    }
+
+    /// Has the panel that is open take a window of `height` rows, of which the list of keys has `taken`.
+    pub(super) fn fit_the_panel(&mut self, height: usize, taken: usize) {
+        self.in_the_panel(|panel| panel.fit(height, taken));
+        if let Some(panel) = self.keys.history_panel_mut() {
+            panel.fit(height, taken);
+        }
+        self.tree.fit(height, taken);
+    }
+
     // --- Opening and closing ---
 
-    /// Whether some key of the mapping does something in `panel`, which is `review` or `tree`. With none the panel is not
+    /// Whether some key of the mapping does something in `panel`, such as `review`. With none the panel is not
     /// to open, as nothing would close it, and this is said.
     pub(super) fn has_keys_for_the_panel(&mut self, panel: &str) -> bool {
         let has_keys = has_a_layer_for_the_panel(self.keys.mapping(), panel);

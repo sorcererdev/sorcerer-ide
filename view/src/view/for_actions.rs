@@ -94,8 +94,8 @@ impl View {
         let rows = self.rows_turned().unwrap_or(0);
         if matches!(self.pointed, Some(Pointed::WheelBeside { .. })) {
             self.scroll_the_tree(rows);
-        } else if self.has_the_review_open() {
-            self.in_the_panel(|panel| panel.scrolled(rows));
+        } else if self.has_a_panel_over_the_text() {
+            self.scroll_the_panel(rows);
         } else {
             self.document.move_the_window(rows);
         }

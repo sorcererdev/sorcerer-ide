@@ -64,6 +64,7 @@ impl View {
             PanelAction::TakeRow => return self.take_the_row(),
             PanelAction::Review
             | PanelAction::Tree
+            | PanelAction::History
             | PanelAction::Accept
             | PanelAction::Reject
             | PanelAction::GoToCode

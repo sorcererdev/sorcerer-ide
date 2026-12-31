@@ -656,7 +656,7 @@ fn the_key_list_is_painted_above_the_status_row(cx: &mut TestAppContext) {
     assert_eq!(painted.rows[..3], before.rows[..3]);
     assert_eq!(painted.rows[19], before.rows[19]);
     let list: Vec<String> = painted.rows[3..19].iter().map(|row| text_of(row)).collect();
-    assert!(list.iter().any(|row| row.contains("move next_word_start")));
+    assert!(list.iter().any(|row| row.contains("move down")));
     let keys = painted.frame.keys.expect("the list is open").len();
     assert_eq!(list[15], format!("… and {} more", keys - 15));
 }
@@ -734,6 +734,7 @@ fn the_menu_comes_250_ms_after_the_key(cx: &mut TestAppContext) {
             "space a",
             "space f",
             "space e",
+            "space h",
             "space n",
             "space x",
             "space X",
@@ -1108,6 +1109,27 @@ fn the_review_panel_goes_into_a_small_window(cx: &mut TestAppContext) {
             assert_eq!(painted.bands.len(), 1, "the row with the cursor is seen");
         }
     }
+}
+
+#[gpui::test]
+fn the_history_covers_the_text_and_goes_into_a_small_window(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, cx) = window_of_20_rows(core.settled_view(A_PATH), cx);
+    let before = last_painted(&window, cx);
+
+    cx.simulate_keystrokes("space h");
+    let open = last_painted(&window, cx);
+    assert!(text_of(&open.rows[0]).starts_with("history"));
+    assert_ne!(open.rows[1], before.rows[1]);
+
+    for height in [5, 2, 1, 0, 20] {
+        cx.simulate_resize(size(px(800.), LINE_HEIGHT * height as f32));
+        cx.run_until_parked();
+        assert!(last_painted(&window, cx).rows.len() <= height, "{height}");
+    }
+
+    cx.simulate_keystrokes("q");
+    assert_eq!(last_painted(&window, cx).rows, before.rows);
 }
 
 #[gpui::test]

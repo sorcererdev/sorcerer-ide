@@ -459,7 +459,7 @@ fn the_editor_has_seven_contexts_of_its_own() {
             ("register", "none named".to_string()),
             ("prompt", "closed open question".to_string()),
             ("list", "closed open".to_string()),
-            ("panel", "closed review tree".to_string()),
+            ("panel", "closed review tree history".to_string()),
             ("buffer", "code notes".to_string()),
         ]
     );
@@ -534,6 +534,35 @@ fn each_panel_has_its_own_keys() {
         "scroll_with_wheel",
     ];
     assert_eq!(actions_in_the_panel("tree"), of_the_tree);
+    let of_the_history = [
+        "row down",
+        "row up",
+        "open_row",
+        "row first",
+        "row last",
+        "read_again",
+        "row half_window_down",
+        "row half_window_up",
+        "close_panel",
+        "close_panel",
+        "close_panel",
+        "close_panel tree",
+        "close_panel review",
+        "close_panel other_buffer",
+        "both_panes",
+        "to_the_notes",
+        "close_panel give_task",
+        "close_panel ask_question",
+        "close_panel find_definition",
+        "close_panel find_file",
+        "close_panel new_file set mode normal",
+        "close_panel search_lines",
+        "close_panel find_text",
+        "close_panel search",
+        "close_panel ask_action",
+        "scroll_with_wheel",
+    ];
+    assert_eq!(actions_in_the_panel("history"), of_the_history);
 }
 
 /// What each key and the wheel do in the layers that name the panel `value`, the actions of a row behind each other.

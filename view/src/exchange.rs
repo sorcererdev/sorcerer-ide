@@ -50,6 +50,8 @@ pub(crate) enum Asked {
     Added { file: String },
     /// What is in the folders and files that are open in the tree.
     Inside,
+    /// The versions of a definition, or the lines of one. The panel with the number `opening` wants them.
+    History { opening: u64 },
     /// A block, to be taken out.
     Removed,
     /// The definition at the cursor, for the question whether to delete it. It is look number `look`.
@@ -284,6 +286,20 @@ impl Exchange {
         let PathsDue { folders, files } = due()?;
         self.awaited = Some(Asked::Inside);
         Some(Request::Inside { folders, files })
+    }
+
+    /// The `question` of the panel of versions with the number `opening`, when no answer is awaited. It goes behind all
+    /// else, as the panel shows meanwhile that it reads. Taking it means it is sent.
+    pub(crate) fn next_look_at_the_history(
+        &mut self,
+        opening: u64,
+        question: Request,
+    ) -> Option<Request> {
+        if self.awaited.is_some() {
+            return None;
+        }
+        self.awaited = Some(Asked::History { opening });
+        Some(question)
     }
 
     /// Edits can be sent from a text that is out of step, as the core follows them to where they belong.

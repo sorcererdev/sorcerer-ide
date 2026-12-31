@@ -50,6 +50,7 @@ fn after_a_pause_the_menu_has_the_keys_that_go_on() {
         "space a",
         "space f",
         "space e",
+        "space h",
         "space n",
         "space x",
         "space X",
@@ -184,6 +185,7 @@ fn the_menu_has_the_names() {
         "find a definition",
         "open a file",
         "the files and their definitions",
+        "history of this definition",
         "make a new file",
         "remove this block",
         "remove all blocks",
@@ -224,16 +226,16 @@ fn a_long_menu_has_22_rows() {
     }
 }
 
-/// All 21 keys that go on from `space` are in a window of 24 rows.
+/// All 22 keys that go on from `space` are in a window of 25 rows. The menu has room for no more.
 #[test]
 fn the_menu_after_space_leaves_no_key_out() {
     let mut view = view_of(BUILT_IN);
-    view.take(Input::Resize { rows: 24 });
+    view.take(Input::Resize { rows: 25 });
     press(&mut view, "space");
     pause(&mut view);
 
     let frame = view.frame();
-    assert_eq!((frame.key_rows, frame.keys.unwrap().len()), (21, 21));
+    assert_eq!((frame.key_rows, frame.keys.unwrap().len()), (22, 22));
 }
 
 /// The text keeps 3 rows, and the line with the cursor is one of them. A window of 3 rows has no room for a menu.

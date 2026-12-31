@@ -165,17 +165,20 @@ pub enum Place {
 }
 
 /// What a key does about a panel: that of what agents changed, over the document, or the tree of the files, beside it.
-/// `Review` and `Tree` open one while none is open. Each of the others can run only while the panel is open that it is for.
+/// or the versions of a definition, over it. `Review`, `Tree` and `History` open one while none is open. Each of the
+/// others can run only while the panel is open that it is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelAction {
     /// Opens the panel of what agents changed, over the whole window.
     Review,
     /// Opens the tree of the files at the left of the text, as it was when it closed.
     Tree,
-    /// Goes to another row, in either panel.
+    /// Opens the versions of the definition at the first cursor, over the whole window, where the core has kept some.
+    History,
+    /// Goes to another row, in any panel.
     Row(RowStep),
-    /// Shows what is below the row with the cursor, or hides it, in either panel: the lines of a change, the rows below a
-    /// header, or what is in a folder or a file.
+    /// Shows what is below the row with the cursor, or hides it, in any panel: the lines of a change, the rows below a
+    /// header, what is in a folder or a file, or the whole text of a version.
     OpenRow,
     /// In the review, accepts the row as it was read: its lines are reviewed. On a header it is asked first, for all rows
     /// below.
@@ -184,7 +187,7 @@ pub enum PanelAction {
     Reject,
     /// Closes the review and goes to the row's first line, in a block that is added if no other shows it.
     GoToCode,
-    /// Shows what is to review now, or has what is open in the tree read again.
+    /// Shows what is to review now, or has what is open in the tree read again, or the versions of the definition.
     ReadAgain,
     /// Has the core stop the agent of the task at the cursor. What it changed stays. Elsewhere it does nothing.
     StopTask,
@@ -345,7 +348,7 @@ pub enum Action {
     PlaceCursor,
     DragSelection,
     ScrollWithWheel,
-    /// Opens the panel of what agents changed, or does something in it.
+    /// Opens a panel, closes it, or does something in the one that is open.
     Panel(PanelAction),
     /// What is done about the agents in the text.
     Agent(AgentAction),
@@ -422,6 +425,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("scroll_with_wheel", Action::ScrollWithWheel),
     ("review", Action::Panel(PanelAction::Review)),
     ("tree", Action::Panel(PanelAction::Tree)),
+    ("history", Action::Panel(PanelAction::History)),
     ("open_row", Action::Panel(PanelAction::OpenRow)),
     ("accept", Action::Panel(PanelAction::Accept)),
     ("reject", Action::Panel(PanelAction::Reject)),

@@ -151,7 +151,7 @@ fn rows_of_the_text(frame: &Frame, palette: &Palette) -> Vec<Vec<PaintedRun>> {
 fn panel_run(row: &PanelRow, palette: &Palette) -> PaintedRun {
     let color = match row.is {
         PanelRowIs::Header => palette.header,
-        PanelRowIs::Change | PanelRowIs::NewLine | PanelRowIs::OfATask => {
+        PanelRowIs::Change | PanelRowIs::NewLine | PanelRowIs::SameLine | PanelRowIs::OfATask => {
             palette.code.plain.letters
         }
         PanelRowIs::ChangedSince | PanelRowIs::OldLine => palette.status,

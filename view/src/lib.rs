@@ -13,6 +13,8 @@ pub mod effect;
 pub mod exchange;
 pub mod finding;
 pub mod frame;
+pub mod history_panel;
+pub mod history_rows;
 pub mod input;
 pub mod key_target;
 pub mod layout;

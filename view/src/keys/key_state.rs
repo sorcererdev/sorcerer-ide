@@ -3,7 +3,8 @@
 use crate::actions::action::Action;
 use crate::buffers::Buffer;
 use crate::context::Context;
-use crate::keys::built_in::{NO_PANEL, REVIEW_PANEL, TREE_PANEL};
+use crate::history_panel::HistoryPanel;
+use crate::keys::built_in::{HISTORY_PANEL, NO_PANEL, REVIEW_PANEL, TREE_PANEL};
 use crate::keys::lookup::{KeysWait, PendingKeys, Press, default_action, layers_that_hold};
 use crate::keys::mapping::{Mapping, Typed};
 use crate::keys::settings_in_force::{InForce, settings_in_force};
@@ -39,6 +40,8 @@ pub(crate) enum OpenPanel {
     Review(Box<ReviewPanel>),
     /// The tree of the files, beside the document. What is in it is the view's, which keeps it while the tree is closed.
     Tree,
+    /// The versions of a definition, over the document.
+    History(Box<HistoryPanel>),
 }
 
 impl OpenPanel {
@@ -47,6 +50,7 @@ impl OpenPanel {
         match self {
             OpenPanel::Review(_) => REVIEW_PANEL,
             OpenPanel::Tree => TREE_PANEL,
+            OpenPanel::History(_) => HISTORY_PANEL,
         }
     }
 }
@@ -108,7 +112,7 @@ impl KeyState {
     pub(crate) fn review_panel(&self) -> Option<&ReviewPanel> {
         match &self.panel {
             Some(OpenPanel::Review(panel)) => Some(panel),
-            Some(OpenPanel::Tree) | None => None,
+            Some(OpenPanel::Tree | OpenPanel::History(_)) | None => None,
         }
     }
 
@@ -116,7 +120,23 @@ impl KeyState {
     pub(crate) fn review_panel_mut(&mut self) -> Option<&mut ReviewPanel> {
         match &mut self.panel {
             Some(OpenPanel::Review(panel)) => Some(panel),
-            Some(OpenPanel::Tree) | None => None,
+            Some(OpenPanel::Tree | OpenPanel::History(_)) | None => None,
+        }
+    }
+
+    /// The panel of the versions of a definition, while it is open.
+    pub(crate) fn history_panel(&self) -> Option<&HistoryPanel> {
+        match &self.panel {
+            Some(OpenPanel::History(panel)) => Some(panel),
+            Some(OpenPanel::Tree | OpenPanel::Review(_)) | None => None,
+        }
+    }
+
+    /// The same, for what a key does in it and for what the core says to it.
+    pub(crate) fn history_panel_mut(&mut self) -> Option<&mut HistoryPanel> {
+        match &mut self.panel {
+            Some(OpenPanel::History(panel)) => Some(panel),
+            Some(OpenPanel::Tree | OpenPanel::Review(_)) | None => None,
         }
     }
 

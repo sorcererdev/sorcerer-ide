@@ -84,8 +84,8 @@ To switch the rule off for a while, for instance when the core itself is broken,
 
 ## Deleting a history
 
-A core that serves keeps the text of each saved file, and of each change that an agent made, for good. There is no command
-to look at that history or to delete it yet. All histories are in one folder of your own:
+A core that serves keeps the text of each saved file, and of each change that an agent made, for good. `space h` shows it,
+and there is no command to delete it yet. All histories are in one folder of your own:
 
 - macOS: `~/Library/Application Support/leyline/records`
 - Linux: `$XDG_DATA_HOME/leyline/records`, or `~/.local/share/leyline/records` where that is not set
@@ -232,6 +232,12 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   core and no others. At most 4 tasks are at work at once, and the status row says how many are. A refusal says why above
   the prompt, and what you typed stays there. The agents end with the core. The program keeps its own record of the
   conversation, as it does for any other.
+- `space h` opens the versions of the definition at the cursor, the newest first: when, who, how it came to be, and how many
+  lines came and went. In no definition it is the whole file. `j` and `k` go over them, and `tab` shows the whole text of
+  one, with `+` before what it brought and `-` before what it took out; `ctrl-d` reads on in it. `tab` on another version
+  closes the one before. On the last row `j` asks for older ones. The list stays as it was read until you press `g r`. `q`,
+  `escape` or `space h` closes it, and you are where you were. Where there is no history the first row says why. A core that
+  was started before you installed this window does not know the question: start it again.
 - `space r` opens the list of what agents changed and nobody has reviewed. `j` and `k` go over it, and `tab` shows or
   hides the lines of a change. `a` accepts it. `x` rejects it, which puts the old lines back. On the line that names an
   agent both are for all its changes, and ask first; so does `x` on a new file, which deletes it. `enter` goes to the

@@ -159,6 +159,12 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::Panel(PanelAction::Review | PanelAction::Tree) => {
             view.prompt().is_none() && !view.has_a_panel_open()
         }
+        Action::Panel(PanelAction::History) => {
+            has_a_cursor
+                && view.prompt().is_none()
+                && !view.has_a_panel_open()
+                && view.buffer() == Buffer::Code
+        }
         Action::Panel(action) => view.has_the_panel_open_for(*action),
         Action::Agent(AgentAction::CodeOfTask(_) | AgentAction::AskQuestion) => {
             view.prompt().is_none() && view.buffer() == Buffer::Code
@@ -264,6 +270,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         Action::Panel(action) => match action {
             PanelAction::Review
             | PanelAction::Tree
+            | PanelAction::History
             | PanelAction::Accept
             | PanelAction::Reject
             | PanelAction::GoToCode

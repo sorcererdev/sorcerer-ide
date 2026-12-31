@@ -122,6 +122,9 @@ pub struct View {
     pub(super) tasks: Tasks,
     /// The tree of the files, which is kept while it is closed.
     pub(super) tree: Tree,
+    /// How often the panel of the versions of a definition was opened. Each opening has its number, by which it knows its own
+    /// answers.
+    pub(super) openings_of_the_history: u64,
     /// The columns that the window has room for, those of the tree among them. `None` until the window has told.
     pub(super) columns: Option<usize>,
 }
@@ -196,6 +199,7 @@ impl View {
             local_time: LocalTime::default(),
             tasks: Tasks::default(),
             tree: Tree::default(),
+            openings_of_the_history: 0,
             columns: None,
         }
     }
@@ -248,7 +252,7 @@ impl View {
             Input::Key(_) if self.composition.is_some() => {}
             Input::Key(press) => self.take_in_turn(InLine::Pressed(Press::of(&press))),
             // The panel covers the text that they would be in.
-            Input::Click(_) | Input::Drag(_) if self.has_the_review_open() => {
+            Input::Click(_) | Input::Drag(_) if self.has_a_panel_over_the_text() => {
                 self.take_in_turn(InLine::Action(Action::Cancel));
             }
             Input::Click(pointer) => {
@@ -266,7 +270,7 @@ impl View {
                 let row = self.row_of_the_tree_at(row);
                 self.take_in_turn(InLine::Pointed(Pointed::ClickBeside(row)));
             }
-            Input::Wheel { rows } if self.has_the_review_open() => {
+            Input::Wheel { rows } if self.has_a_panel_over_the_text() => {
                 self.take_in_turn(InLine::Pointed(Pointed::Wheel { rows }));
             }
             Input::WheelBeside { rows } => {
@@ -387,6 +391,7 @@ impl View {
         request
             .or_else(|| self.next_search())
             .or_else(|| self.next_look_inside())
+            .or_else(|| self.next_look_at_the_history())
     }
 
     /// The request that tells the core which block the cursor is in, where it does not know. Taking it means it is sent, and
@@ -411,7 +416,8 @@ impl View {
     /// Whether the view has nothing to send and awaits no reply. It may still wait for the window to read
     /// the clipboard. It is so too while the core is gone, as nothing is asked of it then.
     pub fn settled(&self) -> bool {
-        let has_something_due = self.has_rows_due() || self.has_paths_due();
+        let has_something_due =
+            self.has_rows_due() || self.has_paths_due() || self.has_history_due();
         self.core_is_gone()
             || (self.has_opened() && self.exchange.is_settled() && !has_something_due)
     }
@@ -848,8 +854,7 @@ impl View {
         let (height, keys) = (self.document.window_height(), self.key_rows());
         self.document
             .give_up_rows(keys.max(choices), self.first_head());
-        self.in_the_panel(|panel| panel.fit(height, keys));
-        self.tree.fit(height, keys);
+        self.fit_the_panel(height, keys);
     }
 
     /// The rows that the list of keys takes: as many as it has lines, up to what [`KeyListState::most_rows`]

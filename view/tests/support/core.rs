@@ -17,6 +17,9 @@ use sorcerer_ide::documents::commands::remove_blocks::{
 };
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::{AgentNamed, BlockNumber, DocumentName, Place, Why};
+use sorcerer_ide::history::commands::note_the_held_files::note_the_held_files;
+use sorcerer_ide::history::commands::record_the_next::{Recorded, record_the_next};
+use sorcerer_ide::history::main::History;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::answer::answer;
@@ -73,6 +76,7 @@ pub struct TestCore {
     pub documents: Arc<Documents>,
     pub definitions: Arc<Definitions>,
     pub review: Arc<Review>,
+    pub history: Arc<History>,
     pub disk: TestDisk,
     pub task_agents: TaskAgents,
 }
@@ -81,7 +85,7 @@ impl TestCore {
     /// A core whose disk holds version A at [`A_PATH`] and the system clock at
     /// [`SYSTEM_CLOCK_PATH`], with no document yet.
     pub fn with_version_a() -> TestCore {
-        let (parts, disk, task_agents) = parts_over_version_a();
+        let (parts, disk, task_agents, history) = parts_over_version_a();
         let protocol = Arc::clone(&parts.protocol);
         let workspace = Arc::clone(&parts.workspace);
         let documents = Arc::clone(&parts.documents);
@@ -94,6 +98,7 @@ impl TestCore {
             documents,
             definitions,
             review,
+            history,
             disk,
             task_agents,
         }
@@ -195,6 +200,13 @@ impl TestCore {
     pub fn read_the_repository(&self) {
         let tell = |what| push_list_read(&self.protocol, what);
         read_the_repository(&self.definitions, tell).unwrap();
+    }
+
+    /// Has the history keep each file that is held as it is on the disk, as the program does when the core starts. Nothing
+    /// that is done here later is kept.
+    pub fn has_the_held_files_kept(&self) {
+        note_the_held_files(&self.history);
+        while record_the_next(&self.history) == Recorded::Done {}
     }
 
     /// Waits until all is told of what was done to `file` and answered so far. Every link that watches then has
@@ -411,7 +423,7 @@ impl TestCore {
 
 /// What a [`TestCore`] is served from, for a test that does something to it before it is served: the
 /// disk holds version A at [`A_PATH`] and the system clock at [`SYSTEM_CLOCK_PATH`].
-pub fn parts_over_version_a() -> (InProcessParts, TestDisk, TaskAgents) {
+pub fn parts_over_version_a() -> (InProcessParts, TestDisk, TaskAgents, Arc<History>) {
     let (workspace, disk, announced) = Workspace::in_memory_announcing();
     disk.write(A_PATH, VERSION_A);
     disk.write(SYSTEM_CLOCK_PATH, SYSTEM_CLOCK);
@@ -430,21 +442,28 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk, TaskAgents) {
         Arc::clone(&documents),
         Arc::clone(&clock) as Arc<_>,
     ));
+    let (history, _, _) = History::in_memory(
+        Arc::clone(&workspace),
+        Arc::clone(&agents),
+        Arc::clone(&documents),
+        Arc::clone(&clock) as Arc<_>,
+    );
+    let history = Arc::new(history);
     let tasks = Arc::new(Tasks::in_memory(
         Arc::clone(&documents),
         Arc::clone(&agents),
         clock,
     ));
-    let protocol = Arc::new(Protocol::in_memory(
+    let protocol = Protocol::in_memory(
         Arc::clone(&workspace),
         Arc::clone(&agents),
         Arc::clone(&documents),
         Arc::clone(&definitions),
         Arc::clone(&review),
         Arc::clone(&tasks),
-    ));
+    );
     let parts = InProcessParts {
-        protocol,
+        protocol: Arc::new(protocol.with_the_history(Arc::clone(&history))),
         workspace,
         documents,
         definitions,
@@ -452,7 +471,7 @@ pub fn parts_over_version_a() -> (InProcessParts, TestDisk, TaskAgents) {
         tasks,
         announced,
     };
-    (parts, disk, TaskAgents { agents, programs })
+    (parts, disk, TaskAgents { agents, programs }, history)
 }
 
 /// The number of the change that a command ended with.

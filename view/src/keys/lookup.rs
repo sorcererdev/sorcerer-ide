@@ -200,7 +200,7 @@ pub fn active_layers<'m>(mapping: &'m Mapping, context: &Context) -> Vec<&'m Lay
         .collect()
 }
 
-/// Whether a layer of `mapping` can be in force while the `panel` is open, which is `review` or `tree`. With none no key
+/// Whether a layer of `mapping` can be in force while the `panel` is open, such as `review`. With none no key
 /// does anything there, and the panel could not be closed. A layer with `panel == closed` is not one.
 pub(crate) fn has_a_layer_for_the_panel(mapping: &Mapping, panel: &str) -> bool {
     let of_the_panel = |test: &&Test| test.context == PANEL;

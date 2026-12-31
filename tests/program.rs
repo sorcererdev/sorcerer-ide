@@ -2213,3 +2213,34 @@ fn a_folder_of_histories_that_is_none_is_said_and_nothing_is_kept() {
          folder. No edit is lost.\n"
     );
 }
+
+/// The first core has written all when it has ended, so the next one has two versions to tell.
+#[test]
+fn a_person_asks_for_the_versions_of_the_definition_on_a_line() {
+    let repository = Repository::with_version_a();
+    let first = repository.serve();
+    now_added(&repository);
+    now_saved_as(&repository, NOW_COMMENTED);
+    repository.run(&["stop"]);
+    first.ended_well();
+    let next = repository.serve();
+    let on_disk = repository.on_disk();
+    let line = 1 + on_disk
+        .lines()
+        .position(|line| line.contains("fn now("))
+        .unwrap();
+
+    let told = repository.run(&["history", &format!("{A_PATH}:{line}")]);
+
+    let rows: Vec<&str> = told.out.lines().collect();
+    assert_eq!(rows.len(), 3, "{told:?}");
+    assert!(rows[0].ends_with(&format!("now of {A_PATH}")), "{rows:?}");
+    assert!(
+        rows[1].contains("Ann") && rows[1].contains("saved"),
+        "{rows:?}"
+    );
+    assert!(rows[1].contains("+1 -0"), "{rows:?}");
+    assert!(rows[2].contains("there when the history began"), "{rows:?}");
+    repository.run(&["stop"]);
+    next.ended_well();
+}

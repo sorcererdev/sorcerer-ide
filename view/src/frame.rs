@@ -151,6 +151,8 @@ pub enum PanelRowIs {
     OldLine,
     /// A line that it put in.
     NewLine,
+    /// A line of a version of a definition that the version before has too.
+    SameLine,
     /// A line of what a task was given for, or of what its agent said.
     OfATask,
 }

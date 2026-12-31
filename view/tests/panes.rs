@@ -308,6 +308,26 @@ fn a_panel_that_opens_after_the_click_closes_too() {
     }
 }
 
+/// The versions of a definition are over the code. The notes have none, so the key does nothing there.
+#[test]
+fn the_history_closes_as_the_notes_get_the_keys() {
+    let mut two = side_by_side("a wish\n");
+    for to_the_notes in ["ctrl-l", "space p"] {
+        two.press("space h");
+        assert!(has_a_panel(&two), "{to_the_notes}");
+
+        two.press_at_once("j tab");
+        two.press(to_the_notes);
+
+        assert_eq!(two.buffers.shown(), Buffer::Notes);
+        assert!(!has_a_panel(&two), "{to_the_notes}");
+        two.press("space h");
+        assert_eq!(two.buffers.shown(), Buffer::Notes);
+        assert!(!has_a_panel(&two), "from the notes");
+        two.press("ctrl-h");
+    }
+}
+
 /// The list of the prompt takes its rows from the pane that has the keys, and from no other.
 #[test]
 fn a_list_opens_in_the_pane_with_the_keys() {

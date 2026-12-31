@@ -15,7 +15,10 @@ impl View {
         let copy = self.document.copy();
         let has_been_read = !copy.name().is_empty();
         let is_of_the_code = self.buffer() == Buffer::Code;
-        is_of_the_code && has_been_read && copy.blocks().is_empty() && !self.has_the_review_open()
+        is_of_the_code
+            && has_been_read
+            && copy.blocks().is_empty()
+            && !self.has_a_panel_over_the_text()
     }
 
     /// The start page, while it shows.

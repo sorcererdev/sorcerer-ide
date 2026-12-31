@@ -35,6 +35,25 @@ impl LocalTime {
         self.at(moment).strftime("%m-%d %H:%M").to_string()
     }
 
+    /// The time at `moment` as it is told at the moment `told`: `today 14:05`, `yesterday 14:05`, then `12-29 14:05`, and
+    /// in another year `2025-12-29 14:05`. The days are those of the person, so 23:59 is `yesterday` two minutes later.
+    pub(crate) fn told_on(self, told: u64, moment: u64) -> String {
+        let (told, at) = (self.at(told).date(), self.at(moment));
+        let day = if at.date() == told {
+            "today".to_string()
+        } else if told
+            .yesterday()
+            .is_ok_and(|yesterday| yesterday == at.date())
+        {
+            "yesterday".to_string()
+        } else if at.year() == told.year() {
+            at.strftime("%m-%d").to_string()
+        } else {
+            at.strftime("%Y-%m-%d").to_string()
+        };
+        format!("{day} {}", self.hour_and_minute(moment))
+    }
+
     /// A moment that no calendar has counts as the start of 1970.
     fn at(self, moment: u64) -> DateTime {
         let seconds = i64::try_from(moment).unwrap_or(0);

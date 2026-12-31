@@ -228,6 +228,7 @@ impl View {
             }
             (Some(Asked::Deleted), reply) => self.take_what_became_of_the_deletion(reply),
             (Some(Asked::Inside), reply) => self.show_what_is_inside(reply),
+            (Some(Asked::History { opening }), reply) => self.show_the_history(opening, reply),
             (Some(Asked::WholeFile(step)), reply) => {
                 self.take_the_answer_about_the_whole_file(step, reply);
             }
