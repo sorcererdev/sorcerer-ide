@@ -109,16 +109,26 @@ pub fn ticket_of(programs: &TestPrograms, program: usize) -> Ticket {
 pub fn in_now(core: &Core, range: Range<usize>, instruction: &str) -> GiveTaskRequest {
     let block: BlockNow = core.block(2);
     GiveTaskRequest {
-        place: PlaceInBlockRequest {
+        place: Some(PlaceInBlockRequest {
             document: DocumentName::main(),
             block: block.number,
             version: HexStart::parse(&block.version.to_string()).unwrap(),
             last_change: block.last_change,
             finding: block.finding,
             range,
-        },
+        }),
         instruction: instruction.to_string(),
         asked: Asked::AChange,
+        about: About::ThePlace,
+    }
+}
+
+/// `instruction`, given where the person's buffer shows no code.
+pub fn at_no_code(asked: Asked, instruction: &str) -> GiveTaskRequest {
+    GiveTaskRequest {
+        place: None,
+        instruction: instruction.to_string(),
+        asked,
         about: About::ThePlace,
     }
 }

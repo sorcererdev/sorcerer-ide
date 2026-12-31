@@ -63,15 +63,15 @@ fn the_page_is_painted_in_the_middle(cx: &mut TestAppContext) {
 
     let painted = last_painted(&window, cx);
     let texts = texts(&painted);
-    // The 12 lines of the page and the status row.
-    assert_eq!(texts.len(), 13);
+    // The 13 lines of the page and the status row.
+    assert_eq!(texts.len(), 14);
     assert_eq!(texts[6], GREETING);
-    assert_eq!(texts[12], "main  no blocks");
+    assert_eq!(texts[13], "main  no blocks");
     assert_eq!(painted.cursor, None);
 
     let letter = letter_width(&window, cx);
     let left = left_edge(&window, cx);
-    let right = px(800.) - left - letter * 40.;
+    let right = px(800.) - left - letter * 41.;
     assert!((left - right).abs() < letter, "{left} {right}");
 }
 

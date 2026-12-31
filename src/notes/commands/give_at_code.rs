@@ -17,6 +17,7 @@ use crate::workspace::{Author, Refusal};
 ///
 /// `make now monotonic`, given in `now` as task 3, is `- [~3] make now monotonic  @ src/clock.rs:35` there, and a question
 /// has the mark `- [?~3]`. So its end is written below that line, as for one that was given in the notes.
+/// Given where the buffer shows no code it is `- [~3] show me the clock`, as a line that the person wrote there is.
 ///
 /// Where there is no file of the notes none is made, and the task has no line. It has none either where that could not be
 /// written, as when the file was changed on the disk: the agent works all the same. A refusal is always of the task itself.
@@ -52,6 +53,7 @@ fn its_line(task: &Task) -> String {
         },
         state: NoteState::Given(task.number.0),
     };
-    let place = place_in_the_code(task.place.file.as_str(), task.place.lines.0);
-    line_given_at_the_code(mark, &task.instruction, &place)
+    let place = task.place.as_ref();
+    let place = place.map(|place| place_in_the_code(place.file.as_str(), place.lines.0));
+    line_given_at_the_code(mark, &task.instruction, place.as_deref())
 }

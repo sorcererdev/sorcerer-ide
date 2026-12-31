@@ -1160,13 +1160,16 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
 
 - **`tasks`** holds the tasks of this run of the core, behind a lock of its own: the newest 20, and each one that is at
   work. They are in no store: the changes that agents made stay in `review`, under the name of the task. A task has the
-  place that it was given at, the instruction, the state, the agent's last words (8 KiB at most) and its session.
+  place that it was given at, if there was one, the instruction, the state, the agent's last words (8 KiB at most) and its
+  session.
 - **`give_task`** finds the place (`place_in_block` of `documents`), takes one of 4 slots, which gives the number, asks
   `agents` for a ticket and starts the program. A refusal or a panic on the way gives the slot and the ticket back, and
   there was no task: it is in the list only once its program was started. The number is not used again. A stop that
   comes while the program is being started is kept, and sent right after. The program is told how to work, the file, the
   lines and the definition, and then the instruction. No text of the code is sent, as the agent reads it with its tools,
   and it never begins with the person's words, which could be a command of the program.
+- **A task may be given at no code**, from the start page. It has no place then (`place` is `None`), and its agent is told
+  that in the place of the file and the lines.
 - **A task asks for a change or for an answer** (`Asked`). For an answer the program gets the tools that change no file
   and take nothing away: those that read, `blocks` and `add_blocks` (`Tool::READING`). It is told to change no file, and to
   show the code that its answer speaks of. The flags of a program are not relied on: the ticket has the tools too
@@ -1191,6 +1194,10 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   `forget_task {task}` are requests. The first is answered with the task, the second with `task_stopping`, as the end comes
   later. No tool and no command of the command line gives a task: only a person does, in a window. A group of `to_review`
   has the number of its task, if its one agent is a task's session of this run.
+- **`give_at_no_code {asked, instruction}`** gives a task (`a_change`) or a question (`an_answer`) with no place. It is a
+  request of its own, so that an older core refuses it in the words that a window knows. A task with no place has the empty
+  `file` and the `lines` 0 and 0 on the wire, and not none: an older window reads no list of the tasks in which one lacks
+  them.
 - **Every window is told of the tasks.** The push `{"push":"tasks","working":1,"tasks":[…]}` has the whole list and goes to
   every connection that watches, whichever document it watches. The thread `pass_tasks_on` of `src/main.rs` calls
   `push_tasks` after each news. A new `watch` has the list pushed only when there are tasks, so a window begins each
@@ -1228,7 +1235,8 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   notes, with where it was asked: `- [?~3] why now  @ src/clock.rs:35`. Further lines of the instruction stand below it with
   two blanks before them. The line has a line end before it and one behind it, also in empty notes, which then begin with a
   blank line. So no cursor and no answer that waits at the end of the notes comes to stand in it. Where there is no notes
-  file it makes none, and the answer is with the task alone.
+  file it makes none, and the answer is with the task alone. What was given at no code has no place behind it,
+  `- [~3] show me the clock`, and is from then on as a line that the person wrote there.
 - **A task says whether its line stands in the notes** (`say_it_is_noted`, `noted` on the wire). Both commands say it once the
   mark is written, and never before. A line that had the same number from an earlier run of the core is opened again in the
   edit that writes the new one, so it never gets the answer of another task.
@@ -1580,7 +1588,8 @@ for the view's tests); the core never names them.
   put a mark in as typed text. `give_line` sends the line of the cursor and waits only until the core has started the agent;
   the number and the answer come as changes of the text, like any other. On a task that is done it hands `code_of_task` to
   the view of the code, which goes to the first change to review that the task's agent made. Where there is none, a task or a
-  question that was given in the code leads to the place it was given at.
+  question that was given in the code leads to the place it was given at. Any other task leads to the first block that its
+  agent brought and that is still shown, and a question with no place in the code says that its answer is below it.
 
   **A question is asked in the code as a task is given there.** `ask_question` opens the prompt of `give_task` with another
   label, and its agent has only the tools that read. As nothing in the code shows that such a question is over, the status
@@ -1641,11 +1650,16 @@ for the view's tests); the core never names them.
   What is typed after `d /` or `d space n` is for the line. Run as commands it would change the code.
 
   **An empty document has a start page.** It is `Frame::start_page` (`start_page.rs`: a drawing with stars, a greeting
-  and four keys), and there are no rows and no cursor beside it. It shows while the document has been read and has no
+  and five keys), and there are no rows and no cursor beside it. It shows while the document has been read and has no
   block, but not behind a panel (`view/starting.rs`), so nothing opens it and nothing closes it. Its keys are those that
-  the mapping in force has for the four actions when nothing has been pressed, or `:find_file` where there is none. Where
+  the mapping in force has for the five actions when nothing has been pressed, or `:find_file` where there is none. Where
   it stands follows from the height of the window alone: a list that opens covers its end and does not move it. A
   window too low for all of it has it without the drawing.
+
+  **On the start page an instruction is about no code** (`AboutWhat::NoCode`). `give_task` and `ask_question` open the
+  same prompt there, `task: ` or `question: `, and `prompt_accept` sends `give_at_no_code`. It stays about no code when a
+  block comes while it is typed. The page stays until the first block is there, whose first letter has the cursor then.
+  With blocks and no cursor in them there is still nothing to give a task for.
 
   **Deleting a definition is a question that one key answers.** `delete_definition` asks the core for the definition
   at the first cursor (`view/deleting.rs`). A file that is still being read, or a text that is not there any more, is

@@ -23,8 +23,8 @@ use crate::workspace::SessionNumber;
 /// What the caller asks `give_task` to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GiveTaskRequest {
-    /// The cursor or the selection where the task is given.
-    pub place: PlaceInBlockRequest,
+    /// The cursor or the selection where the task is given. `None` where the person's buffer shows no code.
+    pub place: Option<PlaceInBlockRequest>,
     /// What the person typed. It is not told from other text: a dash or a quote in it is a letter like any other.
     pub instruction: String,
     pub asked: Asked,
@@ -34,7 +34,7 @@ pub struct GiveTaskRequest {
 /// What the agent is told of beside the instruction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum About {
-    /// The file, the lines and the definition of the place.
+    /// The file, the lines and the definition of the place, or that there is none.
     ThePlace,
     /// These notes, and not where they are: no tool of an agent gives their file.
     TheNotesAbove(String),
@@ -42,7 +42,7 @@ pub enum About {
 
 /// The `give_task` command: starts one agent on one instruction, and gives the task.
 ///
-/// 1. Find the place in its file.
+/// 1. Find the place in its file, if the task is given at one.
 /// 2. Take one of the 4 slots, and a ticket by which the core will know the agent's session.
 /// 3. Start the program, with no lock held. What it says is kept with the task from then on.
 ///
@@ -51,19 +51,32 @@ pub enum About {
 /// leads here.
 pub fn give_task(tasks: &Tasks, request: &GiveTaskRequest) -> Result<Task, TasksRefusal> {
     let instruction = Instruction::read(&request.instruction)?;
-    let place = place_in_block(&tasks.documents, &request.place)?;
-    let given_at = if request.place.range.is_empty() {
-        GivenAt::TheCursor
-    } else {
-        GivenAt::ASelection
-    };
-    let told = match &request.about {
-        About::ThePlace => instruction.with_its_place(request.asked, &place, given_at),
-        About::TheNotesAbove(notes) => instruction.with_the_notes(request.asked, notes),
-    };
+    let asked_at = request.place.as_ref();
+    let place = asked_at.map(|at| place_in_block(&tasks.documents, at));
+    let place = place.transpose()?;
+    let told = told_to_the_agent(&instruction, request, place.as_ref());
     let slot = Slot::taken(tasks, &instruction, request.asked, place)?;
     let program = slot.start(told, tasks.tools.to_do(request.asked))?;
     slot.show(program)
+}
+
+fn told_to_the_agent(
+    instruction: &Instruction,
+    request: &GiveTaskRequest,
+    place: Option<&PlaceInFile>,
+) -> String {
+    let asked = request.asked;
+    let is_selected = |at: &PlaceInBlockRequest| !at.range.is_empty();
+    let given_at = if request.place.as_ref().is_some_and(is_selected) {
+        GivenAt::ASelection
+    } else {
+        GivenAt::TheCursor
+    };
+    match (&request.about, place) {
+        (About::TheNotesAbove(notes), _) => instruction.with_the_notes(asked, notes),
+        (About::ThePlace, Some(place)) => instruction.with_its_place(asked, place, given_at),
+        (About::ThePlace, None) => instruction.with_no_place(asked),
+    }
 }
 
 /// A slot that is taken for a task, and its ticket. Dropping it before `show` gives both back, a panic included.
@@ -85,7 +98,7 @@ impl<'a> Slot<'a> {
         tasks: &'a Tasks,
         instruction: &Instruction,
         asked: Asked,
-        place: PlaceInFile,
+        place: Option<PlaceInFile>,
     ) -> Result<Slot<'a>, TasksRefusal> {
         let title = instruction.title();
         let given_at = tasks.clock.now();

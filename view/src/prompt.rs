@@ -6,7 +6,7 @@ use sorcerer_ide::protocol::messages::{WireNodeToAdd, WireWhat};
 
 use crate::actions::action::Action;
 use crate::choosing::{Accepted, Choosing};
-use crate::code_of_a_task::CodeOfATask;
+use crate::code_of_a_task::{AboutWhat, CodeOfATask};
 use crate::finding::{Finding, WhatWasFound};
 use crate::frame::Choices;
 use crate::keys::mapping::Mapping;
@@ -34,8 +34,8 @@ enum AsksFor {
     AText,
     /// A line of the document. Its list is no part of the prompt, as it follows from the text of the document.
     ALine,
-    /// An instruction for an agent, about this code. `None` once the code is gone.
-    ATask(WantedOfAnAgent, Option<CodeOfATask>),
+    /// An instruction for an agent, and what it is about.
+    ATask(WantedOfAnAgent, AboutWhat),
     /// The path of a file to make.
     ANewFile,
 }
@@ -80,11 +80,11 @@ impl Prompt {
         }
     }
 
-    /// The prompt whose line is an instruction for an agent, about `code`. Nothing is typed yet.
-    pub(crate) fn for_a_task(asked: WantedOfAnAgent, code: CodeOfATask) -> Prompt {
+    /// The prompt whose line is an instruction for an agent, `about` some code or none. Nothing is typed yet.
+    pub(crate) fn for_a_task(asked: WantedOfAnAgent, about: AboutWhat) -> Prompt {
         Prompt {
             line: String::new(),
-            asks_for: AsksFor::ATask(asked, Some(code)),
+            asks_for: AsksFor::ATask(asked, about),
         }
     }
 
@@ -180,9 +180,14 @@ impl Prompt {
     /// The code that a task is given for. `None` when it is gone, and where the line asks for something else.
     pub(crate) fn code_of_the_task(&self) -> Option<&CodeOfATask> {
         match &self.asks_for {
-            AsksFor::ATask(_, code) => code.as_ref(),
+            AsksFor::ATask(_, AboutWhat::ThisCode(code)) => Some(code),
             _ => None,
         }
+    }
+
+    /// Whether the line is an instruction that was begun where no code was shown.
+    pub(crate) fn is_about_no_code(&self) -> bool {
+        matches!(self.asks_for, AsksFor::ATask(_, AboutWhat::NoCode))
     }
 
     /// The prompt with the code of its task as `changed` has it. One for anything else is as it was, and code that is
@@ -192,7 +197,10 @@ impl Prompt {
         changed: impl FnOnce(CodeOfATask) -> Option<CodeOfATask>,
     ) -> Prompt {
         let asks_for = match self.asks_for {
-            AsksFor::ATask(asked, code) => AsksFor::ATask(asked, code.and_then(changed)),
+            AsksFor::ATask(asked, AboutWhat::ThisCode(code)) => {
+                let code = changed(code).map_or(AboutWhat::CodeThatIsGone, AboutWhat::ThisCode);
+                AsksFor::ATask(asked, code)
+            }
             other => other,
         };
         Prompt { asks_for, ..self }

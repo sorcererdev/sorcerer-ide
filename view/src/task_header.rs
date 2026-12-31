@@ -7,6 +7,7 @@ use crate::columns::{cut_at_the_end, cut_in_the_middle};
 use crate::local_time::LocalTime;
 use crate::question::lines_text;
 use crate::selections::row_starts::Room;
+use crate::tasks::given_for;
 
 /// The most columns of the title and of the words in a header. A window of the size it opens with has about 120
 /// columns.
@@ -122,9 +123,11 @@ fn first_words(words: &str) -> Option<String> {
 /// Where and when the task was given, the whole instruction, and all the words, each line as wide as a window can show.
 fn lines_below(task: &WireTask, time: LocalTime) -> Vec<String> {
     let given = time.hour_and_minute(task.given_at);
-    let lines = lines_text(task.lines);
-    let file = cut_in_the_middle(&task.file, MOST_OF_A_PATH);
-    let mut below = vec![format!("given at {given} for {lines} of {file}:")];
+    let place = given_for(task).map_or_else(String::new, |(file, lines)| {
+        let file = cut_in_the_middle(file, MOST_OF_A_PATH);
+        format!(" for {} of {file}", lines_text(lines))
+    });
+    let mut below = vec![format!("given at {given}{place}:")];
     below.extend(wrapped(&task.instruction));
     if !task.words.trim().is_empty() {
         below.push("it said:".to_string());

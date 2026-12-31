@@ -18,7 +18,7 @@ use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use sorcerer_ide::workspace::{Author, Event};
 use std::thread;
 use support::notes_core::{NOTES, NotesCore, notes_over};
-use support::task_core::{TaskCore, answers, in_now};
+use support::task_core::{TaskCore, answers, at_no_code, in_now};
 
 const QUESTION: &str = "The clock is read twice.\n\n- [?] who reads it?\n  and when?\nMore.\n";
 
@@ -369,6 +369,50 @@ fn a_question_at_the_code_is_for_the_tools_that_read() {
     );
     let told = core.tasks.programs.started()[0].input.clone();
     assert!(told.contains("- file: a.md"), "{told}");
+}
+
+/// Its line has no place behind it, and is as one that the person wrote in the notes.
+#[test]
+fn what_is_given_at_no_code_stands_in_the_notes_with_no_place() {
+    let core = NotesCore::with("a wish\n");
+    let task = give_at_code(
+        &core.notes,
+        &at_no_code(Asked::AChange, "show me the clock"),
+    )
+    .unwrap();
+    core.tasks.core.follow();
+    assert_eq!((task.number.0, task.noted), (1, Noted::Yes));
+    give_at_code(&core.notes, &at_no_code(Asked::AnAnswer, "why\nso?")).unwrap();
+    core.tasks.core.follow();
+    let written = "a wish\n- [~1] show me the clock\n- [?~2] why\n  so?\n";
+    assert_eq!(core.text(), written);
+    assert_eq!(
+        may_the_agent_call(&core, 1, "replace_node"),
+        Permission::Refused
+    );
+
+    core.is_answered(0, "It is there.");
+    let written = "a wish\n- [x1] show me the clock\n  It is there.\n- [?~2] why\n  so?\n";
+    assert_eq!(core.text(), written);
+}
+
+/// Stopped, it is open, and the key that gives a line gives it as any other.
+#[test]
+fn a_line_that_was_given_at_no_code_is_given_again() {
+    let core = NotesCore::with("");
+    let task = give_at_code(
+        &core.notes,
+        &at_no_code(Asked::AChange, "show me the clock"),
+    )
+    .unwrap();
+    core.tasks.core.follow();
+    core.tasks.stops(task.number.0).unwrap();
+    core.writes_the_ends();
+    assert_eq!(core.text(), "\n- [ ] show me the clock\n");
+
+    core.gives("show me");
+
+    assert_eq!(core.text(), "\n- [~2] show me the clock\n");
 }
 
 /// The last line of the notes has no line end, and stays the line that it is.

@@ -19,10 +19,10 @@ use sorcerer_ide::tasks::commands::stop_every_task::stop_every_task;
 use sorcerer_ide::tasks::commands::stop_task::stop_task;
 use sorcerer_ide::tasks::commands::wait_for_news::wait_for_news;
 use sorcerer_ide::tasks::queries::tasks_now::tasks_now;
-use sorcerer_ide::tasks::{State, TaskNumber, TasksRefusal, Why};
+use sorcerer_ide::tasks::{Asked, State, TaskNumber, TasksRefusal, Why};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::{Author, FilePath, TextEdit, TimeOfTheVersion, short_id};
-use support::task_core::{TaskCore, answers, calls, connects, in_now, says};
+use support::task_core::{TaskCore, answers, at_no_code, calls, connects, in_now, says};
 use support::{A_PATH, VERSION_A, review_over};
 
 const NODES: &str = "mcp__sorcerer__nodes";
@@ -43,7 +43,7 @@ fn a_task_that_works_and_is_done() {
 
     assert_eq!(given.number, TaskNumber(1));
     assert_eq!(given.title, "make now monotonic");
-    assert_eq!(given.place.lines, (35, 37));
+    assert_eq!(given.place.as_ref().unwrap().lines, (35, 37));
     assert_eq!(given.given_at, UNIX_EPOCH + Duration::from_secs(1_000));
     assert_eq!((&given.state, given.session), (&State::Starting, None));
     assert_eq!(core.now(), [given]);
@@ -78,7 +78,8 @@ fn what_the_agent_is_told() {
         .into_iter()
         .map(|it| it.input)
         .collect();
-    let node = short_id(&core.task(1).place.definition.unwrap().node);
+    let definition = core.task(1).place.unwrap().definition.unwrap();
+    let node = short_id(&definition.node);
     let place = format!("- file: {A_PATH}\n- lines: 35-37\n- definition: fn now, node {node}\n");
     assert!(told[0].starts_with("You work on one task"), "{}", told[0]);
     let how_to_find = "find code with `search` and `find`";
@@ -181,12 +182,31 @@ fn the_ticket_of_a_refused_start_is_no_good() {
 fn a_place_that_is_gone_starts_nothing() {
     let core = TaskCore::new();
     let mut request = in_now(&core.core, 44..44, "x");
-    request.place.block = sorcerer_ide::documents::BlockNumber(9);
-    let block = request.place.block;
+    let block = sorcerer_ide::documents::BlockNumber(9);
+    request.place.as_mut().unwrap().block = block;
     let refused = give_task(&core.tasks, &request);
     let no_block = DocumentsRefusal::NoSuchBlock { block };
     assert_eq!(refused, Err(no_block.into()));
     assert_eq!(core.programs.started(), []);
+}
+
+/// The buffer is empty, so there is no block to name. The agent is told that, and works as any other.
+#[test]
+fn a_task_at_no_code_is_given_and_told_so() {
+    let core = TaskCore::new();
+    let request = at_no_code(Asked::AChange, "show me the clock");
+    let given = give_task(&core.tasks, &request).unwrap();
+
+    assert_eq!((given.number, given.place), (TaskNumber(1), None));
+    let told = &core.programs.started()[0].input;
+    let end = "Where the task was given:\n- at no code: the person's buffer showed none\n\nThe task:\nshow me the clock\n";
+    assert!(told.ends_with(end), "{told}");
+    assert!(!told.contains("- file: "), "{told}");
+
+    core.connects(0);
+    core.programs.prints(0, answers("It is there."));
+    core.programs.ends(0);
+    assert_eq!(core.task(1).state, State::Done);
 }
 
 /// The person stops it before the start of its program has returned. No lock is held during the start, or this would hang.

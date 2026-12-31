@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use sorcerer_ide::protocol::messages::{
     Request, WireBlock, WireHunk, WireNode, WireNodeToAdd, WirePlace, WireReviewGroup,
-    WireReviewRow, WireRowIs, WireRowSeen, WireTask,
+    WireReviewRow, WireRowIs, WireRowSeen,
 };
 
 use crate::choosing::WHOLE_FILE;
@@ -182,12 +182,21 @@ fn lines_of_its_definition(row: &WireReviewRow) -> Option<(usize, usize)> {
 }
 
 impl PlaceInAFile {
-    /// Where `task` was given, by the lines of the file as it was then.
-    pub(crate) fn where_it_was_given(task: &WireTask) -> PlaceInAFile {
+    /// Where a task was given for these `lines` of `file`, as the file was then.
+    pub(crate) fn where_a_task_was_given(file: &str, lines: (usize, usize)) -> PlaceInAFile {
         PlaceInAFile {
-            file: task.file.clone(),
-            line: task.lines.0,
-            definition: Some(task.lines),
+            file: file.to_string(),
+            line: lines.0,
+            definition: Some(lines),
+        }
+    }
+
+    /// The first line of `block`.
+    pub(crate) fn first_line_of(block: &WireBlock) -> PlaceInAFile {
+        PlaceInAFile {
+            file: block.file.clone(),
+            line: block.lines.0,
+            definition: None,
         }
     }
 

@@ -48,6 +48,7 @@ pub(super) fn start_keys(mapping: &Mapping) -> Vec<StartKey> {
     let what_begins = [
         ("find_definition", "find a definition"),
         ("find_file", "open a file"),
+        ("give_task", "ask an agent for code"),
         ("new_file", "make a new file"),
         ("show_keys", "all keys"),
     ];

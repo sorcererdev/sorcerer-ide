@@ -16,7 +16,7 @@ const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 const AT: &str = "pub fn at(time: SystemTime) -> Self {";
 
 /// The picture of the design, without the blanks that all its lines begin with.
-const PICTURE: [&str; 12] = [
+const PICTURE: [&str; 13] = [
     "       .        *",
     "  *         .          .",
     "       /\\",
@@ -27,6 +27,7 @@ const PICTURE: [&str; 12] = [
     "",
     "         space a    find a definition",
     "         space f    open a file",
+    "         space t    ask an agent for code",
     "         space n    make a new file",
     "         space ?    all keys",
 ];
@@ -72,8 +73,8 @@ fn an_empty_document_shows_the_page() {
 
     assert_only_the_page(&view.frame());
     assert_eq!(texts(&page(&view)), PICTURE);
-    assert_eq!(page(&view).first_row, 4);
-    assert_eq!(page(&view).width, 40);
+    assert_eq!(page(&view).first_row, 3);
+    assert_eq!(page(&view).width, 41);
     assert_eq!(view.frame().status, "main  no blocks");
 }
 
@@ -123,18 +124,18 @@ fn the_keys_are_those_of_the_persons_mapping() {
     );
 }
 
-/// The whole page has 12 lines, and 6 without the drawing.
+/// The whole page has 13 lines, and 7 without the drawing.
 #[test]
 fn a_low_window_has_no_drawing() {
-    let whole = page(&empty_view(BUILT_IN, 12));
-    assert_eq!((whole.first_row, whole.lines.len()), (0, 12));
+    let whole = page(&empty_view(BUILT_IN, 13));
+    assert_eq!((whole.first_row, whole.lines.len()), (0, 13));
 
-    let low = page(&empty_view(BUILT_IN, 11));
+    let low = page(&empty_view(BUILT_IN, 12));
     let without_the_drawing = PICTURE[6..].iter().map(|line| line.trim_start());
     assert_eq!(texts(&low), without_the_drawing.collect::<Vec<_>>());
     assert_eq!(low.first_row, 2);
 
-    for rows in 0..6 {
+    for rows in 0..7 {
         let cut = page(&empty_view(BUILT_IN, rows));
         assert_eq!((cut.first_row, cut.lines.len()), (0, rows));
     }
@@ -189,14 +190,14 @@ fn the_page_does_not_move_under_a_list() {
     let mut view = empty_view(BUILT_IN, 24);
     let at_first = page(&view);
 
-    // The page begins on row 7 of the 24. Under the whole list of keys there is nothing left of it.
+    // The page begins on the sixth row of the 24. Under the whole list of keys there is nothing left of it.
 
     for (keys, lines_left) in [
-        ("space", 1),
-        ("escape", 12),
+        ("space", 2),
+        ("escape", 13),
         ("space ?", 0),
-        ("space ?", 12),
-        (":", 12),
+        ("space ?", 13),
+        (":", 13),
     ] {
         press(&mut view, keys);
         if let Some(wait) = view.wait_wanted() {
@@ -206,7 +207,7 @@ fn the_page_does_not_move_under_a_list() {
         let now = page(&view);
         assert_eq!(
             (now.first_row, now.width),
-            (at_first.first_row, 40),
+            (at_first.first_row, 41),
             "{keys}"
         );
         assert_eq!(now.lines, at_first.lines[..lines_left], "{keys}");
@@ -224,7 +225,7 @@ fn a_list_does_not_take_the_drawing_away() {
     let choices = desk.view.frame().choices.expect("the list is open");
     assert!(!choices.rows.is_empty());
     let now = page(&desk.view);
-    assert_eq!((now.first_row, now.width), (at_first.first_row, 40));
+    assert_eq!((now.first_row, now.width), (at_first.first_row, 41));
     assert!(at_first.lines.starts_with(&now.lines));
 }
 
@@ -274,16 +275,14 @@ fn nothing_else_does_anything_on_it() {
 }
 
 #[test]
-fn space_t_and_space_d_say_that_they_cannot_run() {
-    for keys in ["space t", "space d"] {
-        let mut view = empty_view(BUILT_IN, 20);
+fn space_d_says_that_it_cannot_run() {
+    let mut view = empty_view(BUILT_IN, 20);
 
-        press(&mut view, keys);
+    press(&mut view, "space d");
 
-        let frame = view.frame();
-        assert!(frame.status.ends_with("cannot run now"), "{}", frame.status);
-        assert_only_the_page(&frame);
-    }
+    let frame = view.frame();
+    assert!(frame.status.ends_with("cannot run now"), "{}", frame.status);
+    assert_only_the_page(&frame);
 }
 
 #[test]
@@ -382,7 +381,7 @@ fn a_step_asks_the_core_for_nothing_and_ends_nothing() {
         ..view.frame()
     };
     // A sequence that has begun, a line with something in it, and a notice.
-    for keys in ["space", ": w", "space t"] {
+    for keys in ["space", ": w", "space d"] {
         let mut view = empty_view(BUILT_IN, 20);
         press(&mut view, keys);
         let (before, begun) = (but_the_page(&view), view.pending_keys());

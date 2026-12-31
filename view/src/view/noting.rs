@@ -10,10 +10,10 @@ use sorcerer_ide::protocol::messages::{WireBlock, WireReviewGroup, WireTask};
 use crate::actions::action::{Action, AgentAction, PaneAction};
 use crate::actions::row::Ran;
 use crate::actions::typing::Typing;
-use crate::out_of_date::why_out_of_date;
+use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::prompt::WantedOfAnAgent;
 use crate::review_step::{Decision, LineToGive, PlaceInAFile, ReviewStep};
-use crate::tasks::is_over;
+use crate::tasks::{given_for, is_over};
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 
@@ -108,14 +108,15 @@ impl View {
     }
 
     /// Where `enter` leads on the done line of `task`, whose text is `asked`. A question of the notes changed nothing and
-    /// has no place in the code. One that was asked in the code has.
+    /// has no place in the code, and neither has one that was asked where no code was shown. One that was asked in the code
+    /// has.
     fn what_came_of(&self, task: u64, kind: NoteKind, asked: &str) -> Result<WhatToDo, String> {
         match (self.known_task(task, asked), kind) {
-            (Some(known), NoteKind::Question) if known.file == NOTES_FILE => {
-                Err(ANSWERED_ALREADY.to_string())
+            (Some(known), NoteKind::Question) if code_given_for(known).is_some() => {
+                Ok(WhatToDo::ShowItsCode(task))
             }
-            (Some(_), _) => Ok(WhatToDo::ShowItsCode(task)),
-            (None, NoteKind::Question) => Err(ANSWERED_ALREADY.to_string()),
+            (_, NoteKind::Question) => Err(ANSWERED_ALREADY.to_string()),
+            (Some(_), NoteKind::Task) => Ok(WhatToDo::ShowItsCode(task)),
             (None, NoteKind::Task) => Err(NOT_KNOWN_ANY_MORE.to_string()),
         }
     }
@@ -137,12 +138,12 @@ impl View {
     /// Task `number` of this run of the core, if it is the one that the line with the text `asked` was given as. Another
     /// run gave the same numbers to other lines.
     fn known_task(&self, number: u64, asked: &str) -> Option<&WireTask> {
-        let is_the_same = |task: &&WireTask| {
-            if task.file == NOTES_FILE {
-                task.instruction.starts_with(asked.trim())
-            } else {
-                has_the_title_and_the_place(asked, task)
+        let is_the_same = |task: &&WireTask| match code_given_for(task) {
+            Some((file, lines)) => {
+                let place = place_in_the_code(file, lines.0);
+                has_the_title_and_the_place(asked, &task.title, &place)
             }
+            None => task.instruction.trim_start().starts_with(asked.trim()),
         };
         self.task_of_the_notes(number).filter(is_the_same)
     }
@@ -163,7 +164,8 @@ impl View {
     }
 
     /// Goes to the first change of `task` in `groups`, the list as it is now. What its agent wrote into the notes is no
-    /// code. Where it has left none, a task that was given in the code leads to the place it was given at.
+    /// code. Where it has left none, a task that was given in the code leads to the place it was given at, and any other to
+    /// the first block that its agent brought.
     pub(super) fn go_to_the_code_of(&mut self, task: u64, groups: &[WireReviewGroup]) {
         let of_the_task = groups.iter().filter(|group| group.task == Some(task));
         let mut rows = of_the_task.flat_map(|group| &group.rows);
@@ -171,17 +173,36 @@ impl View {
             return self.go_to_where_it_is_now(row, groups);
         }
         let mut listed = self.tasks.listed().iter();
-        let given = listed.find(|other| other.number == task && other.file != NOTES_FILE);
-        match given.map(PlaceInAFile::where_it_was_given) {
+        let given = listed
+            .find(|other| other.number == task)
+            .and_then(code_given_for)
+            .map(|(file, lines)| PlaceInAFile::where_a_task_was_given(file, lines));
+        match given.or_else(|| self.first_code_brought_for(task)) {
             Some(place) => self.go_to_the_place(place),
             None => self.stop_reviewing_saying(format!("task {task} has left nothing to review")),
         }
     }
+
+    /// The beginning of the first block that the agent of `task` brought and that is still shown.
+    fn first_code_brought_for(&self, task: u64) -> Option<PlaceInAFile> {
+        let its_agent_brought = |block: &&WireBlock| {
+            let brought = block.brought.as_deref();
+            brought.is_some_and(|brought| brought.task == Some(task)) && is_up_to_date(block)
+        };
+        let block = self.blocks().iter().find(its_agent_brought)?;
+        Some(PlaceInAFile::first_line_of(block))
+    }
 }
 
-/// Whether `asked`, the text of a line, is that of `task`, which was given in the code: `read it once  @ src/a.rs:35`. The
+/// Whether `asked`, the text of a line, is that of a task with this `title` that was given at `place` in the code:
+/// `read it once  @ src/a.rs:35` for `read it once` and `@ src/a.rs:35`. The
 /// title has no control character, so a tab does not count.
-fn has_the_title_and_the_place(asked: &str, task: &WireTask) -> bool {
-    let place = place_in_the_code(&task.file, task.lines.0);
-    asked.replace('\t', "").starts_with(&task.title) && asked.contains(&place)
+fn has_the_title_and_the_place(asked: &str, title: &str, place: &str) -> bool {
+    asked.replace('\t', "").starts_with(title) && asked.contains(place)
+}
+
+/// The file and the lines of the code that `task` was given for. `None` for one of the notes, and for one that was given
+/// where no code was shown.
+fn code_given_for(task: &WireTask) -> Option<(&str, (usize, usize))> {
+    given_for(task).filter(|(file, _)| *file != NOTES_FILE)
 }

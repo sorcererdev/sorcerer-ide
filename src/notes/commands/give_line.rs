@@ -88,7 +88,7 @@ impl Found {
 
     fn its_task(&self, request: &GiveLineRequest) -> GiveTaskRequest {
         GiveTaskRequest {
-            place: request.place.clone(),
+            place: Some(request.place.clone()),
             instruction: self.line.text.clone(),
             asked: match self.line.mark.kind {
                 NoteKind::Question => Asked::AnAnswer,
@@ -113,7 +113,13 @@ fn refuse_one_that_is_not_open(notes: &Notes, found: &Found) -> Result<(), Notes
 
 fn is_at_work(notes: &Notes, file: &FilePath, task: u64) -> bool {
     let tasks = tasks_now(&notes.tasks);
-    let of_the_notes = |other: &Task| other.noted == Noted::Yes || other.place.file == *file;
+    let is_given_there = |other: &Task| {
+        other
+            .place
+            .as_ref()
+            .is_some_and(|place| place.file == *file)
+    };
+    let of_the_notes = |other: &Task| other.noted == Noted::Yes || is_given_there(other);
     let found = tasks
         .iter()
         .find(|other| other.number.0 == task && of_the_notes(other));

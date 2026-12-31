@@ -261,7 +261,9 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   as the last line of your notes too, with its place: `- [?~3] why now  @ src/clock.rs:35`. The status row says when the
   answer to a question is there. `enter` on such a line, once it is done, goes to what was changed, or else to that place.
   If you never opened your notes there are none, and `space r` has the answer.
-
+- On the start page, where no code is shown, `space t` and `space q` are about none: type `show me the code of the start
+  page` and the agent brings the blocks. One `u` takes them all back. Its line in your notes has no place, and `enter` on
+  it, once the task is done, goes to what the agent changed, or else to the first block that it brought.
 
 These keys work outside typing. `u` after `space x` or `space d` brings the block back, and after `space X` all of them,
 but for one that is not found in its file by then. A block that is not found in

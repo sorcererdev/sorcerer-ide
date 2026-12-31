@@ -1,13 +1,14 @@
 //! Giving an agent a task: the prompt for the instruction, the code that it is about, and what the core answers.
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Reply, Request, WireBlock, WireBlockChange, WireDefinition, WireRefusal, WireTask,
+    Answer, Reply, Request, WireAsked, WireBlock, WireBlockChange, WireDefinition, WireRefusal,
+    WireTask,
 };
 
 use crate::actions::action::{Action, AgentAction};
 use crate::actions::row::Ran;
 use crate::actions::run::cannot_run_text;
-use crate::code_of_a_task::CodeOfATask;
+use crate::code_of_a_task::{AboutWhat, CodeOfATask};
 use crate::copy::DocumentCopy;
 use crate::frame::{Choice, Choices};
 use crate::out_of_date::why_out_of_date;
@@ -84,15 +85,22 @@ impl View {
             return Ran::PausesAndRunsAgain;
         }
         self.drop_what_waits();
-        let Some(code) = self.code_at_hand() else {
+        let Some(about) = self.what_is_at_hand() else {
             self.give_notice(cannot_run_text(&match wanted {
                 WantedOfAnAgent::AChange => Action::GiveTask,
                 WantedOfAnAgent::AnAnswer => Action::Agent(AgentAction::AskQuestion),
             }));
             return Ran::GivesUp;
         };
-        self.set_prompt(Some(Prompt::for_a_task(wanted, code)));
+        self.set_prompt(Some(Prompt::for_a_task(wanted, about)));
         Ran::GoesOn
+    }
+
+    /// The code at hand, or on the start page none. `None` where nobody can say: the document is not read yet, or no block
+    /// has a cursor.
+    fn what_is_at_hand(&self) -> Option<AboutWhat> {
+        let code = self.code_at_hand().map(AboutWhat::ThisCode);
+        code.or_else(|| self.shows_the_start_page().then_some(AboutWhat::NoCode))
     }
 
     /// What the first selection covers in the block that it begins in, or the place of the cursor.
@@ -119,6 +127,7 @@ impl View {
     pub(super) fn choices_of_a_task(&self) -> Option<Choices> {
         let prompt = self.prompt()?;
         let label = match prompt.asked()? {
+            WantedOfAnAgent::AChange if prompt.is_about_no_code() => "task: ".to_string(),
             WantedOfAnAgent::AChange => format!("task for {}: ", self.code_text(prompt)),
             WantedOfAnAgent::AnAnswer => "question: ".to_string(),
         };
@@ -198,6 +207,9 @@ impl View {
 
     /// The request for `what`, about the code where it is now, or why there is none.
     fn request_about_the_task(&self, what: AboutATask) -> Result<Request, String> {
+        if let (AboutATask::Give, Some(request)) = (what, self.request_at_no_code()) {
+            return Ok(request);
+        }
         let prompt = self.prompt();
         let code = prompt.and_then(Prompt::code_of_the_task);
         let its_block = code.and_then(|code| self.block_number(code.block));
@@ -244,6 +256,18 @@ impl View {
                     },
                 }
             }
+        })
+    }
+
+    /// The request to give the instruction of a prompt that was opened on the start page. `None` for any other prompt.
+    fn request_at_no_code(&self) -> Option<Request> {
+        let prompt = self.prompt().filter(|prompt| prompt.is_about_no_code())?;
+        Some(Request::GiveAtNoCode {
+            asked: match prompt.asked()? {
+                WantedOfAnAgent::AChange => WireAsked::AChange,
+                WantedOfAnAgent::AnAnswer => WireAsked::AnAnswer,
+            },
+            instruction: prompt.line().to_string(),
         })
     }
 
@@ -308,7 +332,15 @@ impl View {
     /// The core has started an agent on `sent`, as `task`. The end of a question is said in the status row, as nothing in the
     /// code shows it.
     fn has_given(&mut self, sent: &Request, task: &WireTask) {
-        if matches!(sent, Request::AskQuestion { .. }) {
+        let is_a_question = matches!(
+            sent,
+            Request::AskQuestion { .. }
+                | Request::GiveAtNoCode {
+                    asked: WireAsked::AnAnswer,
+                    ..
+                }
+        );
+        if is_a_question {
             self.tasks.await_the_answer_to(task.number);
         }
         self.set_prompt(None);

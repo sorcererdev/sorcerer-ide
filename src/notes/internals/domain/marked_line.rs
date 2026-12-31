@@ -99,15 +99,16 @@ pub fn failure_below(why: &str) -> String {
 
 /// The line for what was asked for at `place` in the code, and below it those that belong to it. The instruction
 /// `read it once\nand test it` is `- [~3] read it once  @ src/a.rs:35` and `  and test it`. Whatever a line of the
-/// instruction begins with, it is none of its own here.
-pub fn line_given_at_the_code(mark: NoteMark, instruction: &str, place: &str) -> String {
+/// instruction begins with, it is none of its own here. With no place the line ends with the text.
+pub fn line_given_at_the_code(mark: NoteMark, instruction: &str, place: Option<&str>) -> String {
     let mut lines = instruction
         .lines()
         .map(without_control)
         .skip_while(|line| line.trim().is_empty());
     let first = lines.next().unwrap_or_default();
     let below: String = lines.map(|line| format!("\n{BELONGS}{line}")).collect();
-    format!("{}{}  {place}{below}", mark.text(), first.trim())
+    let place = place.map_or_else(String::new, |place| format!("  {place}"));
+    format!("{}{}{place}{below}", mark.text(), first.trim())
 }
 
 /// `line` with no control character but the tab, and no blanks at its end.

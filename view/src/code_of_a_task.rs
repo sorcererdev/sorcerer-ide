@@ -24,6 +24,16 @@ pub(crate) struct CodeOfATask {
     definition: InADefinition,
 }
 
+/// What an instruction for an agent is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AboutWhat {
+    ThisCode(CodeOfATask),
+    /// Its code went while the instruction was typed.
+    CodeThatIsGone,
+    /// The start page was shown when the prompt opened. It stays about no code when a block comes meanwhile.
+    NoCode,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum InADefinition {
     /// The core has said nothing yet of the text there is now.

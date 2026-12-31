@@ -43,12 +43,12 @@ use crate::protocol::commands::push_tasks::{push_tasks, wire_task};
 use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
-    Answer, Reply, Request, WireAgent, WireBeside, WireBlock, WireBlockChange, WireBlockEdit,
-    WireBrought, WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument, WireEdit,
-    WireEntry, WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk, WireMade,
-    WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal, WireReviewGroup,
-    WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireUnsaved,
-    WireWhat,
+    Answer, Reply, Request, WireAgent, WireAsked, WireBeside, WireBlock, WireBlockChange,
+    WireBlockEdit, WireBrought, WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument,
+    WireEdit, WireEntry, WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk,
+    WireMade, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal,
+    WireReviewGroup, WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile,
+    WireSession, WireUnsaved, WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -318,7 +318,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             instruction,
         } => {
             let place = place_given(&document, block, &version, (last_change, finding), range)?;
-            give_a_task(protocol, place, instruction, Asked::AChange)
+            give_a_task(protocol, Some(place), instruction, Asked::AChange)
         }
         Request::AskQuestion {
             document,
@@ -330,7 +330,14 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             instruction,
         } => {
             let place = place_given(&document, block, &version, (last_change, finding), range)?;
-            give_a_task(protocol, place, instruction, Asked::AnAnswer)
+            give_a_task(protocol, Some(place), instruction, Asked::AnAnswer)
+        }
+        Request::GiveAtNoCode { asked, instruction } => {
+            let asked = match asked {
+                WireAsked::AChange => Asked::AChange,
+                WireAsked::AnAnswer => Asked::AnAnswer,
+            };
+            give_a_task(protocol, None, instruction, asked)
         }
         Request::GiveLine {
             document,
@@ -569,7 +576,7 @@ fn definition_around(
 /// becomes of it, by the thread that waits for the news of the tasks.
 fn give_a_task(
     protocol: &Protocol,
-    place: PlaceInBlockRequest,
+    place: Option<PlaceInBlockRequest>,
     instruction: String,
     asked: Asked,
 ) -> Result<Answer, Refused> {

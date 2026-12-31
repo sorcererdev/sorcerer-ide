@@ -281,6 +281,23 @@ fn tab_shows_all_the_words() {
     assert_eq!(read(&view).len(), 3);
 }
 
+/// It has neither a file nor lines, and so none are named.
+#[test]
+fn a_task_given_at_no_code_names_no_file() {
+    let given = WireTask {
+        file: String::new(),
+        lines: (0, 0),
+        ..done(1, "show it", "There.")
+    };
+    let mut view = view_with(&[given], vec![]);
+
+    press(&mut view, "tab");
+
+    let read = read(&view);
+    assert_eq!(read[1], "▾ task 1  show it  done: There.");
+    assert_eq!(read[2], "        given at 14:05:");
+}
+
 /// The window has about 120 columns when it opens, and the core cuts the words at 8 KiB.
 #[test]
 fn long_titles_and_words_are_cut_and_wrapped() {

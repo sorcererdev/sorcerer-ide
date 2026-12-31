@@ -25,11 +25,16 @@ pub fn push_tasks(protocol: &Protocol) {
 /// A task as a reply and a push both carry it. Its conversation is not told, as nobody has a use for it yet.
 pub(super) fn wire_task(task: Task) -> WireTask {
     let since_1970 = task.given_at.duration_since(UNIX_EPOCH);
+    let place = task
+        .place
+        .map(|place| (place.file.to_string(), place.lines));
+    // At no code: an older window reads no list with a task that has neither.
+    let (file, lines) = place.unwrap_or_default();
     WireTask {
         number: task.number.0,
         title: task.title,
-        file: task.place.file.as_str().to_string(),
-        lines: task.place.lines,
+        file,
+        lines,
         instruction: task.instruction,
         // A clock set before 1970 gives 0.
         given_at: since_1970.map_or(0, |time| time.as_secs()),

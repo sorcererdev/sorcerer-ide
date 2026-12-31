@@ -182,6 +182,15 @@ pub enum Request {
         range: (usize, usize),
         instruction: String,
     },
+    /// Start an agent on `instruction` where the window shows no code: there is no place to name, and the agent is told so.
+    /// It is answered as `GiveTask` is. A request of its own, so that an older core refuses it in words that the window knows.
+    /// Read as JSON: `{"ask":"give_at_no_code","asked":"a_change","instruction":"show me the clock"}`.
+    ///
+    /// Only a window asks for this too.
+    GiveAtNoCode {
+        asked: WireAsked,
+        instruction: String,
+    },
     /// Start an agent on a marked line of the person's notes, a question or a task. `range` is that line, or a part of it
     /// that is not empty. It is answered as `GiveTask` is, and the number of the task is in the mark then. Read as JSON:
     /// `{"ask":"give_line","document":"notes","block":1,"version":"5613ed51","last_change":0,"finding":0,"range":[0,18]}`,
@@ -203,6 +212,14 @@ pub enum Request {
     ForgetTask { task: u64 },
     /// Stop the core; refused while anything is unsaved unless `discard` is true.
     Stop { discard: bool },
+}
+
+/// What the agent of a task is to do: change something, or answer and change nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireAsked {
+    AChange,
+    AnAnswer,
 }
 
 /// A node as a client writes or reads it: its position, and the digits of its version and hash.
@@ -569,6 +586,8 @@ pub struct WireTask {
     pub number: u64,
     /// The first line of the instruction, 64 characters of it at most.
     pub title: String,
+    /// Where it was given. It is empty for a task that was given at no code, and `lines` is `(0, 0)` then: they are there all
+    /// the same, as a window from before such tasks could not read the list of the tasks without them.
     pub file: String,
     /// The first and the last line that it was given for, as the file was then.
     pub lines: (usize, usize),

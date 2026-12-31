@@ -43,7 +43,8 @@ each ending with something you can run:
    once `y` has answered; in a list `ctrl-n`, `ctrl-p` and the arrows choose,
    `enter` accepts and `escape` goes back. `space t` gives an agent a task about the code at the cursor, and `space r`
    lists what agents changed, to accept or reject. A file may be
-   named when the window starts, or none: an empty document has a start page with the keys to begin with. The core and the
+   named when the window starts, or none: an empty document has a start page with the keys to begin with, and there
+   `space t` asks an agent to bring code. The core and the
    window can be installed from `main`. See the reports of
    [part 1](docs/reports/2026-12-26-window-1.md), [part 2](docs/reports/2026-12-26-window-2.md),
    part 3: [the core's half](docs/reports/2026-12-26-window-3-core.md) and

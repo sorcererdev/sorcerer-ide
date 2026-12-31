@@ -28,8 +28,8 @@ pub struct Task {
     pub title: String,
     /// A change, or an answer alone.
     pub asked: Asked,
-    /// Where it was given, as the file was then.
-    pub place: PlaceInFile,
+    /// Where it was given, as the file was then. `None` where the person's buffer showed no code.
+    pub place: Option<PlaceInFile>,
     pub instruction: String,
     pub given_at: SystemTime,
     pub state: State,

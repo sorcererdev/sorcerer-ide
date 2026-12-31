@@ -7,10 +7,12 @@ mod support;
 
 use sorcerer_ide::agents::NotStarted;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Request, WireBlock, WireDefinition, WireNode, WireTask,
+    Answer, Message, Push, Request, WireAsked, WireBlock, WireDefinition, WireNode, WireTask,
 };
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::frame::ChoiceIs;
 use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::view::View;
 use support::by_hand::{
     answered, block_after, list_changed, lost, pushed, refused, refused_by_an_older_core,
@@ -24,6 +26,9 @@ use support::{
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 
 const NOW: &str = "fn now(&self) -> SystemTime {";
+
+/// A node of the second file.
+const START: &str = "const START_OF_2026: u64 = 1_767_225_600;";
 
 /// `time` in `self.time`, on line 36.
 const IN_NOW: usize = 1033;
@@ -225,13 +230,134 @@ fn a_task_in_a_file_that_does_not_parse() {
 }
 
 #[test]
-fn with_no_text_there_is_nothing_to_give_a_task_for() {
-    let mut view = view_of_blocks_with_mapping(BUILT_IN, Vec::new());
-    press(&mut view, "space t");
+fn a_key_from_before_the_document_is_read_waits_for_it() {
+    for (blocks, label) in [
+        (vec![], "task: "),
+        (vec![block(1, "one\n")], "task for line 1 of a.rs: "),
+    ] {
+        let mut view = View::opening(None, Box::new(NoColors), default_mapping());
+        press(&mut view, "space t g o");
+        assert_closed(&view);
 
-    assert_closed(&view);
-    assert_eq!(view.status(), "give_task cannot run now");
-    assert_eq!(view.next_request(), None);
+        view.take(document(blocks));
+
+        assert_eq!(prompt(&view), format!("{label}go"));
+    }
+}
+
+// --- Where no code is shown ------------------------------------------------------------------------
+
+/// The page stays until the agent brings the first block. The cursor is in that then, and one `u` has all that it brought
+/// go again.
+#[test]
+fn a_task_from_the_start_page_is_about_no_code() {
+    let mut desk = Desk::on_nodes(&[]);
+
+    desk.press("space t");
+    assert_eq!(prompt(&desk.view), "task: ");
+    desk.press("s h o w space n o w enter");
+
+    assert_closed(&desk.view);
+    assert!(desk.view.shows_the_start_page());
+    assert_eq!(
+        told(&desk, 0),
+        "- at no code: the person's buffer showed none\n\nThe task:\nshow now\n"
+    );
+
+    desk.core.task_agents.connects(0);
+    wait_for_the_status(&mut desk, "1 task working");
+    desk.core.agent_brings(A_PATH, NOW, "reads the time");
+    desk.core
+        .agent_brings(SYSTEM_CLOCK_PATH, START, "the start");
+    desk.take_pushes_until_blocks(2);
+    let head = desk.view.selections()[0].head();
+    // Behind the four blanks that the block is drawn without.
+    assert_eq!((head.block, head.byte), (desk.view.blocks()[0].number, 4));
+
+    desk.press("u");
+    desk.take_all_that_is_told();
+    assert!(desk.view.shows_the_start_page());
+    assert_eq!(desk.view.status(), "2 blocks went: ctrl-r brings them back");
+}
+
+/// It has only the tools that read, and the status row says when it is answered.
+#[test]
+fn a_question_from_the_start_page() {
+    let mut desk = Desk::on_nodes(&[]);
+
+    desk.press("space q");
+    assert_eq!(prompt(&desk.view), "question: ");
+    desk.press("w h y enter");
+
+    assert_closed(&desk.view);
+    let told = desk.core.task_agents.told(0);
+    assert!(told.contains("You were asked a question"), "{told}");
+    assert!(told.ends_with("The question:\nwhy\n"), "{told}");
+    desk.core.task_agents.connects(0);
+    desk.core.task_agents.is_done(0, "It is so.");
+    wait_for_the_status(&mut desk, "task 1 answered: space r");
+}
+
+/// What the agent of another task brings while the instruction is typed does not make it one about that code, and no key
+/// goes into it.
+#[test]
+fn a_block_that_comes_while_the_instruction_is_typed() {
+    let mut desk = Desk::on_nodes(&[]);
+    desk.press("space t s h o");
+
+    desk.core.agent_brings(A_PATH, NOW, "reads the time");
+    desk.take_pushes_until_blocks(1);
+    let shown = desk.view.blocks()[0].text.clone();
+    assert_eq!(prompt(&desk.view), "task: sho");
+    desk.press("w enter");
+
+    assert_closed(&desk.view);
+    assert!(told(&desk, 0).starts_with("- at no code"));
+    assert_eq!(desk.view.blocks()[0].text, shown);
+    desk.press("space t");
+    assert_eq!(prompt(&desk.view), "task for fn now: ");
+}
+
+#[test]
+fn a_refusal_on_the_start_page_keeps_the_line() {
+    let mut desk = Desk::on_nodes(&[]);
+    desk.core
+        .task_agents
+        .programs
+        .refuse_the_next(NotStarted::NotFound);
+
+    desk.press("space t g o enter");
+
+    assert_eq!(said_above(&desk.view), ["the claude program was not found"]);
+    assert_eq!(prompt(&desk.view), "task: go");
+    desk.press("enter");
+    assert_closed(&desk.view);
+}
+
+/// It knows no task without code, and is asked once. The line stays.
+#[test]
+fn a_task_about_no_code_to_an_older_core() {
+    for (keys, wants, label) in [
+        ("space t", WireAsked::AChange, "task: "),
+        ("space q", WireAsked::AnAnswer, "question: "),
+    ] {
+        let mut view = view_of_blocks_with_mapping(BUILT_IN, Vec::new());
+        press(&mut view, keys);
+        press(&mut view, "g o enter");
+        let request = view.next_request();
+        let expected = Request::GiveAtNoCode {
+            asked: wants,
+            instruction: "go".to_string(),
+        };
+        assert_eq!(request, Some(expected));
+
+        view.take(refused_by_an_older_core("give_at_no_code"));
+
+        let says = "the core is older than this window and cannot do that: restart it";
+        assert_eq!(said_above(&view), [says]);
+        assert_eq!(prompt(&view), format!("{label}go"));
+        assert_eq!(view.next_request(), None);
+    }
 }
 
 // --- The line --------------------------------------------------------------------------------------

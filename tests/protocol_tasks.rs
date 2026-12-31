@@ -194,6 +194,34 @@ fn a_question_in_json() {
     assert_eq!(serde_json::to_value(question).unwrap(), in_json);
 }
 
+/// The task as a window reads it that was installed before one could be given at no code. It needs a file and two lines.
+#[derive(Debug, serde::Deserialize)]
+struct TaskToAnOlderWindow {
+    file: String,
+    lines: (usize, usize),
+}
+
+/// The words are other than those of `give_task`, so a core from before them refuses it. An older window has to read the
+/// whole list of the tasks all the same, with this one in it.
+#[test]
+fn a_task_at_no_code_in_json() {
+    let (core, block) = with_version_a();
+    given(&core, give(&block, "x"));
+    for (program, asked) in [(1, "a_change"), (2, "an_answer")] {
+        let asked = json!({"ask": "give_at_no_code", "asked": asked, "instruction": "show me it"});
+        let task = given(&core, serde_json::from_value(asked).unwrap());
+        assert_eq!((task.file.as_str(), task.lines), ("", (0, 0)));
+        assert_eq!(may_change_files(&core, program), program == 1);
+    }
+
+    let push = core.while_serving(|| next_after_a_watch(&core));
+    let in_json = serde_json::to_value(push).unwrap();
+    let tasks: Vec<TaskToAnOlderWindow> = serde_json::from_value(in_json["tasks"].clone()).unwrap();
+    assert_eq!(tasks.len(), 3);
+    assert_eq!((tasks[0].file.as_str(), tasks[0].lines), (A_PATH, (35, 37)));
+    assert_eq!((tasks[2].file.as_str(), tasks[2].lines), ("", (0, 0)));
+}
+
 fn next_after_a_watch(core: &WatchedCore) -> Message {
     next(&core.watching("main"))
 }

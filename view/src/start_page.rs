@@ -27,11 +27,11 @@ const BEFORE_THE_NAMES: usize = 4;
 
 /// The page as the window shows it. `lines` go on the rows of the window from `first_row` on, counted from 0.
 ///
-/// In a window of 20 rows the 12 lines begin on row 4. A list that takes 14 of the rows leaves the first 2 of them.
+/// In a window of 20 rows the 13 lines begin on row 3. A list that takes 14 of the rows leaves the first 3 of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartPage {
     pub first_row: usize,
-    /// The characters of the widest line of the whole page, also where a list covers that line: 42 with the keys of the
+    /// The characters of the widest line of the whole page, also where a list covers that line: 41 with the keys of the
     /// built-in mapping. So the page stays in the middle as it is.
     pub width: usize,
     pub lines: Vec<Vec<StartRun>>,

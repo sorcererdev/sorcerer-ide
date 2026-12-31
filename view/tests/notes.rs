@@ -406,6 +406,63 @@ fn enter_on_a_done_task_of_the_code_goes_to_what_it_changed() {
     assert!(code.blocks()[0].text[head(code)..].starts_with("pub fn at_time"));
 }
 
+/// The start page with empty notes, where `keys` give an instruction. The agent of that has connected.
+fn given_on_the_start_page(keys: &str) -> TwoBuffers {
+    let mut two = in_now_with_notes("");
+    two.press("space X");
+    two.press(keys);
+    assert_eq!(two.core.task_agents.connects(0), SessionNumber::FIRST);
+    two
+}
+
+/// Its line in the notes has no place, and `enter` goes to what the agent showed for it.
+#[test]
+fn enter_on_a_done_task_of_the_start_page_goes_to_what_its_agent_brought() {
+    let mut two = given_on_the_start_page("space t s h o w space i t enter");
+    let brought = two.core.agent_brings(A_PATH, FN_AT, "makes a clock");
+    two.core.task_agents.is_done(0, "There it is.");
+    two.press("space p");
+    two.take_until(Buffer::Notes, has("There it is."));
+    assert_eq!(
+        two.text_of_the_notes(),
+        "\n- [x1] show it\n  There it is.\n"
+    );
+
+    two.press("j enter");
+    two.take_what_has_come();
+
+    assert_eq!(two.buffers.shown(), Buffer::Code);
+    let code = two.view(Buffer::Code);
+    assert_eq!(code.selections()[0].head().block, brought.0);
+}
+
+#[test]
+fn enter_on_a_done_task_of_the_start_page_that_left_nothing_says_so() {
+    let mut two = given_on_the_start_page("space t g o enter");
+    two.core.task_agents.is_done(0, "There is none.");
+    two.press("space p");
+    two.take_until(Buffer::Notes, has("There is none."));
+
+    two.press("j enter");
+
+    assert_eq!(two.buffers.shown(), Buffer::Code);
+    assert_eq!(status(&two), "task 1 has left nothing to review");
+}
+
+/// It has no place in the code to go to, as one that was asked in the notes has none.
+#[test]
+fn enter_on_an_answered_question_of_the_start_page_says_where_the_answer_is() {
+    let mut two = given_on_the_start_page("space q w h y enter");
+    two.core.task_agents.is_done(0, "It is so.");
+    two.press("space p");
+    two.take_until(Buffer::Notes, has("It is so."));
+
+    two.press("j enter");
+
+    assert_eq!(two.buffers.shown(), Buffer::Notes);
+    assert_eq!(status(&two), "it is answered: the answer is below it");
+}
+
 /// An earlier run gave the same number for something else.
 #[test]
 fn a_done_line_of_an_earlier_run_is_not_that_of_a_task_of_the_code() {

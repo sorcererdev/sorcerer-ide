@@ -73,3 +73,9 @@ impl Tasks {
 pub(crate) fn is_over(task: &WireTask) -> bool {
     matches!(&*task.state, "done" | "stopped" | "failed")
 }
+
+/// The file and the lines that `task` was given for. `None` for one that was given where no code was shown: the core names
+/// the empty file for it.
+pub(crate) fn given_for(task: &WireTask) -> Option<(&str, (usize, usize))> {
+    (!task.file.is_empty()).then_some((&*task.file, task.lines))
+}

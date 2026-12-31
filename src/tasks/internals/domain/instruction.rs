@@ -34,6 +34,9 @@ const HOW_TO_ANSWER: &str = "\
 You were asked a question, so change no file: the tools that change one are refused. Show the code that your answer \
 speaks of with `add_blocks`. End with the answer, in plain text and short. It is written into the person's notes.";
 
+/// What is said of the place of a task that was given at none.
+const NO_PLACE: &str = "- at no code: the person's buffer showed none\n";
+
 /// The instruction of a task: 1 to 4,096 bytes, not only blanks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Instruction(String);
@@ -82,6 +85,11 @@ impl Instruction {
     pub fn with_its_place(&self, asked: Asked, place: &PlaceInFile, given_at: GivenAt) -> String {
         let place = place_text(place, given_at);
         self.told(asked, &format!("Where the task was given:\n{place}\n"))
+    }
+
+    /// The same for one that was given where the person's buffer showed no code: that is said in place of where it was given.
+    pub fn with_no_place(&self, asked: Asked) -> String {
+        self.told(asked, &format!("Where the task was given:\n{NO_PLACE}\n"))
     }
 
     /// The same for one that was given in the person's notes: what is above it there in place of where it was given. It
