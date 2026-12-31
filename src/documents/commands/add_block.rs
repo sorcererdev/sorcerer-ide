@@ -98,7 +98,7 @@ fn with_the_lines(
     let last = opened.lines.last_change;
     let followed = followed_to(documents, document, &request.file, last)?;
     let (document, number, was_there) = match placed(&followed, request, &opened, sought)? {
-        Placed::New(document, number) => (*document, number, false),
+        Placed::New(document, number) => (document.closed_to_agents(), number, false),
         Placed::ShownAlready(number) => (followed, number, true),
     };
     let block = document.block(number)?;

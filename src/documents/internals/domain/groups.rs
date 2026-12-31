@@ -131,6 +131,8 @@ pub struct Groups {
     last: Option<GroupNumber>,
     /// Which group the person was already told cannot be turned.
     refused_last: RefusedLast,
+    /// The group of an agent that its next call joins: the one it made since a person last did something here.
+    open_to_its_agent: Option<GroupNumber>,
 }
 
 /// The blocks that are away on each side of a group.
@@ -160,6 +162,11 @@ impl Group {
         for change in changes.filter(|change| change.names(block)) {
             Arc::make_mut(change).name_beside(block, others);
         }
+    }
+
+    /// Whether an agent made it, and took out no block but its own.
+    fn only_brought(&self) -> bool {
+        matches!(self.step, Step::ByAnAgent(_)) && self.away.once_made.is_empty()
     }
 }
 
@@ -224,11 +231,13 @@ impl Groups {
         self.place_of_one_to_add_to(number).is_some()
     }
 
-    /// Where the group `number` is among those made, if more may be typed in it: it is the newest that a person made. Those
-    /// of agents above it do not close it, as a person who types did nothing else.
+    /// Where the group `number` is among those made, if more may be typed in it: it is the newest, but for those in
+    /// which agents only brought blocks, as a person who types did nothing else.
+    ///
+    /// An agent that took a block out closes it. That block may have what was typed, and an undo is not to change it
+    /// before the undo of the agent's step shows it.
     fn place_of_one_to_add_to(&self, number: GroupNumber) -> Option<usize> {
-        let is_by_a_person = |group: &Arc<Group>| !matches!(group.step, Step::ByAnAgent(_));
-        let at = self.made.iter().rposition(is_by_a_person)?;
+        let at = self.made.iter().rposition(|group| !group.only_brought())?;
         let newest = &self.made[at];
         (newest.number == number && newest.step == Step::Typed).then_some(at)
     }
@@ -270,11 +279,12 @@ impl Groups {
         })
     }
 
-    /// The groups once the agent of `session` brought the blocks `brought`, and took `out`, in one call. Where the newest
-    /// group made is this agent's, the call joins it: one undo takes back all that it did since a person did something. Else
+    /// The groups once the agent of `session` brought the blocks `brought`, and took `out`, in one call. Where this agent
+    /// made the newest group since a person last did something, the call joins it: one undo takes back all of that. Else
     /// it is a group of its own.
     ///
-    /// It takes nothing from the person: nothing that was undone is forgotten, and the group that they type in stays open.
+    /// It takes nothing from the person: nothing that was undone is forgotten, and the group that they type in stays open,
+    /// but where a block of others went (see `place_of_one_to_add_to`).
     /// A group that is left with no block is none.
     pub fn changed_by_an_agent(
         mut self,
@@ -283,7 +293,9 @@ impl Groups {
         out: Vec<BlockNumber>,
     ) -> Groups {
         let step = Step::ByAnAgent(session);
-        let goes_on = self.made.pop_if(|newest| newest.step == step);
+        let open = self.open_to_its_agent;
+        let is_joined = |newest: &Group| newest.step == step && Some(newest.number) == open;
+        let goes_on = self.made.pop_if(|newest| is_joined(newest));
         let (number, before) = goes_on.map_or_else(
             || (self.next_number(), BlocksAway::default()),
             |newest| (newest.number, newest.away.clone()),
@@ -292,12 +304,25 @@ impl Groups {
         if away.is_empty() {
             return self;
         }
-        self.with_a_newest(Group {
+        let with_it = self.with_a_newest(Group {
             number,
             step,
             changes: Vec::new(),
             away,
-        })
+        });
+        Groups {
+            open_to_its_agent: Some(number),
+            ..with_it
+        }
+    }
+
+    /// The groups once a person did something here that is no group: they added a block, or saved. What an agent does
+    /// next is a step of its own, as the person has seen by then what it did before.
+    pub fn closed_to_agents(self) -> Groups {
+        Groups {
+            open_to_its_agent: None,
+            ..self
+        }
     }
 
     /// The groups once a person deleted a definition by `changes`, and the number of the new group. The blocks `away`
@@ -349,7 +374,7 @@ impl Groups {
         Groups {
             undone: Vec::new(),
             refused_last: RefusedLast::default(),
-            ..self
+            ..self.closed_to_agents()
         }
     }
 
@@ -389,10 +414,7 @@ impl Groups {
     /// The groups once the newest was turned that way, by `changes`. It is now the newest the other
     /// way, and holds those: taking them back turns it again. `away` are the blocks it has away from now on.
     pub fn turned(mut self, way: Way, changes: Vec<TypedChange>, away: BlocksAway) -> Groups {
-        let (from, to) = match way {
-            Way::Undo => (&mut self.made, &mut self.undone),
-            Way::Redo => (&mut self.undone, &mut self.made),
-        };
+        let (from, to) = self.both_sides(way);
         if let Some(turned) = from.pop() {
             to.push(Arc::new(Group {
                 number: turned.number,
@@ -402,7 +424,23 @@ impl Groups {
             }));
         }
         self.refused_last = RefusedLast::default();
+        self.closed_to_agents()
+    }
+
+    /// The groups with the newest passed over that way, as a turn of it would change nothing. It is the newest the other
+    /// way then, so that a turn back passes over it too, and it is as it was.
+    pub fn passing_over_the_newest(mut self, way: Way) -> Groups {
+        let (from, to) = self.both_sides(way);
+        to.extend(from.pop());
         self
+    }
+
+    /// The groups that a turn that way takes the newest of, and those that it is the newest of afterward.
+    fn both_sides(&mut self, way: Way) -> (&mut Vec<Arc<Group>>, &mut Vec<Arc<Group>>) {
+        match way {
+            Way::Undo => (&mut self.made, &mut self.undone),
+            Way::Redo => (&mut self.undone, &mut self.made),
+        }
     }
 
     /// The groups after the newest could not be turned that way.

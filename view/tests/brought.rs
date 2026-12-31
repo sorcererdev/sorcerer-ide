@@ -4,6 +4,7 @@
 
 mod support;
 
+use sorcerer_ide::documents::BlockNumber;
 use sorcerer_ide::protocol::messages::{Answer, WireBlock};
 use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::frame::Row;
@@ -69,6 +70,15 @@ fn said_by_the_headers(view: &View) -> Vec<Option<String>> {
         Row::Gap | Row::Line { .. } => None,
     })
     .collect()
+}
+
+/// The two nodes of version A.
+const AT: &str = "pub fn at(time: SystemTime) -> Self {";
+const NOW: &str = "fn now(&self) -> SystemTime {";
+
+fn texts(desk: &Desk) -> Vec<String> {
+    let blocks = desk.view.blocks().iter();
+    blocks.map(|block| block.text.clone()).collect()
 }
 
 // What a header says
@@ -283,6 +293,111 @@ fn u_right_after_takes_out_what_the_agent_brought_and_the_next_one_what_was_type
 
     desk.press("u");
     assert!(!desk.view.blocks()[0].text.starts_with('a'));
+}
+
+/// The group of what was typed was closed as its block went, so the letters after that are an undo of their own.
+#[test]
+fn what_was_typed_before_and_after_a_block_was_taken_out_comes_back_in_two_steps() {
+    let mut desk = Desk::on_nodes(&[AT, NOW]);
+    let start = texts(&desk);
+    desk.press("i a b");
+    let typed = texts(&desk);
+    desk.core.agent_takes_out_the_block(BlockNumber(1));
+    desk.take_pushes_until_blocks(1);
+    desk.press("c d escape");
+    let typed_on = texts(&desk);
+    assert!(typed_on[0].contains("cdfn now"), "{typed_on:?}");
+
+    for before in [&typed[1..], &typed, &start] {
+        desk.press("u");
+        desk.take_all_that_is_told();
+        assert_eq!(texts(&desk), before);
+    }
+    for after in [&typed[..], &typed[1..], &typed_on] {
+        desk.press("ctrl-r");
+        desk.take_all_that_is_told();
+        assert_eq!(texts(&desk), after);
+    }
+}
+
+/// The whole file took the place of the agent's block, so there is nothing to take out of that.
+#[test]
+fn one_u_takes_back_what_was_typed_where_the_agent_s_block_is_away_already() {
+    let mut desk = Desk::on_nodes(&[AT]);
+    let start = texts(&desk);
+    desk.press("i a escape");
+    desk.core
+        .agent_brings(SYSTEM_CLOCK_PATH, START, "the start");
+    desk.take_pushes_until_blocks(2);
+    desk.press("G space z");
+    desk.take_all_that_is_told();
+
+    desk.press("u");
+    desk.take_all_that_is_told();
+
+    assert_eq!(desk.view.blocks().len(), 2);
+    assert_eq!(texts(&desk)[0], start[0]);
+}
+
+/// The cursor goes to the block above, as with `space x`, and the keys are those that move.
+#[test]
+fn u_with_the_cursor_in_the_block_that_goes_leaves_no_typing_mode_in_other_code() {
+    let mut desk = Desk::on_version_a();
+    let start = texts(&desk);
+    let brought = desk
+        .core
+        .agent_brings(SYSTEM_CLOCK_PATH, START, "the start");
+    desk.take_pushes_until_blocks(2);
+    desk.press("G");
+    assert_eq!(desk.view.selections()[0].head().block, brought.0);
+
+    desk.press("u");
+    desk.take_all_that_is_told();
+
+    assert_eq!(desk.view.selections()[0].head().block, 1);
+    assert_eq!(desk.view.context("mode"), Some("normal"));
+    assert_eq!(desk.view.status(), "1 block went: ctrl-r brings it back");
+    assert_eq!(texts(&desk), start);
+}
+
+/// They were pressed before the answer to `u` was there, for the block that goes. The `q` goes nowhere and that is said.
+/// The `i` is the person's own key: they type on where the cursor is then, in the block above.
+#[test]
+fn a_letter_typed_right_behind_that_u_lands_in_no_other_code() {
+    let mut desk = Desk::on_version_a();
+    let start = texts(&desk);
+    desk.core
+        .agent_brings(SYSTEM_CLOCK_PATH, START, "the start");
+    desk.take_pushes_until_blocks(2);
+    desk.press("G");
+
+    desk.press_with_the_reply_held("u i q");
+    desk.take_all_that_is_told();
+
+    assert_eq!(texts(&desk), start);
+    assert!(desk.view.status().contains("no block 2"));
+    assert_eq!(desk.view.context("mode"), Some("insert"));
+}
+
+/// The first `u` takes back what was typed there, and the cursor stays. The second takes out the block.
+#[test]
+fn what_was_typed_in_the_block_of_an_agent_goes_before_the_block() {
+    let mut desk = Desk::on_version_a();
+    desk.core
+        .agent_brings(SYSTEM_CLOCK_PATH, START, "the start");
+    desk.take_pushes_until_blocks(2);
+    let brought = texts(&desk);
+    desk.press("G i q escape");
+
+    desk.press("u");
+    desk.take_all_that_is_told();
+    assert_eq!(texts(&desk), brought);
+    assert_eq!(desk.view.selections()[0].head().block, 2);
+
+    desk.press("u");
+    desk.take_all_that_is_told();
+    assert_eq!(texts(&desk), brought[..1]);
+    assert_eq!(desk.view.context("mode"), Some("normal"));
 }
 
 /// What an agent brings is for the code, whichever of the two a person looks at.

@@ -300,7 +300,9 @@ fn brought_and_taken_out_by_the_same_agent_is_in_no_group() {
     core.redo();
     assert_eq!(core.order(), [1, 3]);
 
-    core.agent_takes_out(&[3]);
+    let core = with_at();
+    core.agent_adds(&[READS]);
+    core.agent_takes_out(&[2]);
     nothing_to_undo(&core);
 }
 
@@ -333,6 +335,47 @@ fn a_person_s_step_between_two_calls_makes_two_groups() {
     assert_eq!(core.order(), [1]);
 }
 
+/// The person has read what the agent brought by then, and one `u` is not to take that away with what came after it.
+#[test]
+fn whatever_a_person_does_between_two_calls_makes_two_groups() {
+    let what_a_person_does: [(&str, fn(&Core)); 6] = [
+        ("an add", |core| {
+            core.add(TIMES, "file");
+        }),
+        ("a whole file and back", |core| {
+            core.shrink(core.show_the_whole_file(A_PATH));
+        }),
+        ("a save", |core| {
+            core.space_w();
+        }),
+        ("typing and an undo of it", |core| {
+            core.type_in(1, 0..0, "// x\n");
+            core.undo();
+        }),
+        ("a redo and an undo of what they typed before", |core| {
+            core.redo();
+            core.undo();
+        }),
+        ("an undo and a redo of the agent's step", |core| {
+            core.undo();
+            core.redo();
+        }),
+    ];
+    for (what, act) in what_a_person_does {
+        let core = with_at();
+        core.type_in(1, 0..0, "// y\n");
+        core.undo();
+        core.agent_adds(&[READS]);
+        act(&core);
+        let before = core.order();
+        core.agent_adds(&[(NOTES, "file", "says one")]);
+
+        core.undo();
+
+        assert_eq!(core.order(), before, "after {what}");
+    }
+}
+
 // Beside what a person does
 
 #[test]
@@ -356,6 +399,34 @@ fn typing_goes_on_in_its_group_over_an_agent_s_call_and_is_undone_first() {
     core.undo();
     assert_eq!(core.order(), [1]);
     nothing_to_undo(&core);
+}
+
+/// Block 1 goes with `// b` typed in it. Were the group still open, the undo of it would change block 1, which nobody
+/// sees then.
+#[test]
+fn an_agent_that_takes_a_block_out_closes_the_group_that_a_person_types_in() {
+    let core = with_at();
+    core.add(NOTES, "file");
+    let start = core.shows();
+    let first = core
+        .try_to_type(&core.block(1), 0..0, "// b\n", InGroup::New)
+        .unwrap();
+    let typed = core.shows();
+    core.agent_takes_out(&[1]);
+
+    let on = |group| core.try_to_type(&core.block(2), 0..0, "c", group);
+    let refused = on(InGroup::Numbered(first));
+    assert_eq!(refused, Err(DocumentsRefusal::GroupClosed { group: first }));
+    on(InGroup::New).unwrap();
+
+    core.undo();
+    assert_eq!(core.shows(), typed[1..]);
+    core.undo();
+    assert_eq!(core.shows(), typed);
+    core.undo();
+    assert_eq!(core.shows(), start);
+    core.redo();
+    assert_eq!(core.shows(), typed);
 }
 
 /// The agent's call leaves open what is open, and opens nothing.
@@ -447,10 +518,10 @@ fn a_block_that_two_groups_name_comes_back_once() {
     core.undo();
     core.agent_takes_out(&[1]);
 
-    core.redo();
+    assert_eq!(core.try_to_redo(), Err(DocumentsRefusal::NothingToRedo));
     assert_eq!(core.order(), [2]);
     assert_turned(&core.undo(), &[1], &[]);
-    assert_turned(&core.undo(), &[], &[]);
+    nothing_to_undo(&core);
 
     assert_eq!(core.order(), [1, 2]);
 }
@@ -465,8 +536,29 @@ fn an_agent_s_block_under_a_person_s_whole_file_goes_away_and_space_z_shows_it()
     core.shrink(whole);
     assert_eq!(core.order(), [1, 2]);
     let whole = core.show_the_whole_file(A_PATH);
-    core.undo();
+    nothing_to_undo(&core);
     assert_eq!(core.order(), [whole], "the whole file is the person's");
+}
+
+/// The agent's block went for the person's whole file, so its step has nothing to take out.
+#[test]
+fn an_undo_and_a_redo_pass_over_a_step_that_turns_nothing() {
+    let core = with_at();
+    core.type_in(1, 0..0, "// mine\n");
+    core.settle(A_PATH);
+    let typed = core.text(A_PATH);
+    core.agent_adds(&[READS]);
+    let whole = core.show_the_whole_file(A_PATH);
+
+    for _ in 0..2 {
+        core.undo();
+        assert_eq!(core.text(A_PATH), VERSION_A);
+        nothing_to_undo(&core);
+        core.redo();
+        assert_eq!(core.text(A_PATH), typed);
+        assert_eq!(core.try_to_redo(), Err(DocumentsRefusal::NothingToRedo));
+        assert_eq!(core.order(), [whole]);
+    }
 }
 
 /// The two parts are the agent's block still, for the undo that takes it out.

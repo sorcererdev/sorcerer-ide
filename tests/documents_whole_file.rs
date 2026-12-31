@@ -215,30 +215,30 @@ fn a_save_does_not_forget_a_block_that_is_stood_for() {
 fn an_undo_of_before_brings_no_block_back_into_the_whole_file() {
     let core = Core::with_at_and_now();
     core.take_out(2);
-    core.undo();
     let whole = core.show_the_whole_file(A_PATH);
 
-    core.redo();
-    assert_eq!(core.order(), [whole]);
     assert_turned(&core.undo(), &[], &[2]);
     assert_eq!(core.order(), [whole]);
 
-    assert_eq!(numbers(&core.shrink(whole)), [1, 2]);
+    assert_eq!(numbers(&core.shrink(whole)), [1]);
 }
 
-/// The redo took `now` out once more while the whole file showed it, and the way back showed it again.
+/// The redo would take `now` out, which the whole file shows. It waits until the way back has shown `now` again.
 #[test]
-fn an_undo_has_nothing_to_say_of_a_block_that_came_back_before_it() {
+fn a_redo_waits_while_the_whole_file_shows_what_it_takes_out() {
     let core = Core::with_at_and_now();
     core.take_out(2);
     core.undo();
     let whole = core.show_the_whole_file(A_PATH);
-    core.redo();
+
+    assert_eq!(core.try_to_redo(), Err(DocumentsRefusal::NothingToRedo));
+    assert_eq!(core.try_to_undo(), Err(DocumentsRefusal::NothingToUndo));
+    assert_eq!(core.order(), [whole]);
+
     core.shrink(whole);
-
-    assert_turned(&core.undo(), &[], &[]);
-
     assert_eq!(core.order(), [1, 2]);
+    core.redo();
+    assert_eq!(core.order(), [1]);
 }
 
 #[test]

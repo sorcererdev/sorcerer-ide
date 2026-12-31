@@ -62,6 +62,8 @@ pub struct Undone {
 /// 5. Move the group to those undone, holding the changes that undid it and the blocks that went for it.
 /// 6. When blocks came or went, find the nodes of their files again and keep the documents.
 ///
+/// A group that turns nothing is passed over, and the next one is turned: no undo is without an effect or a word.
+///
 /// With `(` and `)` typed into version A as group 1, it makes two changes and gives version A again.
 ///
 /// Refused, it changes no text, and once the text is changed nothing is refused. A group with an edit
@@ -163,24 +165,49 @@ fn taken_back(documents: &Documents, document: &Document, turn: Turn) -> Result<
     };
     let had_text = blocks_with_a_text(documents, document, newest);
     let followed = last_changes_followed(document, newest);
+    let turning = |turn, taken_back| Turning {
+        turn,
+        before: document.clone(),
+        group: Arc::clone(newest),
+        taken_back,
+        read: files_of_the_blocks_turned(documents, document, newest),
+        had_text,
+    };
     match take_back_telling_since(&documents.workspace, &request, &followed) {
-        Ok(taken_back) => Ok(Turning {
-            turn,
-            before: document.clone(),
-            group: Arc::clone(newest),
-            taken_back,
-            read: files_of_the_blocks_turned(documents, document, newest),
-            had_text,
-        }),
+        Ok(taken_back) => go_on_over_nothing(documents, turning(turn, taken_back)),
         Err(refusal) if document.groups().refused_again(way, &refusal) => {
             let without_it = after_the_refusal(document, way, &refusal);
-            taken_back(documents, &without_it, turn)
+            self::taken_back(documents, &without_it, turn)
         }
         Err(refusal) => Err(Refused {
             document: Box::new(after_the_refusal(document, way, &refusal)),
             refusal: refusal.into(),
         }),
     }
+}
+
+/// `turning`, or the turn of the next group where that one turns nothing. With none left it is refused as ever, and the
+/// group stays where it is: the blocks that it names may come back.
+fn go_on_over_nothing(documents: &Documents, turning: Turning) -> Result<Turning, Refused> {
+    if !turning.turns_nothing() {
+        return Ok(turning);
+    }
+    let Turning { turn, before, .. } = turning;
+    let way = turn.way;
+    let without_it = before
+        .clone()
+        .with_groups(|groups| groups.passing_over_the_newest(way));
+    taken_back(documents, &without_it, turn).map_err(|refused| {
+        if refused.refusal == way.nothing_left() {
+            let document = Box::new(before);
+            Refused {
+                document,
+                ..refused
+            }
+        } else {
+            refused
+        }
+    })
 }
 
 /// Each file of a block that `group` shows or takes out, as it is now, with the changes that `document` has not
@@ -252,11 +279,7 @@ fn turned(turning: Turning) -> Changed<Turned> {
     let followed = turning.followed();
     let texts = turning.texts();
     let group = &turning.group;
-    let blocks =
-        followed
-            .document
-            .clone()
-            .with_blocks_turned(*way, group, &turning.had_text, &texts);
+    let blocks = turning.blocks_turned(&followed, &texts);
     let away_now = blocks.away_from_now_on(*way, &group.away);
     let unseen = turning.changed_unseen(&followed, &blocks.shown);
     let stayed_away: BTreeSet<_> = blocks.stayed_away.iter().copied().chain(unseen).collect();
@@ -300,6 +323,20 @@ impl Turning {
         let read = self.read.iter();
         read.map(|(file, read)| (file.clone(), read.text.clone()))
             .collect()
+    }
+
+    fn blocks_turned(&self, followed: &Followed, texts: &Texts) -> BlocksTurned {
+        let document = followed.document.clone();
+        document.with_blocks_turned(self.turn.way, &self.group, &self.had_text, texts)
+    }
+
+    /// Whether it changes no text and no block, and none stays away that was to come: a person who pressed `u` would
+    /// see nothing, and be told nothing. An agent brought `now`, and the person then opened the whole file in its place.
+    fn turns_nothing(&self) -> bool {
+        self.group.changes.is_empty()
+            && self
+                .blocks_turned(&self.followed(), &self.texts())
+                .are_none()
     }
 
     /// The blocks whose text the turn changed where nobody sees it. A deleted definition has none: its question said

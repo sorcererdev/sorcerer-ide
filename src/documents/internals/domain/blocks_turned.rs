@@ -301,6 +301,11 @@ impl BlocksTurned {
         order
     }
 
+    /// Whether no block was turned, and none stayed away that was to be shown.
+    pub fn are_none(&self) -> bool {
+        self.shown.is_empty() && self.went.is_empty() && self.stayed_away.is_empty()
+    }
+
     /// The blocks that went and are not shown, in the order of the document, top first.
     pub fn gone_top_first(&self) -> Vec<BlockNumber> {
         let blocks = self.document.blocks.iter();

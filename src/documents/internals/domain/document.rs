@@ -254,6 +254,11 @@ impl Document {
         }
     }
 
+    /// The document after a person did something in it that is no group (see `Groups::closed_to_agents`).
+    pub fn closed_to_agents(self) -> Document {
+        self.with_groups(Groups::closed_to_agents)
+    }
+
     /// The first block, top first, that a block over the lines `measured` of `file` would overlap, as
     /// `with_block` judges it, or `None` when such a block could be added.
     pub fn block_in_the_way_of(

@@ -58,7 +58,7 @@ fn with_the_smaller_ones(
     let shown = shown_now(&turned.document, &turned.shown_top_first(), &text);
     Ok(Changed {
         tells: vec![turned.document.list_changed(name, shown.clone())],
-        document: turned.document,
+        document: turned.document.closed_to_agents(),
         outcome: Shrunk { shown, file },
     })
 }

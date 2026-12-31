@@ -289,10 +289,11 @@ fn a_block_that_an_agent_emptied_stays_away() {
     core.agent_types(A_PATH, 986..1043, "");
     core.settle(A_PATH);
 
+    assert_turned(&core.undo(), &[], &[2]);
+    assert_eq!(core.order(), [1]);
     for _ in 0..2 {
-        assert_turned(&core.undo(), &[], &[2]);
-        assert_eq!(core.order(), [1]);
-        assert_turned(&core.redo(), &[], &[]);
+        assert_eq!(core.try_to_redo(), Err(DocumentsRefusal::NothingToRedo));
+        assert_eq!(core.try_to_undo(), Err(DocumentsRefusal::NothingToUndo));
     }
 }
 
