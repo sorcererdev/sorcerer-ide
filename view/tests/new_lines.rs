@@ -10,9 +10,12 @@ use support::asked::{edit_and_group_asked, edit_asked, edits_in, edits_sent};
 use support::by_hand::{block_after, change, pushed, refused, replacing, text_of_main, typed};
 use support::keys::{agent_renames_at, assert_typed};
 use support::{
-    Desk, VERSION_A, anchor_and_head, block, document, head, press, run,
+    Desk, SYSTEM_CLOCK_PATH, VERSION_A, anchor_and_head, block, document, head, press, run,
     view_of_blocks_with_mapping,
 };
+
+/// The first line of a node of the system clock.
+const START_OF_2026: &str = "const START_OF_2026: u64 = 1_767_225_600;";
 
 /// The built-in mapping, with two keys that leave typing, an undo and a new line while typing, and rows
 /// of a new line and one action more: `z` types on it, and that of `Z` cannot run.
@@ -321,19 +324,60 @@ fn a_row_that_cannot_go_on_leaves_no_indent() {
     assert_eq!(view.status(), "prompt_accept cannot run now");
 }
 
-/// The blanks then stay. Asked for once more they would be an undo of their own.
+/// Somebody else changed what is there, and the blanks stay.
 #[test]
 fn an_indent_that_may_not_be_taken_out_is_let_be() {
-    for reason in ["group_closed", "text_changed"] {
-        let mut view = view_with_an_indent_given();
-        press(&mut view, "escape i q");
-        assert_eq!(edit_and_group_asked(&mut view), TAKEN_OUT, "{reason}");
-        view.take(refused(reason));
+    let mut view = view_with_an_indent_given();
+    press(&mut view, "escape i q");
+    assert_eq!(edit_and_group_asked(&mut view), TAKEN_OUT);
+    view.take(refused("text_changed"));
 
-        assert_eq!(view.status(), "main  1 block", "{reason}");
-        let (_, text, group) = edit_and_group_asked(&mut view);
-        assert_eq!((text.as_str(), group), ("q", None), "{reason}");
-    }
+    assert_that_the_q_is_typed_next(&mut view);
+}
+
+/// An agent took a block out, or somebody typed in another window, so the core has closed the group of the `o`. The
+/// blanks go out all the same, in a group of their own, as a letter typed then would go in. The core is asked once more
+/// and not a third time.
+#[test]
+fn an_indent_whose_group_was_closed_goes_out_in_a_group_of_its_own() {
+    let mut view = view_with_an_indent_given();
+    press(&mut view, "escape i q");
+    assert_eq!(edit_and_group_asked(&mut view), TAKEN_OUT);
+    view.take(refused("group_closed"));
+
+    let (range, text, _) = TAKEN_OUT;
+    assert_eq!(edit_and_group_asked(&mut view), (range, text, None));
+    view.take(refused("group_closed"));
+
+    assert_that_the_q_is_typed_next(&mut view);
+}
+
+/// Nobody is told of a refusal, and the `q` that waited is an undo of its own.
+fn assert_that_the_q_is_typed_next(view: &mut View) {
+    assert_eq!(view.status(), "main  1 block");
+    let (_, text, group) = edit_and_group_asked(view);
+    assert_eq!((text.as_str(), group), ("q", None));
+}
+
+/// On a core: an agent takes out the block that it brought, between the `O` and the `escape`. That closes the group of
+/// the `O`, and no line of blanks is left all the same.
+#[test]
+fn an_indent_goes_out_where_an_agent_took_a_block_out_meanwhile() {
+    let mut desk = Desk::on_nodes(&["fn now(&self) -> SystemTime {"]);
+    let text = desk.text();
+    let why = "says when this was written";
+    let brought = desk
+        .core
+        .agent_brings(SYSTEM_CLOCK_PATH, START_OF_2026, why);
+    desk.press("j j O");
+    let with_a_line_of =
+        |blanks: &str| text.replace("self.time\n", &format!("self.time\n{blanks}\n"));
+    assert_eq!(desk.text(), with_a_line_of("        "));
+
+    desk.core.agent_takes_out_the_block(brought);
+    desk.press("escape");
+
+    assert_eq!(desk.text(), with_a_line_of(""));
 }
 
 #[test]

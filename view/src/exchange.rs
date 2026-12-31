@@ -29,7 +29,7 @@ pub(crate) enum Asked {
     /// These edits.
     Typed(PlannedEdits),
     /// The edits that take indents out which nobody typed after.
-    IndentsOut,
+    IndentsOut(PlannedEdits),
     /// One undo or one redo.
     Turned,
     /// The files of the document, to be saved.
@@ -298,7 +298,7 @@ impl Exchange {
             )),
             Some(Wanted::IndentsOut { planned, group }) => Some((
                 request_to_type(document, &planned, group),
-                Asked::IndentsOut,
+                Asked::IndentsOut(planned),
             )),
             waits if self.look == Look::Wanted => {
                 self.wanted = waits;
@@ -584,23 +584,45 @@ impl Exchange {
     }
 
     /// Has `planned` sent, which takes indents out that nobody typed after, to be made in `group`. When
-    /// that is refused nothing is sent again.
+    /// that is refused see `refused_to_take_indents_out`.
     pub(crate) fn ask_to_take_indents_out(&mut self, planned: PlannedEdits, group: Option<u64>) {
         self.wanted = Some(Wanted::IndentsOut { planned, group });
+        self.tries = Tries::First;
     }
 
-    /// `planned` was refused. Where that is because their group was closed, by an undo or by a key in
-    /// another window, they are sent once more, in a group of their own. Any other refusal, and a
+    /// `planned` was refused. Where that is because their group was closed, by an undo, by a key in another window or by
+    /// an agent that took a block out, they are sent once more, in a group of their own. Any other refusal, and a
     /// second one, is to end the row.
     pub(crate) fn refused(&mut self, planned: PlannedEdits, refusal: &WireRefusal) -> AfterRefusal {
-        if refusal.reason == "group_closed" && self.tries == Tries::First {
+        if self.may_be_asked_once_more(refusal) {
             let group = None;
             self.wanted = Some(Wanted::Edits { planned, group });
-            self.tries = Tries::Second;
             AfterRefusal::IsAskedAgain
         } else {
             AfterRefusal::Ends
         }
+    }
+
+    /// `planned`, which takes indents out, was refused. It is sent once more in the same case, and no row ends in any
+    /// other: the blanks stay then.
+    pub(crate) fn refused_to_take_indents_out(
+        &mut self,
+        planned: PlannedEdits,
+        refusal: &WireRefusal,
+    ) {
+        if self.may_be_asked_once_more(refusal) {
+            let group = None;
+            self.wanted = Some(Wanted::IndentsOut { planned, group });
+        }
+    }
+
+    /// Whether edits with this `refusal` are to be sent once more, which counts as their second time.
+    fn may_be_asked_once_more(&mut self, refusal: &WireRefusal) -> bool {
+        let may_be = refusal.reason == "group_closed" && self.tries == Tries::First;
+        if may_be {
+            self.tries = Tries::Second;
+        }
+        may_be
     }
 
     /// Whether an edit in block number `block` is to be sent.

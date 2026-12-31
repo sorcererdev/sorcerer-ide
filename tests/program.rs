@@ -1612,6 +1612,8 @@ fn an_id_read_after_typing_is_followed_over_the_next_edit() {
 fn a_file_typed_in_and_renamed_at_once_is_settled_under_its_new_path() {
     let repository = Repository::with_version_a();
     let folder = repository.folder.path();
+    // Git ignores the long file, so its text is not in the history, which would take a slow machine too long.
+    std::fs::write(folder.join(".gitignore"), "long.rs\n").unwrap();
     std::fs::write(folder.join("long.rs"), "fn f() {}\n".repeat(20_000)).unwrap();
     std::fs::write(folder.join("new.rs"), "fn old() {}\n").unwrap();
     let core = repository.serve();

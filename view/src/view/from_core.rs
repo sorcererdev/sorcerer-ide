@@ -150,7 +150,9 @@ impl View {
             (Some(Asked::Saved), Reply::Ok(_)) => {
                 self.end_the_row_saying(NO_ANSWER_TO_SAVING.to_string());
             }
-            (Some(Asked::IndentsOut), reply) => self.take_what_became_of_the_indents(reply),
+            (Some(Asked::IndentsOut(planned)), reply) => {
+                self.take_what_became_of_the_indents(planned, reply);
+            }
             // What the look finds comes as pushes. A core that refuses is ending, and the link closes.
             (Some(Asked::ToLook), _) => {}
             (Some(Asked::Files), Reply::Ok(Answer::Files(files))) => self.list_the_files(files),

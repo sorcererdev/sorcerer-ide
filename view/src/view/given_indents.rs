@@ -89,20 +89,23 @@ impl View {
         PlannedEdits::of(replaced, Vec::new(), &text, self.blocks())
     }
 
-    /// Takes the answer to that. Where it is a refusal the blanks stay, and nobody is told: asked for
-    /// once more, in a group of their own, they would take an undo of their own.
-    pub(super) fn take_what_became_of_the_indents(&mut self, reply: &Reply) {
-        let Reply::Ok(Answer::Typed {
-            group,
-            made,
-            changes,
-        }) = reply
-        else {
-            return;
-        };
-        self.changes = std::mem::take(&mut self.changes).edited(*group);
-        if self.apply(made, changes).left == Left::ToReadAgain {
-            self.exchange.read_again();
+    /// Takes the answer to that. Where their group was closed meanwhile, `planned` is asked for once more in a group of
+    /// its own, as typed text is. It then takes an undo of its own, which is better than blanks that stay in the file.
+    /// After any other refusal the blanks stay, and nobody is told.
+    pub(super) fn take_what_became_of_the_indents(&mut self, planned: PlannedEdits, reply: &Reply) {
+        match reply {
+            Reply::Ok(Answer::Typed {
+                group,
+                made,
+                changes,
+            }) => {
+                self.changes = std::mem::take(&mut self.changes).edited(*group);
+                if self.apply(made, changes).left == Left::ToReadAgain {
+                    self.exchange.read_again();
+                }
+            }
+            Reply::Ok(_) => {}
+            Reply::Refused(refusal) => self.exchange.refused_to_take_indents_out(planned, refusal),
         }
     }
 
