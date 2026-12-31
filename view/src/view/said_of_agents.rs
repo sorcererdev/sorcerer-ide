@@ -22,7 +22,7 @@ impl View {
         let has_come = |block: &&WireBlock| !copy.has(block.number);
         let has_gone = |block: &&WireBlock| !order.contains(&block.number);
         let came: Vec<&WireBlock> = blocks.iter().filter(has_come).collect();
-        let went: Vec<&WireBlock> = copy.blocks().iter().filter(has_gone).collect();
+        let went: Vec<&WireBlock> = copy.listed().filter(has_gone).collect();
         if !came.is_empty() {
             let blocks = count_text(came.len(), "block");
             return Some(format!("{} brought {blocks}", who_of(by, &came)));
@@ -55,6 +55,14 @@ impl View {
                 self.brings_back_text(that_brings_it_back, went.len())
             )
         })
+    }
+
+    /// `u brings it back` for a `block` that an agent took out, and `None` where nobody can say so: that agent had brought it
+    /// itself, or nobody named the agent.
+    pub(super) fn brings_a_block_back_text(&self, block: &WireBlock) -> Option<String> {
+        let by = block.reason.as_deref()?;
+        let is_its_own = brought_by(block, by).is_some();
+        (!is_its_own).then(|| self.brings_back_text("undo", 1))
     }
 
     /// `u brings them back` for the action `undo` and more than one block.

@@ -186,7 +186,7 @@ fn a_refused_paste_leaves_the_text_and_the_queue_goes_on() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "abc\n")]);
     Clipboard::default().press(&mut view, "y l v l p escape i q");
     edit_asked(&mut view);
-    view.take(refused("no_such_block"));
+    view.take(refused("outside_the_block"));
 
     assert_eq!(view.blocks()[0].text, "abc\n");
     assert_eq!(register(&view), Some(("a", Characters)));

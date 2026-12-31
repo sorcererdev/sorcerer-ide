@@ -15,7 +15,7 @@ use crate::exchange::{AfterRefusal, Asked, Way};
 use crate::finding::WhatWasFound;
 use crate::keys::lookup::PendingKeys;
 use crate::opening::{Awaited, Opening, ToShow};
-use crate::out_of_date::why_out_of_date;
+use crate::out_of_date::{is_in_the_list, why_out_of_date};
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
@@ -24,6 +24,7 @@ use crate::shown_document::RowSeen;
 use crate::tasks::Tasks;
 use crate::to_review::{Marks, SaidToReview};
 use crate::view::View;
+use crate::view::taken_out::LeftOutBy;
 use crate::view::the_view::LastTyped;
 
 /// Shown when the core answers an edit, an undo or a redo with something else than what it changed,
@@ -313,9 +314,14 @@ impl View {
         planned.landings_after(&planned_in.own_changes(made), changes, &lists)
     }
 
+    /// Edits that are refused end their row. Where the block of one has gone from the document the row goes on without them:
+    /// the list that says so is on its way, and what a person types on is not to be commands in other code.
     fn take_a_refusal_to_type(&mut self, planned: PlannedEdits, refusal: &WireRefusal) {
         match self.exchange.refused(planned, refusal) {
             AfterRefusal::IsAskedAgain => {}
+            AfterRefusal::Ends if refusal.reason == "no_such_block" => {
+                self.let_go_of_the_edits_asked_for();
+            }
             AfterRefusal::Ends => self.end_the_row_saying(refusal.text.clone()),
         }
     }
@@ -327,8 +333,16 @@ impl View {
     /// the core gives the block again, or the document is read, and then the text can be edited again.
     pub(super) fn refuse_an_edit_of_a_text_out_of_date(&mut self) {
         let edited = |block: &&WireBlock| self.exchange.wants_to_edit(block.number);
+        let mut edited = self.blocks().iter().filter(edited);
+        if edited.clone().any(|block| !is_in_the_list(block)) {
+            self.let_go_of_the_edits_asked_for();
+            if let Some(row) = self.exchange.row_to_go_on_with() {
+                self.run_the_row(row);
+            }
+            return;
+        }
         let refusal = |block: &WireBlock| Some(why_out_of_date(block)?.refusal_text(&block.file));
-        if let Some(why) = self.blocks().iter().filter(edited).find_map(refusal) {
+        if let Some(why) = edited.find_map(refusal) {
             self.end_the_row_saying(why);
         }
     }
@@ -355,10 +369,8 @@ impl View {
         let lists = self.exchange.lists_since_it_was_asked();
         let where_it_was_turned = turn_landed(changes, &lists, self.document.copy());
         let left = self.take_changes(changes);
-        let first_shown = shown
-            .first()
-            .map(|first| Landing::at(first_byte_of(*first)));
-        let landings = Vec::from_iter(self.the_upper(first_shown, where_it_was_turned));
+        let where_it_is_shown = self.landing_in_what_is_shown_again(shown);
+        let landings = Vec::from_iter(self.the_upper(where_it_is_shown, where_it_was_turned));
         if left == Left::ToReadAgain || !self.document.copy().has_each(shown) {
             self.exchange.read_again_and_land(landings);
         } else {
@@ -372,6 +384,14 @@ impl View {
         if let Some(text) = said.or(not_all) {
             self.give_notice(text);
         }
+    }
+
+    /// Where the cursor goes for the blocks `shown` again: to the first byte of the first one. Where it is in one of them
+    /// already it stays: an agent had taken that block out from under it.
+    fn landing_in_what_is_shown_again(&self, shown: &[u64]) -> Option<Landing> {
+        let first = first_byte_of(*shown.first()?);
+        let here = self.first_head().filter(|head| shown.contains(&head.block));
+        Some(Landing::at(here.unwrap_or(first)))
     }
 
     /// The one of the two that is higher in the document, or the only one there is. In a document that does not have
@@ -483,7 +503,8 @@ impl View {
         let edits_that_went = self.edits_that_went_text(reply);
         self.keeping_the_head_in_the_window(|view| {
             let seen = view.document.rows_to_hold(view.first_head());
-            view.document.take_reply(reply, view.colors.as_ref());
+            let kept = view.blocks_that_stay_after(&before, reply);
+            view.document.take_reply(reply, &kept, view.colors.as_ref());
             // Another core may give the numbers anew, so nothing says there which row is which.
             if had_opened {
                 view.hold_the_first_that_is_left(&seen, &before);
@@ -729,10 +750,12 @@ impl View {
     ) -> Told {
         let before = self.document.copy().clone();
         let done = by.and_then(|by| self.what_an_agent_did_text(by, order, blocks));
+        let left_out_by = by.map_or(LeftOutBy::AnybodyElse, LeftOutBy::AnAgent);
         self.keeping_the_head_in_the_window(|view| {
             let seen = view.document.rows_to_hold(view.first_head());
+            let kept = view.blocks_that_stay(&before, order, left_out_by);
             let colors = view.colors.as_ref();
-            let told = view.document.take_list(list, order, blocks, colors);
+            let told = view.document.take_list(list, order, blocks, &kept, colors);
             if told == Told::Taken {
                 view.hold_the_first_that_is_left(&seen, &before);
                 view.carry_the_places(before);
@@ -748,7 +771,7 @@ impl View {
     /// counted.
     ///
     /// With a block of 40 lines taken out above, the cursor on line 20 of the block below stays on row 4 of the window.
-    fn hold_the_first_that_is_left(&mut self, seen: &[RowSeen], before: &DocumentCopy) {
+    pub(super) fn hold_the_first_that_is_left(&mut self, seen: &[RowSeen], before: &DocumentCopy) {
         let through = ThroughTheList::of(before.blocks(), self.document.blocks());
         let left = seen.iter().find(|row| through.still_shows(row.at));
         let now_at = left.and_then(|row| Some((through.place(row.at)?, row.rows_above)));
@@ -768,7 +791,7 @@ impl View {
     ///
     /// Until the opening exchange is done a block may still go in above, and the cursor starts there: so only
     /// blocks that were here before the connection closed keep a selection until then.
-    fn carry_the_places(&mut self, before: DocumentCopy) {
+    pub(super) fn carry_the_places(&mut self, before: DocumentCopy) {
         self.see_what_is_shown_again(&before);
         self.carry_the_code_of_the_task(&before);
         if self.has_opened() {
@@ -806,12 +829,29 @@ impl View {
             through.still_shows(place) || (!has_edits && through.goes_on_from_an_empty_block(place))
         };
         let is_gone = typed_for.is_some_and(|place| !goes_on(place));
+        let is_in_one_taken_out = |place| {
+            let now = through.place(place);
+            now.is_some_and(|now| after.is_taken_out(now.block) && before.has(now.block))
+        };
+        let is_taken_out_now = typed_for.is_some_and(is_in_one_taken_out);
         if has_edits || self.exchange.is_turning() {
             let list = ListInFlight::of(before, after.clone());
             self.exchange.remember_the_list(list);
         }
         if is_gone {
             self.let_go_of_what_was_typed_for_it();
+        }
+        // What has begun, an operator or a sequence of keys, ends in the text that is shown still, and changes nothing.
+        if is_taken_out_now {
+            self.let_go_of_the_edits_in_line();
+            self.say_who_took_it_out_and_not_only_that_keys_went();
+        }
+    }
+
+    /// A refusal had said that the block is gone before the list came, which says who took it out and how it comes back.
+    fn say_who_took_it_out_and_not_only_that_keys_went(&mut self) {
+        if self.says_only_that_keys_were_let_go() {
+            self.notice = None;
         }
     }
 
@@ -850,15 +890,23 @@ impl View {
             self.drop_what_waits();
             self.give_notice(OPERATOR_WAS_LET_GO.to_string());
         }
-        // While the prompt is open, what waits in line was typed for its line, and with the panel for its rows. Behind
-        // a task that is being given it is for the text: the prompt closes once it is.
-        let is_for_the_prompt = self.prompt().is_some() && !self.exchange.is_giving_a_task();
-        if !is_for_the_prompt && !self.has_a_panel_open() {
-            self.exchange.what_waits_was_typed_for_what_is_gone();
+        if self.let_go_of_the_edits_in_line() {
             let begun = self.keys.take_the_pending_keys();
             self.keys
                 .keep_the_keys(begun.map(PendingKeys::for_a_gone_target));
         }
+    }
+
+    /// What waits in line, and the row that waits, do all that they do but for their edits, if they were typed for the
+    /// text. Whether they were: while the prompt is open it was for its line, and with the panel for its rows. Behind a
+    /// task that is being given it is for the text, as the prompt closes once it is.
+    fn let_go_of_the_edits_in_line(&mut self) -> bool {
+        let is_for_the_prompt = self.prompt().is_some() && !self.exchange.is_giving_a_task();
+        let is_for_the_text = !is_for_the_prompt && !self.has_a_panel_open();
+        if is_for_the_text {
+            self.exchange.what_waits_was_typed_for_what_is_gone();
+        }
+        is_for_the_text
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {
@@ -919,7 +967,7 @@ impl View {
 
     /// Has `change_the_text` do its work, and moves the window by as little as will have the first
     /// head in it, if it was in it before. A head that was not moves no window.
-    fn keeping_the_head_in_the_window<T>(
+    pub(super) fn keeping_the_head_in_the_window<T>(
         &mut self,
         change_the_text: impl FnOnce(&mut View) -> T,
     ) -> T {

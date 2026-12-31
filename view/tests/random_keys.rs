@@ -14,6 +14,7 @@ use std::thread;
 use std::time::Instant;
 
 use sorcerer_ide::documents::BlockNumber;
+use sorcerer_ide::documents::commands::remove_blocks::RemovedOrNot;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBlock};
 use sorcerer_ide::review::queries::lines_to_review::{MarkedLines, lines_to_review};
@@ -169,6 +170,39 @@ fn keys_typed_while_an_agent_changes_the_list_leave_the_text_of_the_keys_alone()
             });
         }
     });
+}
+
+/// So do they where an agent takes out the block that they are typed in. Some of them are lost then, and none changes the
+/// code above that block, the code below it in its file, or the file of the next block.
+#[test]
+fn keys_typed_while_an_agent_takes_their_block_out_go_into_no_other_code() {
+    let seeds_with_one_taken_out = Mutex::new(0);
+    thread::scope(|threads| {
+        for seed in SEEDS_WITH_AN_AGENT {
+            let seeds_with_one_taken_out = &seeds_with_one_taken_out;
+            threads.spawn(move || {
+                let mut chance = Chance(seed);
+                let keys = keys_by(&mut chance).into_iter();
+                let keys: Vec<String> = keys.filter(|key| key != "u" && key != "ctrl-r").collect();
+                let untouched = left_once_saved(Desk::on_nodes(&[FN_NOW]));
+                let whole = untouched.text.unwrap();
+                let (above, now_and_below) = whole.split_at(whole.find(FN_NOW).unwrap());
+                let below = &now_and_below[now_and_below.find("}\n").unwrap() + 2..];
+
+                let (left, was_one_taken_out) =
+                    left_where_an_agent_takes_the_cursors_block_out(&keys, &mut chance);
+
+                let text = left.text.unwrap();
+                let keys = keys.join(" ");
+                assert!(text.starts_with(above), "seed {seed}, keys {keys}: {text}");
+                assert!(text.ends_with(below), "seed {seed}, keys {keys}: {text}");
+                assert_eq!(left.system_clock, untouched.system_clock, "seed {seed}");
+                *seeds_with_one_taken_out.lock().unwrap() += usize::from(was_one_taken_out);
+            });
+        }
+    });
+    let seeds = seeds_with_one_taken_out.into_inner().unwrap();
+    assert!(seeds > 20, "a block was taken out in {seeds} seeds only");
 }
 
 fn assert_the_same_with_pauses(
@@ -498,6 +532,42 @@ fn after_the_agent(
     }
 }
 
+/// The files after `keys`, typed in `now` between a block of the same file and one of another, and whether a block was taken
+/// out at all. The core has heard of the cursor in the first block only, and before one key of eight an agent takes
+/// out the block that it is in. Before one of four in a kept block the person brings it back.
+fn left_where_an_agent_takes_the_cursors_block_out(
+    keys: &[String],
+    chance: &mut Chance,
+) -> (Left, bool) {
+    let mut desk = Desk::on_nodes(&[FN_AT, FN_NOW]);
+    desk.core
+        .add_at_the_bottom(SYSTEM_CLOCK_PATH, SHOWN_BY_THE_AGENT[0]);
+    desk.take_pushes_until_blocks(3);
+    let block_of_the_cursor = |desk: &Desk| desk.view.selections()[0].head().block;
+    while block_of_the_cursor(&desk) != 2 {
+        press(&mut desk.view, "j");
+    }
+    press(&mut desk.view, "j j $");
+    let mut was_one_taken_out = false;
+    for key in keys {
+        let mut blocks = desk.view.blocks().iter();
+        let is_one_kept = blocks.any(|block| block.state == "taken_out");
+        if is_one_kept && chance.is_one_in(4) {
+            run(&mut desk.view, "undo");
+        } else if !is_one_kept && chance.is_one_in(8) {
+            // It is refused where the block is gone already and the window has not heard of it.
+            let block = BlockNumber(block_of_the_cursor(&desk));
+            let answers = desk.core.agent_asks_to_take_out(block);
+            was_one_taken_out |= matches!(answers[..], [RemovedOrNot::Removed { .. }]);
+        }
+        press(&mut desk.view, key);
+        for _ in 0..chance.below(6) {
+            send_or_take_with_no_word_of_the_cursor(&mut desk, chance);
+        }
+    }
+    (left_once_saved(desk), was_one_taken_out)
+}
+
 /// The cursor at the `}` that ends the function `now`.
 fn at_the_brace_of_now(desk: Desk) -> Desk {
     let text = desk.text();
@@ -512,7 +582,24 @@ fn send_or_take(desk: &mut Desk, chance: &mut Chance) {
         for request in word.into_iter().chain(desk.view.next_request()) {
             desk.link.ask(&request).unwrap();
         }
-    } else if let Some(message) = desk.link.next(Some(Instant::now())).unwrap() {
+    } else {
+        take_what_has_come(desk);
+    }
+}
+
+/// The same, but the word of the cursor is on its way for good: the core goes on to think of it where it was.
+fn send_or_take_with_no_word_of_the_cursor(desk: &mut Desk, chance: &mut Chance) {
+    if chance.is_one_in(2) {
+        if let Some(request) = desk.view.next_request() {
+            desk.link.ask(&request).unwrap();
+        }
+    } else {
+        take_what_has_come(desk);
+    }
+}
+
+fn take_what_has_come(desk: &mut Desk) {
+    if let Some(message) = desk.link.next(Some(Instant::now())).unwrap() {
         desk.view.take(Input::FromCore(message));
     }
 }

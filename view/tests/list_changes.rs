@@ -1126,13 +1126,17 @@ fn an_edit_in_a_block_that_somebody_removed_is_refused_and_said() {
 
     desk.press_with_the_reply_held("x");
     let asked = desk.link.requests_seen().pop().unwrap();
-    let Reply::Refused(refusal) = answer(&desk.core.protocol, asked) else {
-        panic!("the core made the edit");
-    };
+    assert!(matches!(
+        answer(&desk.core.protocol, asked),
+        Reply::Refused(_)
+    ));
     desk.let_the_reply_come();
     desk.take_pushes_until_blocks(1);
 
-    assert_eq!(desk.view.status(), refusal.text);
+    assert_eq!(
+        desk.view.status(),
+        "the block is gone, and so are the keys typed after that"
+    );
     assert_eq!(head_of(&desk.view).block, numbers[1]);
 }
 
@@ -1499,7 +1503,10 @@ fn a_key_in_line_is_not_typed_in_another_block_when_its_own_went() {
     view.take(refused("no_such_block"));
 
     assert_eq!(view.next_request(), None);
-    assert_eq!(view.status(), "no.");
+    assert_eq!(
+        view.status(),
+        "the block is gone, and so are the keys typed after that"
+    );
     assert_eq!(head_of(&view), at(2, 0));
     // What is pressed from now on is meant for what the window shows.
     press(&mut view, "z");
@@ -1538,7 +1545,8 @@ fn letters_for_an_empty_block_that_somebody_removed_are_typed_nowhere() {
         view.take(refused("no_such_block"));
 
         assert_eq!(view.next_request(), None, "{next_file}");
-        assert_eq!(view.status(), "no.", "{next_file}");
+        let let_go = "the block is gone, and so are the keys typed after that";
+        assert_eq!(view.status(), let_go, "{next_file}");
         assert_eq!(view.blocks()[0].text, "two\n");
     }
 }

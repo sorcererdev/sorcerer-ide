@@ -7,6 +7,7 @@ use crate::actions::row::Ran;
 use crate::history_panel::{HistoryPanel, HistoryStep, PlaceInTheCode};
 use crate::keys::built_in::HISTORY_PANEL;
 use crate::keys::key_state::OpenPanel;
+use crate::out_of_date::why_out_of_date;
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 
@@ -32,7 +33,11 @@ impl View {
         let Some(place) = self.place_to_ask_about() else {
             return Ran::GivesUp;
         };
-        let panel = HistoryPanel::opening(place, self.local_time);
+        let mut panel = HistoryPanel::opening(place, self.local_time);
+        // The panel opens all the same, as what is pressed next is for it.
+        if let Some(why) = self.why_no_history_is_read() {
+            panel.give_up(&why);
+        }
         self.openings_of_the_history += 1;
         self.open_a_panel(OpenPanel::History(Box::new(panel)));
         Ran::GoesOn
@@ -69,13 +74,22 @@ impl View {
     /// Does `step` in the panel, if it is open. Where that asks for something and there is no core, this is said in its
     /// place.
     pub(super) fn take_in_the_history(&mut self, step: HistoryStep) {
-        let core_is_gone = self.core_is_gone();
+        let why_not = self.why_no_history_is_read();
         if let Some(panel) = self.keys.history_panel_mut() {
             panel.take(step);
-            if core_is_gone {
-                panel.give_up(NO_CORE);
+            if let Some(why) = why_not {
+                panel.give_up(&why);
             }
         }
+    }
+
+    /// Why the core is asked nothing: there is none, or an agent took the block of the cursor out. `None` where it is asked.
+    fn why_no_history_is_read(&self) -> Option<String> {
+        if self.core_is_gone() {
+            return Some(NO_CORE.to_string());
+        }
+        let block = self.block_taken_out_here()?;
+        Some(why_out_of_date(block)?.header_text())
     }
 
     // --- What the core is asked, and what it says ---

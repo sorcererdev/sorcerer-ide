@@ -7,7 +7,7 @@ use sorcerer_ide::protocol::messages::{WireBlock, WireDefinitionInside, WireEntr
 
 use crate::columns::cut_to_fit;
 use crate::frame::{SideRow, SideRowIs};
-use crate::out_of_date::is_up_to_date;
+use crate::out_of_date::{is_in_the_list, is_up_to_date};
 
 /// The kind of a block that shows a whole file.
 const WHOLE_FILE: &str = "file";
@@ -235,7 +235,8 @@ impl TreeRow {
     fn in_the_document(&self, blocks: &[WireBlock]) -> InTheDocument {
         match (&self.name, &self.is) {
             (RowName::Path(folder), TreeRowIs::Folder(_)) => {
-                let is_below = |block: &WireBlock| is_below(&block.file, folder);
+                let is_below =
+                    |block: &WireBlock| is_in_the_list(block) && is_below(&block.file, folder);
                 part_if(blocks.iter().any(is_below))
             }
             (RowName::Path(file), TreeRowIs::File(_)) => {
@@ -260,7 +261,10 @@ fn of_the_blocks(
     has_a_part: impl Fn(&WireBlock) -> bool,
     has_all: impl Fn(&WireBlock) -> bool,
 ) -> InTheDocument {
-    let of_the_file = || blocks.iter().filter(|block| block.file == file);
+    let of_the_file = || {
+        let listed = blocks.iter().filter(|block| is_in_the_list(block));
+        listed.filter(|block| block.file == file)
+    };
     if of_the_file().any(|block| is_up_to_date(block) && has_all(block)) {
         InTheDocument::All
     } else {

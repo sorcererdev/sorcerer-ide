@@ -343,20 +343,40 @@ fn it_is_asked_again_with_the_text_as_it_is_then() {
 
 #[test]
 fn any_other_refusal_has_the_document_read_and_is_said_in_the_end() {
-    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n"), two()]);
+    let one = || block(1, "one\n");
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![one(), two()]);
     press(&mut view, "space d");
-    // An undo has made the two blocks one, and nothing told of it before the core refused.
+    // The core knew of the text of another moment each time.
     for _ in 0..2 {
-        assert!(view.next_request().is_some());
-        view.take(refused("no_such_block"));
+        assert_eq!(view.next_request(), Some(definition_at(&one(), 0)));
+        view.take(refused("text_changed"));
         assert_eq!(view.next_request(), Some(text_of_main()));
-        view.take(document_at(1, vec![two()]));
+        view.take(document_at(1, vec![one(), two()]));
     }
-    assert_eq!(view.next_request(), Some(definition_at(&two(), 0)));
-    view.take(refused("no_such_block"));
+    assert_eq!(view.next_request(), Some(definition_at(&one(), 0)));
+    view.take(refused("text_changed"));
 
     assert_eq!(view.next_request(), None);
     assert_eq!(view.status(), "no.");
+    assert!(!is_asking(&view));
+}
+
+/// The block went and nothing told of it before the core refused. The next definition is not asked about in its place.
+#[test]
+fn a_block_that_went_meanwhile_has_no_other_definition_asked_about() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n"), two()]);
+    press(&mut view, "space d");
+    assert!(view.next_request().is_some());
+    view.take(refused("no_such_block"));
+    assert_eq!(view.next_request(), Some(text_of_main()));
+
+    view.take(document_at(1, vec![two()]));
+
+    assert_eq!(view.next_request(), None);
+    assert_eq!(
+        view.status(),
+        "this block was taken out, so nothing in it can be changed"
+    );
     assert!(!is_asking(&view));
 }
 

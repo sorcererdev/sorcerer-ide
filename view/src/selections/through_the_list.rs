@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use sorcerer_ide::protocol::messages::WireBlock;
 
-use crate::out_of_date::is_up_to_date;
+use crate::out_of_date::{is_in_the_list, is_up_to_date};
 use crate::selections::hidden_indent::FirstLine;
 use crate::selections::position::Position;
 use crate::selections::text::LineStarts;
@@ -180,9 +180,17 @@ impl<'a> ThroughTheList<'a> {
     /// of the next one too.
     fn on_its_line_in_each(&self, was: &WireBlock, at: Position) -> impl Iterator<Item = Position> {
         let place = PlaceInFile::of(was, at.byte, &self.lines_before);
-        let its_own = self.after.iter().filter(|one| one.number == was.number);
-        its_own
+        let its_own = || self.after.iter().filter(|one| one.number == was.number);
+        // With its own block taken out, only one that shows the same code again has the place: not the next block, on the
+        // first line of which that one ends.
+        let its_own_is_taken_out = its_own().any(|one| !is_in_the_list(one));
+        let listed = its_own()
             .chain(self.after)
+            .filter(|one| is_in_the_list(one))
+            .filter(move |one| !its_own_is_taken_out || shows_all_of(one, was));
+        let taken_out = self.after.iter().filter(|one| !is_in_the_list(one));
+        listed
+            .chain(taken_out)
             .filter(|one| are_of_one_text(one, was))
             .filter_map(move |one| place.as_ref()?.in_block(one, &self.lines_after))
     }
@@ -312,7 +320,7 @@ fn has_nothing_on_its_first_line(block: &WireBlock) -> bool {
 }
 
 fn begin_on_one_line(one: &WireBlock, other: &WireBlock) -> bool {
-    are_of_one_text(one, other) && one.lines.0 == other.lines.0
+    are_typed_in_as_one(one, other) && one.lines.0 == other.lines.0
 }
 
 /// The other way: `at`, but the end of a block that ends inside a line is the start of the block below it, which
@@ -370,12 +378,13 @@ pub(crate) fn first_line_of(block: &WireBlock, blocks: &[WireBlock]) -> FirstLin
 
 /// Whether `above` ends on the line that `block` begins on.
 fn has_the_line_of(above: &WireBlock, block: &WireBlock) -> bool {
-    are_of_one_text(above, block) && above.lines.1 == block.lines.0
+    are_typed_in_as_one(above, block) && above.lines.1 == block.lines.0
 }
 
 /// Whether `below` goes on in the file where `above` ends, so that the two are one text.
 pub(crate) fn are_neighbors(above: &WireBlock, below: &WireBlock) -> bool {
-    let begins_right_below = are_of_one_text(above, below) && above.lines.1 + 1 == below.lines.0;
+    let begins_right_below =
+        are_typed_in_as_one(above, below) && above.lines.1 + 1 == below.lines.0;
     goes_on_in(above, below) || (above.text.ends_with('\n') && begins_right_below)
 }
 
@@ -389,6 +398,17 @@ pub(crate) fn goes_on_in(above: &WireBlock, below: &WireBlock) -> bool {
 /// Whether both are parts of the same file at the same version.
 fn are_of_one_text(one: &WireBlock, other: &WireBlock) -> bool {
     one.file == other.file && one.version == other.version
+}
+
+/// Whether `one` shows all of `other`, a block of the same file at the same version.
+fn shows_all_of(one: &WireBlock, other: &WireBlock) -> bool {
+    one.lines.0 <= other.lines.0 && other.lines.1 <= one.lines.1 && one.text.contains(&other.text)
+}
+
+/// Whether both are parts of the same file at the same version, and a text typed in one may belong in the other: nothing
+/// goes on in a block that an agent took out, nor from there into another, as nothing is typed in it.
+fn are_typed_in_as_one(one: &WireBlock, other: &WireBlock) -> bool {
+    are_of_one_text(one, other) && is_in_the_list(one) && is_in_the_list(other)
 }
 
 /// Whether the window has a text of `block`: one that is out of date keeps the last, if there was one.

@@ -298,7 +298,7 @@ fn a_row_that_a_refusal_ends_leaves_no_indent() {
     edit_asked(&mut view);
     view.take(typed(vec![change(1, 3, "\n  ")]));
     assert_eq!(edit_asked(&mut view).1, "x");
-    view.take(refused("no_such_block"));
+    view.take(refused("outside_the_block"));
 
     assert_eq!(edit_and_group_asked(&mut view), TAKEN_OUT);
     assert_eq!(view.status(), "no.");

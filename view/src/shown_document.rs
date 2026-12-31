@@ -2,7 +2,7 @@
 //! stands in them.
 
 use sorcerer_ide::kernel::sought::Sought;
-use sorcerer_ide::protocol::messages::{Reply, WireBlock, WireBlockChange, WireMade};
+use sorcerer_ide::protocol::messages::{Answer, Reply, WireBlock, WireBlockChange, WireMade};
 
 use crate::actions::action::Target;
 use crate::color::colors::Colors;
@@ -10,6 +10,7 @@ use crate::copy::{Applied, Blocks, DocumentCopy, Told};
 use crate::effect::ColorsOwed;
 use crate::frame::{Cursor, CursorShape, Row};
 use crate::input::{Colored, Pointer};
+use crate::kept_blocks::KeptBlocks;
 use crate::layout::{Arrival, DocumentLayout};
 use crate::scroll::Scroll;
 use crate::selections::position::Position;
@@ -57,8 +58,12 @@ pub(crate) struct RowSeen {
 impl ShownDocument {
     /// Changes the text as `reply` says, lays out again what is not as it was, and pulls the window
     /// back to where the rows now allow.
-    pub(crate) fn take_reply(&mut self, reply: &Reply, colors: &dyn Colors) {
-        self.copy = std::mem::take(&mut self.copy).after(reply);
+    pub(crate) fn take_reply(&mut self, reply: &Reply, kept: &KeptBlocks, colors: &dyn Colors) {
+        let copy = std::mem::take(&mut self.copy).after(reply);
+        self.copy = match reply {
+            Reply::Ok(Answer::Document(_)) => copy.with_the_kept(kept),
+            _ => copy,
+        };
         self.lay_out_again(Arrival::FromElsewhere, colors);
     }
 
@@ -124,10 +129,21 @@ impl ShownDocument {
         list: u64,
         order: &[u64],
         blocks: &[WireBlock],
+        kept: &KeptBlocks,
         colors: &dyn Colors,
     ) -> Told {
         let (copy, told) = std::mem::take(&mut self.copy).after_the_list(list, order, blocks);
+        let copy = match told {
+            Told::Taken => copy.with_the_kept(kept),
+            Told::HadIt | Told::ToReadAgain => copy,
+        };
         self.show_what_was_told(copy, told, colors)
+    }
+
+    /// Shows the blocks `numbers` no longer, which had stayed though the core's list has them no more.
+    pub(crate) fn let_go_of(&mut self, numbers: &[u64], colors: &dyn Colors) {
+        self.copy = std::mem::take(&mut self.copy).without(numbers);
+        self.lay_out_again(Arrival::WithTheList, colors);
     }
 
     fn show_what_was_told(&mut self, copy: DocumentCopy, told: Told, colors: &dyn Colors) -> Told {

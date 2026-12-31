@@ -27,10 +27,12 @@ pub(crate) fn brought_beside(
     Some(cut_to_fit(&said, room)).filter(|said| !said.is_empty())
 }
 
-/// `task 1` for the agent of a task, and else the beginning of its name, `by`: 24 columns at most.
+/// `task 1` for the agent of a task, and else the beginning of its name, `by`: 24 columns at most. The agent of a task has
+/// the task before its title, as in `task 1  show the clock`, and only that is said.
 pub(crate) fn who_text(by: &str, task: Option<u64>) -> String {
+    let before_the_title = || by.split("  ").next().unwrap_or(by);
     task.map_or_else(
-        || cut_to_fit(by, COLUMNS_OF_A_NAME),
+        || cut_to_fit(before_the_title(), COLUMNS_OF_A_NAME),
         |task| format!("task {task}"),
     )
 }

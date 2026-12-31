@@ -301,6 +301,7 @@ impl View {
             self.refuse_an_edit_of_a_text_out_of_date();
             self.ask_for_the_definition_where_the_cursor_is();
             self.ask_about_the_task_as_it_is_now();
+            self.let_go_of_blocks_that_nobody_is_in();
             self.refresh_the_open_list();
             let Some((next, key_target)) = self.next_in_line() else {
                 break;
@@ -345,7 +346,9 @@ impl View {
         self.key_target = key_target;
         self.take_now(next);
         self.key_target = KeyTarget::Current;
-        if key_target == KeyTarget::Gone && !self.exchange.has_more_for_what_is_gone() {
+        let was_the_last_for_what_is_gone =
+            key_target == KeyTarget::Gone && !self.exchange.has_more_for_what_is_gone();
+        if was_the_last_for_what_is_gone && self.block_taken_out_here().is_none() {
             self.drop_what_waits();
         }
     }
@@ -403,9 +406,10 @@ impl View {
         if !self.has_opened() || self.exchange.awaits_an_answer() {
             return None;
         }
-        let block = self.first_head().map(|head| head.block);
-        self.cursor_told
-            .next_word(self.document.copy().name(), block)
+        let copy = self.document.copy();
+        let head = self.first_head();
+        let block = head.map(|head| head.block).filter(|block| copy.has(*block));
+        self.cursor_told.next_word(copy.name(), block)
     }
 
     /// Whether the core has yet to answer a word of the cursor. Only who reads a link to its end asks this.

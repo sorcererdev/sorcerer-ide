@@ -376,7 +376,7 @@ fn a_letter_typed_right_behind_that_u_lands_in_no_other_code() {
     desk.take_all_that_is_told();
 
     assert_eq!(texts(&desk), start);
-    assert!(desk.view.status().contains("no block 2"));
+    assert!(desk.view.status().contains("the block is gone"));
     assert_eq!(desk.view.context("mode"), Some("insert"));
 }
 

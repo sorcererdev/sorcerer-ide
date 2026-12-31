@@ -725,7 +725,7 @@ fn a_refusal_ends_the_row_and_not_the_queue() {
     let mut desk = Desk::with_mapping(TWO_EDITS, "b\n");
 
     press(&mut desk.view, "z i q");
-    let asked = desk.refuse_what_is_asked("no_such_block", "no.");
+    let asked = desk.refuse_what_is_asked("outside_the_block", "no.");
     assert_eq!(edits_in(asked).unwrap()[0].text, "x");
     desk.let_the_reply_come();
 
@@ -738,7 +738,7 @@ fn a_refusal_is_shown_until_the_next_key() {
     let mut desk = Desk::with_mapping(TWO_EDITS, "b\n");
 
     press(&mut desk.view, "z");
-    desk.refuse_what_is_asked("no_such_block", "no.");
+    desk.refuse_what_is_asked("outside_the_block", "no.");
 
     assert!(desk.view.settled());
     assert_eq!(desk.view.status(), "no.");
@@ -754,7 +754,7 @@ fn a_refusal_is_shown_after_the_keys_in_line() {
     let mut desk = Desk::on_text("x\n");
     desk.press("i");
     press(&mut desk.view, "a b c");
-    desk.refuse_what_is_asked("no_such_block", "no.");
+    desk.refuse_what_is_asked("outside_the_block", "no.");
     desk.let_the_reply_come();
 
     assert_eq!(desk.text(), "bcx\n");

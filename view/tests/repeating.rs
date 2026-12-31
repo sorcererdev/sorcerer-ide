@@ -540,7 +540,7 @@ fn a_repeat_that_is_refused_in_the_middle() {
 
     desk.press_with_the_reply_held(".");
     take_the_reply_alone(&mut desk);
-    desk.refuse_what_is_asked("no_such_block", "no.");
+    desk.refuse_what_is_asked("outside_the_block", "no.");
 
     assert_eq!(desk.view.status(), "no.");
     assert_typed(&desk, "now  three\n", 4, "normal");

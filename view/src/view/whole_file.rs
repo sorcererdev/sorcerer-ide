@@ -27,6 +27,10 @@ impl View {
             return Ran::PausesAndRunsAgain;
         }
         self.drop_what_waits();
+        if let Some(why) = self.why_nothing_is_typed_here() {
+            self.give_notice(why);
+            return Ran::GivesUp;
+        }
         let Some(step) = self.whole_file_step() else {
             self.give_notice(cannot_run_text(&Action::WholeFile));
             return Ran::GivesUp;

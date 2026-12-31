@@ -303,7 +303,7 @@ fn a_refused_edit_drops_the_steps_that_wait() {
     let mut desk = Desk::on_version_a().at(1033);
 
     press(&mut desk.view, "c w");
-    desk.refuse_what_is_asked("no_such_block", "no.");
+    desk.refuse_what_is_asked("outside_the_block", "no.");
 
     assert_eq!(desk.view.status(), "no.");
     assert_eq!(waiting_and_mode(&desk.view), ("nothing", "normal"));

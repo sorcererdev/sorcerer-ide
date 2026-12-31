@@ -22,6 +22,7 @@ pub mod reviewing;
 pub mod said_of_agents;
 pub mod searching;
 pub mod starting;
+pub mod taken_out;
 pub mod the_view;
 pub mod whole_file;
 // spellbook:end view-files-of-a-folder

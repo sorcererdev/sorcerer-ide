@@ -239,7 +239,8 @@ fn two_blocks() -> Input {
     };
     let document = WireDocument {
         name: "main".to_string(),
-        list: 100,
+        // None that the window was not told of: the block of before would stay, as one that somebody took out.
+        list: 0,
         blocks: vec![block(101, "a\n"), block(102, "b\n")],
     };
     Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(document))))

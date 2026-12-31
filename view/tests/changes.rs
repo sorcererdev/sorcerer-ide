@@ -238,7 +238,7 @@ fn a_row_that_a_refusal_ends_closes_its_change() {
     assert_eq!(group_asked(&mut view), None);
     view.take(typed_in_group(1, vec![change(1, 0, "x")]));
     assert_eq!(group_asked(&mut view), Some(1));
-    view.take(refused("no_such_block"));
+    view.take(refused("outside_the_block"));
 
     press(&mut view, "z");
 

@@ -595,7 +595,12 @@ impl Exchange {
 
     /// The person here had all the text of block number `block` deleted, or that made again, so the block goes too.
     pub(crate) fn has_gone_with_its_text(&mut self, block: u64) {
-        self.taken_out = vec![block];
+        self.has_no_more_of(vec![block]);
+    }
+
+    /// The person here has done with `blocks`, which an agent had taken out before: they go too.
+    pub(crate) fn has_no_more_of(&mut self, blocks: Vec<u64>) {
+        self.taken_out = blocks;
     }
 
     /// Whether the answer to an undo or a redo is awaited. A list that is taken then, which may take a block out, is
@@ -713,6 +718,12 @@ impl Exchange {
         self.rows_awaited = None;
         self.lists.clear();
         self.paused.take()
+    }
+
+    /// The edits that the row which waits asked for are not to be made. The row stays, to go on without them.
+    pub(crate) fn give_up_the_edits(&mut self) {
+        self.wanted = None;
+        self.lists.clear();
     }
 
     /// Has the row that is to be paused wait until the core has said which `rows` the tree has there.

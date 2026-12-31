@@ -1016,6 +1016,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   rewritten, not deleted, can have its block followed to nothing before it is found lost: the last text is then
   empty.
 
+  A block that an agent's list leaves out keeps its last text in the same way while the cursor is in it, though the
+  document does not have it ("The view and the window", below).
+
   Every place that the view holds goes through a list, or a document read again, by one function
   (`selections/through_the_list.rs`): the ends of each selection, the clicks in line, the landings that wait for
   a document, the given indents and what the clipboard is to be pasted over. A place is carried as a place in a
@@ -1944,6 +1947,28 @@ for the view's tests); the core never names them.
   the block again has its text. The reply to the window's own edit can come once the file is back, so its
   changes go on from the text that was kept, and show the block. For any other reason a change has the
   document read again, and so does a reply where the window never had a text.
+
+  **A block that an agent took out stays while somebody is in it.** An agent may take out the block that the cursor has
+  just come into, as the core can hear of the cursor too late. The keys that the person presses next were then for text that
+  is gone, and would go into other code. So the window shows one text that the core's document does not have. It is one more
+  state in `out_of_date.rs`, `taken_out`, which no core gives, and it makes all of these cases one:
+  - Every block that an agent's list leaves out stays in its place, with its last text (`kept_blocks.rs`). After each input
+    the view lets go of those that no end of a selection is in (`view/taken_out.rs`), once nothing is in line and no
+    operator, count or sequence has begun. So a block that nobody is in goes with the list that says so, and the other goes as
+    the cursor leaves it. The line that the cursor goes to is where it is with the block there.
+  - It is read, searched and copied. An edit in it, or in a selection that reaches into it, is let go and the row goes on: after
+    `o` the letters go nowhere, and none of them is a command. The header says `taken out by task 1`. The status row says once
+    that the block went and which key brings it back, and why an edit did nothing.
+  - An edit may be on its way as the block goes. The core refuses it as `no_such_block`, often before the list comes. That is
+    let go in the same way, whoever took the block out.
+  - The core has no such block, so it is asked nothing about it: `cursor_in` names none, a new block goes below the nearest one
+    above that the document has, and `space x` only takes it off the screen. While the cursor is in it the core knows of no
+    block that the person is in, and lets no agent take out any other.
+  - `u` brings it back as a block of the document, and the cursor stays where it is in it. Where another block shows all of it
+    again, the cursor goes on there. A block with no text to show does not stay. Nor does one that the person took out, here
+    or in another window, as such a list names no agent.
+  - A document that is read can come before the list that says what it leaves out. Where its list has a higher number than the
+    window was told of, the block of the cursor stays in the same way, and the header says `taken out` with no name.
 
   **The view has the core look at the disk when the window becomes the active one**
   (`Input::BecameActive`): it asks `look_at_the_disk`, as a person who comes back may have changed files

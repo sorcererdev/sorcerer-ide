@@ -7,7 +7,8 @@ use sorcerer_ide::protocol::messages::{
     Answer, Reply, WireBlock, WireBlockChange, WireDocument, WireMade,
 };
 
-use crate::out_of_date::{LOST, OutOfDate, SHOWN, is_up_to_date, why_out_of_date};
+use crate::kept_blocks::KeptBlocks;
+use crate::out_of_date::{LOST, OutOfDate, SHOWN, is_in_the_list, is_up_to_date, why_out_of_date};
 use crate::to_review::{LinesChanged, SaidToReview, marks_after};
 
 /// A document's name and its blocks, top first. A `Document` reply replaces it whole; a
@@ -233,12 +234,17 @@ impl DocumentCopy {
         }
     }
 
+    /// Whether `document` has a list that this copy was not told of yet: number 4 where the copy has taken those up to 3.
+    pub(crate) fn is_behind(&self, document: &WireDocument) -> bool {
+        document.list > self.list
+    }
+
     /// This copy with the blocks of `order`, or `None` when one of them can be made of nothing here.
     fn with_the_list(&self, list: u64, order: &[u64], given: &[WireBlock]) -> Option<DocumentCopy> {
         let in_full = |number: u64| given.iter().find(|given| given.number == number);
         let as_it_is_now = |number: &u64| match in_full(*number) {
             Some(given) => self.given_in_full(given),
-            None => self.block(*number).cloned(),
+            None => self.listed_block(*number).cloned(),
         };
         let blocks: Vec<WireBlock> = order.iter().map(as_it_is_now).collect::<Option<_>>()?;
         let has_no_text = |number: &u64| match in_full(*number) {
@@ -280,7 +286,7 @@ impl DocumentCopy {
     }
 
     fn step_of(&self, change: &WireBlockChange) -> Step {
-        let Some(block) = self.block(change.block) else {
+        let Some(block) = self.listed_block(change.block) else {
             return Step::Nothing;
         };
         if !self.has_a_text_to_go_on_from(block) {
@@ -367,7 +373,7 @@ impl DocumentCopy {
     /// have. For a block at change 3 they are the ones from 4 on.
     pub fn not_had(&self, changes: &[WireBlockChange]) -> Vec<WireBlockChange> {
         let is_new = |change: &&WireBlockChange| {
-            let block = self.block(change.block);
+            let block = self.listed_block(change.block);
             block.is_some_and(|block| !holds(block, change))
         };
         changes.iter().filter(is_new).cloned().collect()
@@ -390,7 +396,7 @@ impl DocumentCopy {
 
     /// Whether block number `block` is here, whatever its state is.
     pub(crate) fn has(&self, block: u64) -> bool {
-        self.block(block).is_some()
+        self.listed_block(block).is_some()
     }
 
     /// The number of the last change that made the view's own edits, for each block of the copy whose file is
@@ -471,19 +477,63 @@ impl DocumentCopy {
         &self.blocks
     }
 
+    /// Those of the blocks that the core's list has, top first: all but those that stay here though an agent took them out.
+    pub(crate) fn listed(&self) -> impl DoubleEndedIterator<Item = &WireBlock> {
+        self.blocks.iter().filter(|block| is_in_the_list(block))
+    }
+
+    /// The numbers of those that stay here though an agent took them out.
+    pub(crate) fn taken_out(&self) -> impl Iterator<Item = u64> {
+        let not_listed = self.blocks.iter().filter(|block| !is_in_the_list(block));
+        not_listed.map(|block| block.number)
+    }
+
+    /// Whether block number `block` stays here though an agent took it out.
+    pub(crate) fn is_taken_out(&self, block: u64) -> bool {
+        self.taken_out().any(|number| number == block)
+    }
+
+    /// The nearest block of the core's list to put a new one below, where the cursor is in block number `block`: that one
+    /// itself, or with it taken out the nearest above it. `None` where there is none above.
+    pub(crate) fn listed_at_or_above(&self, block: u64) -> Option<u64> {
+        let index = self.blocks.iter().position(|one| one.number == block)?;
+        let mut upwards = self.blocks[..=index].iter().rev();
+        let listed = upwards.find(|block| is_in_the_list(block));
+        listed.map(|block| block.number)
+    }
+
+    /// This copy with the blocks `kept` in it that stay here, though the core's list has them no more.
+    pub(crate) fn with_the_kept(self, kept: &KeptBlocks) -> DocumentCopy {
+        DocumentCopy {
+            blocks: kept.put_in(self.blocks),
+            ..self
+        }
+    }
+
+    /// This copy without the blocks of `numbers`, which stayed here and stay no longer.
+    pub(crate) fn without(mut self, numbers: &[u64]) -> DocumentCopy {
+        self.blocks.retain(|block| !numbers.contains(&block.number));
+        self
+    }
+
     fn block(&self, number: u64) -> Option<&WireBlock> {
         self.blocks.iter().find(|block| block.number == number)
     }
 
+    /// Block number `number`, where the core's list has it.
+    fn listed_block(&self, number: u64) -> Option<&WireBlock> {
+        self.block(number).filter(|block| is_in_the_list(block))
+    }
+
     /// Whether any block shows part or all of `file`.
     pub fn shows(&self, file: &str) -> bool {
-        self.blocks.iter().any(|block| block.file == file)
+        self.listed().any(|block| block.file == file)
     }
 
     /// The document's name and how many blocks it has, two spaces apart: `main  no blocks`,
     /// `main  1 block`, `main  2 blocks`.
     pub fn summary_text(&self) -> String {
-        let blocks = match self.blocks.len() {
+        let blocks = match self.listed().count() {
             0 => "no blocks".to_string(),
             1 => "1 block".to_string(),
             count => format!("{count} blocks"),

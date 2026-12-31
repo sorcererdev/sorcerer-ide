@@ -4,14 +4,22 @@
 //! What the window has of a block is two facts, and neither depends on the other: the text, which only a
 //! text from the core takes the place of, and what is said here of it. Moving, selecting, copying and
 //! painting ask for the text alone. An edit asks for this alone.
+//!
+//! One state is the window's own: a block that an agent took out of the document stays here while somebody is in it. The
+//! core's list does not have it, and so whatever is asked of the core asks [`is_in_the_list`] first.
 
 use sorcerer_ide::protocol::messages::WireBlock;
+
+use crate::brought::who_text;
 
 /// The state of a block whose text the core gave.
 pub(crate) const SHOWN: &str = "shown";
 
 /// The state of a block that the core does not find in its file.
 pub(crate) const LOST: &str = "lost";
+
+/// The state of a block that the core's list has no more, and that stays here. No core gives it.
+const TAKEN_OUT: &str = "taken_out";
 
 /// Why a text is not that of its file now.
 pub(crate) enum OutOfDate<'a> {
@@ -20,6 +28,9 @@ pub(crate) enum OutOfDate<'a> {
     BlockIsNotFound,
     /// `unreadable`: the core's reason, such as `src/a.rs is not UTF-8 text.`
     FileCannotBeRead(Option<&'a str>),
+    /// `taken_out`: an agent took the block out of the document, and somebody is in it still. This is who did it, such as
+    /// `task 1`, where that is known. Its file may have the same text as before: nobody tells of that any more.
+    TakenOut(Option<String>),
     /// A state that this window does not know, by its name.
     Other(&'a str),
 }
@@ -30,6 +41,7 @@ pub(crate) fn why_out_of_date(block: &WireBlock) -> Option<OutOfDate<'_>> {
         SHOWN => None,
         LOST => Some(OutOfDate::BlockIsNotFound),
         "unreadable" => Some(OutOfDate::FileCannotBeRead(block.reason.as_deref())),
+        TAKEN_OUT => Some(OutOfDate::TakenOut(who_took_it_out(block))),
         other => Some(OutOfDate::Other(other)),
     }
 }
@@ -37,6 +49,29 @@ pub(crate) fn why_out_of_date(block: &WireBlock) -> Option<OutOfDate<'_>> {
 /// Whether the text of `block` is that of its file, as the core gave it.
 pub(crate) fn is_up_to_date(block: &WireBlock) -> bool {
     why_out_of_date(block).is_none()
+}
+
+/// Whether the core's list of the document has `block`. It does not have one that an agent took out.
+pub(crate) fn is_in_the_list(block: &WireBlock) -> bool {
+    block.state != TAKEN_OUT
+}
+
+/// `block` with the text it has, once the agent named `by` has taken it out of the document. `None` is an agent that nobody
+/// named.
+pub(crate) fn taken_out(block: &WireBlock, by: Option<&str>) -> WireBlock {
+    WireBlock {
+        state: TAKEN_OUT.to_string(),
+        reason: by.map(str::to_string),
+        unsaved: false,
+        ..block.clone()
+    }
+}
+
+/// `task 1` where the agent of a task took `block` out, and else the name that the agent has.
+fn who_took_it_out(block: &WireBlock) -> Option<String> {
+    let by = block.reason.as_deref()?;
+    let brought = block.brought.as_deref().filter(|brought| brought.by == by);
+    Some(who_text(by, brought.and_then(|brought| brought.task)))
 }
 
 impl OutOfDate<'_> {
@@ -49,22 +84,24 @@ impl OutOfDate<'_> {
     }
 
     /// Whether the core tells of its end with the list of the blocks, where the block has its text. It does so
-    /// of a block that was not found, and of a file that could not be read. It may not tell of the end of any
-    /// other reason.
+    /// of a block that was not found, of a file that could not be read, and of a block that was taken out and is shown
+    /// again. It may not tell of the end of any other reason.
     pub(crate) fn ends_with_the_list(&self) -> bool {
         matches!(
             self,
-            OutOfDate::BlockIsNotFound | OutOfDate::FileCannotBeRead(_)
+            OutOfDate::BlockIsNotFound | OutOfDate::FileCannotBeRead(_) | OutOfDate::TakenOut(_)
         )
     }
 
-    /// What the block's header says of it: `lost`, or `unreadable: ` and the reason.
+    /// What the block's header says of it: `lost`, `taken out by task 1`, or `unreadable: ` and the reason.
     pub(crate) fn header_text(&self) -> String {
         match self {
             OutOfDate::BlockIsNotFound => LOST.to_string(),
             OutOfDate::FileCannotBeRead(reason) => {
                 format!("unreadable: {}", reason.unwrap_or("it cannot be read"))
             }
+            OutOfDate::TakenOut(Some(who)) => format!("taken out by {who}"),
+            OutOfDate::TakenOut(None) => "taken out".to_string(),
             OutOfDate::Other(state) => state.to_string(),
         }
     }
@@ -82,6 +119,8 @@ impl OutOfDate<'_> {
             OutOfDate::FileCannotBeRead(Some(reason)) => {
                 format!("{file} cannot be read, {so}: {reason}")
             }
+            OutOfDate::TakenOut(Some(who)) => format!("{who} took this block out, {so}"),
+            OutOfDate::TakenOut(None) => format!("this block was taken out, {so}"),
             OutOfDate::Other(state) => format!("{file} is {state}, {so}"),
         }
     }

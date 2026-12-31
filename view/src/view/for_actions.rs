@@ -246,6 +246,9 @@ impl View {
         if planned.edits.is_empty() {
             return Ran::GoesOn;
         }
+        if self.is_where_nothing_is_typed(&planned) {
+            return self.let_go_of_an_edit();
+        }
         if planned.are_too_long() {
             return self.give_up_a_text_too_long();
         }
@@ -262,11 +265,17 @@ impl View {
     /// already. What an edit leaves behind is left all the same: nothing waits, and nothing is selected.
     pub(crate) fn let_go_of_an_edit(&mut self) -> Ran {
         self.drop_what_waits();
-        self.collapse_selections(End::Head);
+        self.collapse_where_nothing_is_typed();
         if self.notice.is_none() {
-            self.give_notice(KEYS_WERE_LET_GO.to_string());
+            let why = self.why_nothing_is_typed_here();
+            self.give_notice(why.unwrap_or_else(|| KEYS_WERE_LET_GO.to_string()));
         }
         Ran::GoesOn
+    }
+
+    /// Whether the status row says that keys were let go, and not who took their block out.
+    pub(super) fn says_only_that_keys_were_let_go(&self) -> bool {
+        self.notice.as_deref() == Some(KEYS_WERE_LET_GO)
     }
 
     // --- Undo, redo and save ---
@@ -361,11 +370,14 @@ impl View {
         Ran::Pauses
     }
 
+    /// Below the block with the first head. With that one taken out by an agent it is below the nearest block above that the
+    /// document has.
     pub(super) fn place_for_a_new_block(&self) -> WirePlace {
-        match self.first_head() {
-            Some(head) => WirePlace::Below(head.block),
-            None => WirePlace::Bottom,
-        }
+        let Some(head) = self.first_head() else {
+            return WirePlace::Bottom;
+        };
+        let above = self.document.copy().listed_at_or_above(head.block);
+        above.map_or(WirePlace::Top, WirePlace::Below)
     }
 
     // --- Taking a block out ---
@@ -382,6 +394,9 @@ impl View {
             self.give_notice(cannot_run_text(&Action::RemoveFromDocument));
             return Ran::GivesUp;
         };
+        if self.document.copy().is_taken_out(head.block) {
+            return self.have_done_with_the_kept(&[head.block]);
+        }
         self.exchange.ask_to_remove(head.block);
         Ran::Pauses
     }
@@ -398,8 +413,18 @@ impl View {
             self.give_notice(cannot_run_text(&Action::RemoveAllFromDocument));
             return Ran::GivesUp;
         }
+        if self.document.copy().listed().next().is_none() {
+            return self.have_done_with_the_kept(&shown);
+        }
         self.exchange.ask_to_remove_all(shown);
         Ran::Pauses
+    }
+
+    /// Shows the blocks `kept` no longer, which an agent had taken out already: there is nothing to ask of the core.
+    fn have_done_with_the_kept(&mut self, kept: &[u64]) -> Ran {
+        self.exchange.has_no_more_of(kept.to_vec());
+        self.let_go_of_the_blocks(kept);
+        Ran::GoesOn
     }
 
     /// Whether a row of actions waits for the core.
