@@ -182,6 +182,11 @@ fn lines_of_its_definition(row: &WireReviewRow) -> Option<(usize, usize)> {
 }
 
 impl PlaceInAFile {
+    /// The line of the file, counted from 1.
+    pub(crate) fn line(&self) -> usize {
+        self.line
+    }
+
     /// Where the place is in the first of `blocks` that shows it.
     pub(crate) fn in_one_of(&self, blocks: &[WireBlock]) -> Option<Position> {
         let shows_it = |block: &&WireBlock| {

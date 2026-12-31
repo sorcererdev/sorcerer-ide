@@ -4,6 +4,8 @@ mod support;
 
 use sorcerer_ide::protocol::messages::Request;
 use sorcerer_ide::review::queries::to_review::to_review;
+use sorcerer_ide::workspace::FilePath;
+use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::sorcerer_ide;
@@ -174,6 +176,83 @@ fn a_file_that_an_agent_made_is_for_the_panel() {
 
     assert_eq!(status(&two), "the whole file is new: space r decides on it");
     assert_eq!(two.view(Buffer::Code).blocks()[1].text, "fn made() {}\n");
+}
+
+/// Three functions on touching lines, below version A in the code: a block for each of those that begin as in `shown`.
+/// An agent has changed `one` and `two`, which is one hunk, and the cursor is in the last block.
+fn with_a_change_over_two_functions(shown: &[&str]) -> TwoBuffers {
+    let core = TestCore::with_version_a();
+    core.disk.write("b.rs", THREE_FUNCTIONS);
+    let mut two = TwoBuffers::over(core);
+    for first_line in shown {
+        two.core.add_at_the_bottom("b.rs", first_line);
+    }
+    two.core
+        .agent_replaces("b.rs", ONE, "fn one() -> u8 { 10 }");
+    two.core
+        .agent_replaces("b.rs", TWO, "fn two() -> u8 { 20 }");
+    two.core.wait_until_all_is_told_of("b.rs");
+    two.take_until(Buffer::Code, |code| {
+        let one = code.blocks().get(1);
+        one.is_some_and(|one| one.to_review == [(3, 4)])
+    });
+    assert_eq!(changes_left(&two), 1);
+    two.press("G");
+    two
+}
+
+const THREE_FUNCTIONS: &str =
+    "// Three.\n\nfn one() -> u8 { 1 }\nfn two() -> u8 { 2 }\nfn three() -> u8 { 3 }\n";
+const ONE: &str = "fn one() -> u8 { 1 }";
+const TWO: &str = "fn two() -> u8 { 2 }";
+
+fn text_of_b(two: &TwoBuffers) -> String {
+    let file = FilePath::new("b.rs").unwrap();
+    file_text(&two.core.workspace, &file).unwrap().text
+}
+
+const BOTH_CHANGED: &str =
+    "// Three.\n\nfn one() -> u8 { 10 }\nfn two() -> u8 { 20 }\nfn three() -> u8 { 3 }\n";
+
+#[test]
+fn a_change_that_goes_on_where_no_block_shows_it_is_not_kept() {
+    let mut two = with_a_change_over_two_functions(&[ONE]);
+
+    two.press("space k");
+
+    assert_eq!(
+        status(&two),
+        "the change goes on where no block shows it: space r decides on it"
+    );
+    assert_eq!(changes_left(&two), 1);
+    assert_eq!(text_of_b(&two), BOTH_CHANGED);
+}
+
+#[test]
+fn nor_is_it_taken_back() {
+    let mut two = with_a_change_over_two_functions(&[ONE]);
+
+    two.press("space b");
+
+    assert_eq!(
+        status(&two),
+        "the change goes on where no block shows it: space r decides on it"
+    );
+    assert_eq!(changes_left(&two), 1);
+    assert_eq!(text_of_b(&two), BOTH_CHANGED);
+}
+
+#[test]
+fn a_change_over_two_blocks_that_are_both_shown_is_decided_on() {
+    let mut two = with_a_change_over_two_functions(&[ONE, TWO]);
+    two.press("space k");
+    assert_eq!(changes_left(&two), 0);
+    assert_eq!(text_of_b(&two), BOTH_CHANGED);
+
+    let mut two = with_a_change_over_two_functions(&[ONE, TWO]);
+    two.press("space b");
+    assert_eq!(changes_left(&two), 0);
+    assert_eq!(text_of_b(&two), THREE_FUNCTIONS);
 }
 
 /// Two answers are in no definition, and so in one row of the panel. Only the one with the cursor goes.

@@ -205,7 +205,6 @@ and has no port of its own but the clock; `notes` rests on `tasks`, on `document
 on `workspace`, for the file, and has no port; `protocol` rests on `agents`, `definitions`, `documents`, `notes`,
 `review`, `tasks` and `workspace`, and `tool_server` on `agents`, `definitions` and `workspace`.
 
-
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
 - What travels up is an event that a command returned. For example, saving a file is a command of
@@ -1396,8 +1395,9 @@ for the view's tests); the core never names them.
   **What is marked under the cursor is decided on there** (`view/deciding_here.rs`). `keep_here` and `take_back_here` note
   the marks of the lines and the last change of the text as the key is pressed, ask the core for the list, and accept or
   reject the hunks that these marks stand for, each as a row of its own: a hunk on the wire has the `seen` that such a row
-  has. Where the file has another change by then, nothing is decided and that is said. In a file that an agent made they
-  do nothing, as a reject would delete it: the panel asks first.
+  has. Where the file has another change by then, nothing is decided and that is said. Nor is anything where one of the
+  hunks has a new line in no block shown, as changes on touching lines are one hunk, and it may go on into the next
+  function. In a file that an agent made they do nothing, as a reject would delete it: the panel asks first.
 
   **What is found in the repository follows from the line that is typed.** `find_definition` and `find_file` open the
   same prompt with another list under it (`finding.rs` has the value, `view/finding.rs` what the view does with it). The
@@ -1522,7 +1522,8 @@ for the view's tests); the core never names them.
   but not after the person's own accept or reject. `review_step.rs` has each request and what its answer is for.
   `go_to_code` reads the list once more, as the lines may have moved, closes the panel and goes to the row's first line.
   Where no block shows it, the definition or the file is added at the bottom, or the smallest node with the line where a
-  block is in the way. A header, and a new file that is rejected, are asked about first (`question.rs`).
+  block is in the way. For a row of the notes nothing is added: the window goes over to them, to that line. A header, and a
+  new file that is rejected, are asked about first (`question.rs`).
 
   The editor's own context `panel` is `review` while it is open, `tree` while the tree of the files is, and else `closed`
   (`view/panels.rs`). While it is not `closed` only the

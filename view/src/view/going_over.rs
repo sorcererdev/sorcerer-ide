@@ -1,6 +1,6 @@
 //! Going over to the other buffer: what a view leaves to the other one, and what the notes do as they come and go.
 
-use crate::actions::action::Action;
+use crate::actions::action::{Action, Target};
 use crate::buffers::{Buffer, HandedOver};
 use crate::exchange::InLine;
 use crate::opening::Opening;
@@ -16,6 +16,15 @@ impl View {
     /// two buffers have changed places, which they do after this input.
     pub(crate) fn go_on_in_the_other_buffer(&mut self, left: Vec<Action>) {
         self.left_to_the_other = Some(left);
+    }
+
+    /// Shows the other buffer, with the cursor on this `line` of it: for line 42 the actions of `4 2 G` run there.
+    pub(super) fn go_over_to_line(&mut self, line: usize) {
+        let digits = line.to_string().into_bytes();
+        let count = digits
+            .into_iter()
+            .map(|digit| Action::CountDigit(digit - b'0'));
+        self.go_on_in_the_other_buffer(count.chain([Action::Move(Target::Line)]).collect());
     }
 
     /// What the other view is to go on with, when a key has said so. The keys that are in line here were pressed for the

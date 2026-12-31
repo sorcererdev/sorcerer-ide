@@ -5,6 +5,7 @@ use sorcerer_ide::protocol::messages::{
 };
 
 use crate::actions::row::Ran;
+use crate::out_of_date::is_up_to_date;
 use crate::review_step::{Decision, ReviewStep};
 use crate::to_review::{Margin, MarksOfABlock};
 use crate::view::View;
@@ -19,6 +20,9 @@ pub(super) const CHANGED_JUST_NOW: &str =
 
 /// Shown in a file that an agent made. To reject that is to delete the file, which the panel asks about.
 const THE_FILE_IS_NEW: &str = "the whole file is new: space r decides on it";
+
+/// Shown where a change has lines that no block shows. Nobody decides on what they cannot see.
+const IT_GOES_ON_UNSEEN: &str = "the change goes on where no block shows it: space r decides on it";
 
 /// A line that a selection is on, with the mark that a person sees before it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +73,11 @@ impl View {
             self.stop_reviewing_saying(CHANGED_JUST_NOW.to_string());
         } else if marked.iter().any(|(row, _)| row.what == WireRowIs::NewFile) {
             self.stop_reviewing_saying(THE_FILE_IS_NEW.to_string());
+        } else if !marked
+            .iter()
+            .all(|(row, hunk)| self.shows_all_of(row, hunk))
+        {
+            self.stop_reviewing_saying(IT_GOES_ON_UNSEEN.to_string());
         } else {
             let rows = marked.into_iter().map(|(row, hunk)| alone(row, hunk));
             let step = ReviewStep::Decide {
@@ -77,6 +86,20 @@ impl View {
             };
             self.exchange.ask_about_the_review(step);
         }
+    }
+
+    /// Whether each new line of `hunk` is in a block that shows its file as it is now, in the window or scrolled out of
+    /// it. Changes on touching lines are one hunk, so one that is marked in `fn one` may go on into `fn two` below it.
+    ///
+    /// A hunk that only took lines out has no line to look for: the mark that led to it is at its place.
+    fn shows_all_of(&self, row: &WireReviewRow, hunk: &WireHunk) -> bool {
+        let shows = |line: usize| {
+            self.blocks().iter().any(|block| {
+                let (first, last) = block.lines;
+                block.file == row.file && is_up_to_date(block) && (first..=last).contains(&line)
+            })
+        };
+        (hunk.first_line..hunk.first_line + hunk.new.len()).all(shows)
     }
 
     /// The marks before the lines that the selections are on, from the first to the last of each.

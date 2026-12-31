@@ -283,3 +283,23 @@ fn a_done_task_that_changed_no_code_says_so() {
     assert_eq!(two.buffers.shown(), Buffer::Code);
     assert_eq!(status(&two), "task 1 has left nothing to review");
 }
+
+/// The answer is a row of the panel. The notes are no block of the code, so its `enter` goes over to them.
+#[test]
+fn enter_in_the_panel_on_an_answer_goes_to_it_in_the_notes() {
+    let mut two = on_the_notes("a plan\n\n- [?] who?\nend\n");
+    two.press("j j enter");
+    two.take_until(Buffer::Notes, has("[?~1]"));
+    two.core.task_agents.connects(0);
+    two.core.task_agents.is_done(0, "Nobody.");
+    two.take_until(Buffer::Notes, has("Nobody."));
+    two.press("g g space p space r j");
+
+    two.press("enter");
+
+    assert_eq!(two.buffers.shown(), Buffer::Notes);
+    assert_eq!(line_with_the_cursor(&two), "  Nobody.");
+    let code = two.view(Buffer::Code);
+    assert_eq!(code.context("panel"), Some("closed"));
+    assert_eq!(code.blocks().len(), 1);
+}

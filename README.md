@@ -55,7 +55,6 @@ each ending with something you can run:
    was marked as a question or a task to an agent. `space k` keeps what an agent changed under the cursor and `space b`
    takes it back.
 
-
 ## Layout
 
 Three crates in one Cargo workspace. The core is the root crate, laid out by feature: the path
