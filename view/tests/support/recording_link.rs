@@ -77,6 +77,16 @@ impl RecordingLink {
         })
     }
 
+    /// Whether a push was given of what is to review in `file` after change `number`, or after a later one.
+    pub fn has_told_what_is_to_review(&self, file: &str, number: u64) -> bool {
+        self.messages_given().iter().any(|message| {
+            matches!(
+                message,
+                Message::Push(Push::ToReview { file: of, change, .. }) if of == file && *change >= number
+            )
+        })
+    }
+
     /// How many pushes were given that say `file` was saved.
     pub fn saves_told_of(&self, file: &str) -> usize {
         self.messages_given()

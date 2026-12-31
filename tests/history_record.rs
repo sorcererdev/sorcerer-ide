@@ -256,7 +256,9 @@ fn a_record_of_a_newer_format_is_left_alone_and_the_core_works_on() {
     assert!(fs::read(&record).unwrap() == newer);
 }
 
-/// The system would let the core write on in a file that nobody can find any more.
+/// The system would let the core write on in a file that nobody can find any more. Windows lets nobody delete a file that
+/// is open, so there this cannot come up.
+#[cfg(unix)]
 #[test]
 fn a_record_that_is_deleted_while_the_core_runs_begins_anew() {
     let folders = Folders::new();

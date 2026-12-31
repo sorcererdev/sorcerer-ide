@@ -99,7 +99,7 @@ impl TestCore {
     ///
     /// It keeps its place among the other messages, whichever thread is faster. It comes after the
     /// reply to what a link asked before, held or not; and when this returns, the push of it is in
-    /// line on every link that watches `main`, before the reply to what is asked next.
+    /// line on every link that watches `main`, before the reply to what is asked next. So is what is to review of it.
     ///
     /// The core refuses an agent while the text does not parse, and that fails the test. So with `(` typed
     /// into version A, the agent has to act before the `(` is sent.
@@ -171,7 +171,8 @@ impl TestCore {
     }
 
     /// Has an agent make a change to `file`, which gives its number, and waits until those who watch `document` have
-    /// it in line.
+    /// it in line. The review follows a change only after those were told of it, so this waits for that too: what a test
+    /// asks of the review next has the change.
     fn told_of_in(&self, document: &str, file: &str, change: impl FnOnce() -> u64) {
         let watching = RecordingLink::watching(&self.core, document).unwrap();
         // The core takes one request at a time: with this reply come, it has answered all before it.
@@ -179,7 +180,11 @@ impl TestCore {
         let number = change();
         // It tells every link that watches in one step: what this one is told, all have in line.
         let blocks = shown_blocks_of(file, &document);
-        while !watching.has_told_of_change(number, &blocks) {
+        let is_all_told = || {
+            watching.has_told_of_change(number, &blocks)
+                && watching.has_told_what_is_to_review(file, number)
+        };
+        while !is_all_told() {
             watching.next_soon();
         }
     }
