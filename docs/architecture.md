@@ -172,6 +172,8 @@ queries, only types and functions. Its design is in
               \                /
           commands and queries of the features:
 
+                 notes                         the person's notes, and what they ask there
+                  |
                  tasks            review       what an agent was asked / what is to read
                   |  \            /  |
                   |   documents--+   |         the buffer
@@ -186,7 +188,7 @@ queries, only types and functions. Its design is in
 
   Built: all but history. Both ways in rest on workspace, agents and definitions; neither calls the other.
   protocol also rests on documents, for every request about a document and for the pushes, and on
-  review and tasks. agents rests on workspace for one type only (the session's number), and documents rests
+  review, tasks and notes. agents rests on workspace for one type only (the session's number), and documents rests
   on workspace for the files its blocks are taken from. documents and agents do not know each other, and
   definitions and documents do not either.
 
@@ -199,8 +201,10 @@ one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents
 the files; `definitions` rests on `workspace` alone, for the files it lists, and has one port, the threads it reads
 them on; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests on `documents`, for the place that a
 task is given at, on `agents`, for the program and its session, and on `workspace` for `SessionNumber` and `short_id`,
-and has no port of its own but the clock; `protocol` rests on `agents`, `definitions`, `documents`,
+and has no port of its own but the clock; `notes` rests on `tasks`, on `documents`, for the line that a person points at, and
+on `workspace`, for the file, and has no port; `protocol` rests on `agents`, `definitions`, `documents`, `notes`,
 `review`, `tasks` and `workspace`, and `tool_server` on `agents`, `definitions` and `workspace`.
+
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
@@ -1082,6 +1086,11 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   comes while the program is being started is kept, and sent right after. The program is told how to work, the file, the
   lines and the definition, and then the instruction. No text of the code is sent, as the agent reads it with its tools,
   and it never begins with the person's words, which could be a command of the program.
+- **A task asks for a change or for an answer** (`Asked`). For an answer the program gets the tools that change nothing
+  (`Tool::READING`) and is told to change no file. The flags of a program are not relied on: the ticket has the tools too
+  (`expect_session_with_at_most`), and once a session has shown it the core refuses it every other tool. The bridge shows
+  the ticket before it passes on anything else. A task of the notes is told the notes above its line in the place of the
+  code (`About`).
 - **A task is `Starting`**, then `Working` with the tool it called last, and at its end `Done`, `Stopped` or `Failed` with
   why. `Stopping` is between a stop and the end of the program, whatever comes meanwhile. What a task was first stopped
   for is what it becomes. A tool that is not one of the core's stops it at once, and an answer of an agent whose session
@@ -1117,6 +1126,30 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   ends in the usual way. A program that ignores the end signal runs on without tools when the core is gone.
 
 
+
+## What `notes` is, as built
+
+- **`notes`** has the person's notes: one Markdown file, `.sorcerer-ide/notes.md`. `open_notes` makes it where there is
+  none, and beside it a `.gitignore` that ignores the folder. `protocol` then shows it whole in the document that asked, the
+  document `notes`. A window asks for that when the notes are first looked at, so no folder appears for a person who never
+  does. The feature has no state and no lock: all there is to know is in the text of the file and in the list of `tasks`.
+- **The notes are the person's.** Every tool of an agent that is given a path in `.sorcerer-ide/` refuses it as
+  `editors_own`, and `find`, `search` and `unsaved_files` leave such files out for agents.
+- **A line is for an agent by its mark**, which a key puts there: `- [ ] ` a task, `- [?] ` a question, then `~3` given as
+  task 3, `x3` done and `!3` failed, as `- [?~3] `. Only `kernel/note_line.rs` reads a mark, for the core and for the window,
+  and what is off by a byte is a note. The lines below a marked one that begin with two blanks belong to it.
+- **`give_line`** gives the marked line that the person points at to an agent, through `give_task`, with the notes above it,
+  8 KiB at most. It then writes the number into the mark, as the person, and saves. When the mark cannot be written, as the
+  line is gone by then, the task is stopped. A line at work and one that is done are refused. A number says that an agent is
+  at work only when `tasks` has that task now: after another start of the core the line can be given again.
+- **`write_ends`** writes what became of each task whose number is in a mark: `x3` and the agent's last words below the line,
+  as the task's session, or `!3` and the reason, as the person. After a stop the line is open again. The mark goes first,
+  and is written anew when somebody changed it in between, so nothing is written twice. The answer goes in at a point and
+  takes the place of no text. A task whose line is gone keeps its answer in the list of the tasks. The thread
+  `pass_tasks_on` of `src/main.rs` calls it after each news, before it tells the windows. The answers are lines that an
+  agent wrote, so they have a bar and are to review.
+- **On the wire.** `open_notes` and `give_line {document, block, version, last_change, finding, range}`, which is answered
+  as `give_task` is. No tool and no command of the command line has them.
 
 ## What `definitions` is, as built
 
@@ -1348,6 +1381,23 @@ for the view's tests); the core never names them.
   document that is read after the answer, and it counts as no scrolling, so nothing slides. Where no block that came back
   has the line, the cursor goes to the first of them, and where there is nothing to go back to that is said and nothing
   changes.
+
+  **A window has two views and shows one.** `view/src/buffers.rs` holds the view of the document `main` and that of the
+  notes, each on a connection of its own, and says which has the keys. So the notes hear of an answer, and the code of a
+  change, also while the other is shown. `other_buffer` leaves the rest of its row and the keys behind it to the other view
+  (`view/going_over.rs`), and what was copied goes along. Neither view reads the other's state. The context `buffer` is
+  `code` or `notes`, and the mapping has a layer for the notes. They are saved as they are left, and nothing waits for that.
+
+  **A line of the notes is marked, given and read where it stands** (`view/noting.rs`). `insert_question` and `insert_task`
+  put a mark in as typed text. `give_line` sends the line of the cursor and waits only until the core has started the agent;
+  the number and the answer come as changes of the text, like any other. On a task that is done it hands `code_of_task` to
+  the view of the code, which goes to the first change to review that the task's agent made.
+
+  **What is marked under the cursor is decided on there** (`view/deciding_here.rs`). `keep_here` and `take_back_here` note
+  the marks of the lines and the last change of the text as the key is pressed, ask the core for the list, and accept or
+  reject the hunks that these marks stand for, each as a row of its own: a hunk on the wire has the `seen` that such a row
+  has. Where the file has another change by then, nothing is decided and that is said. In a file that an agent made they
+  do nothing, as a reject would delete it: the panel asks first.
 
   **What is found in the repository follows from the line that is typed.** `find_definition` and `find_file` open the
   same prompt with another list under it (`finding.rs` has the value, `view/finding.rs` what the view does with it). The

@@ -204,6 +204,18 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   or `x` takes a task out that is over and has no changes left, after `forget task 1? y/n`. The core keeps the last 20
   tasks, until it ends. `space t`, `space a`, `space f`, `space n`, `space s s`, `space s p`, `/` and `:` close the list
   and then do what they always do.
+- `space k` keeps what an agent changed on the line of the cursor, or in the selection, and its bar goes. `space b` takes
+  it back, and `u` brings it here again. Each acts on the change that you see marked there and on nothing else. A file that
+  an agent made is for the list.
+- `space p` shows your notes in the place of the code, and the code again. They are one Markdown file,
+  `.sorcerer-ide/notes.md` in the repository, that Git ignores and no agent's tool is given. All keys for text work there,
+  and they are saved whenever you leave them. `git clean -x` deletes them.
+- In the notes a line is only for you, unless a key marked it. `space q` begins a question, `- [?] `, and `space t` a task,
+  `- [ ] `: on a blank line there, and else on a new line below. Lines below it that begin with two blanks belong to it.
+  `enter` gives it to an agent, which is told that text and the notes above it, 8 KiB of them at most. Type on meanwhile:
+  the mark gets the number of the task, `- [?~3] `, and what the agent says comes below the line, `- [?x3] `. A `!` in the
+  mark says that it failed, and why is below; `enter` gives it again. The agent of a question has only the tools that
+  read. `enter` on a task that is done goes to the code that it changed.
 
 
 These keys work outside typing. `u` after `space x` or `space d` brings the block back, and after `space X` all of them,

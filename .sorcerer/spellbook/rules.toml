@@ -29,7 +29,8 @@
 #   `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
 #   `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 #   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
-#   `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`).
+#   `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names `workspace`'s
+#   `FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`).
 #   The rule below finds a path through `adapters`, `commands`, `queries`, `main`, `platform` and
 #   `ports`; it cannot tell a re-exported type from any other, so this exception is not seen.
 # - Other crates. Which crates `kernel/` and `domain/` may use is not checked. Today the kernel
@@ -56,6 +57,8 @@
 # - Who reviews (scry's `only-a-person-reviews`): that no undo and no change of the disk takes an agent's line
 #   out of a hunk, that the review's lock is taken before `documents`' and `workspace`'s and its store's before that,
 #   that only a core that serves calls `restore_review`, and that no kept hunk is dropped without saying so.
+# - Whose the notes are (scry's `the-notes-are-the-persons`): that only `kernel/note_line.rs` reads the mark of a line,
+#   that no tool of an agent takes a path in `.sorcerer-ide/`, and that a question is given only the tools that read.
 # - How the list of the repository is read (scry's `the-list-is-swapped-in-then-told-of`): that a file's mark is asked
 #   for before the file is read, that nothing is read or searched under the list's lock, and that only
 #   `look_at_the_disk` asks for a reading.
