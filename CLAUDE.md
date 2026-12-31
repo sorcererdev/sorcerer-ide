@@ -79,9 +79,11 @@ short form.
 - **The notes are the person's, and a line is given by its mark.** `notes` makes `.sorcerer-ide/notes.md` and beside it a
   `.gitignore` that ignores the folder (`open_notes`). No tool of an agent takes a path in `.sorcerer-ide/` or names one. A
   line is a question or a task by the mark at its beginning, which a key puts there, and only `kernel/note_line.rs` reads
-  one. `give_line` gives a line through `give_task`. `write_ends`, on the thread that tells of the tasks, writes each end
-  below its line, the mark first, as an edit that takes the place of no typed text. The feature has no state and no lock. A
-  question's ticket has only the tools that read, and the core refuses its session every other.
+  one. `give_line` gives a line through `give_task`, and `give_at_code` gives what was asked in the code and puts it as the
+  last line, only where the file is there. A task carries the fact that it stands in the notes (`say_it_is_noted`), said once
+  its number is in the line. `write_ends`, on the thread that tells of the tasks, writes the end of those tasks and no other
+  below their lines, the mark first, as an edit that takes the place of no typed text. The feature has no state and no lock.
+  A question's ticket has only the tools that read, and the core refuses its session every other.
 - **The list of the repository is swapped in, then told of.** `definitions` keeps each file's text and definitions with
   the mark that the file had before it was read, and reads only a file whose mark is another. Its lock is held to take or
   to swap a value and for nothing else: no file is read, nothing is searched and no feature is called under it. One thread
@@ -158,11 +160,18 @@ The rules above are the core's. The two other crates have their own, short:
   code (the root where there is no cursor). These are asked for in one request and nothing else with them. `take_row`
   waits for its block. A row is
   marked by the blocks of the copy and by nothing that the tree keeps. `View::columns_for_the_text` alone takes the
-  tree's columns from those the window told.
-- **The window has two views and shows one.** `view/src/buffers.rs` holds the view of `main` and that of `notes`, each on its
-  own link, and says which has the keys. Neither reads the other's state: a view asks to go over
-  (`view/src/view/going_over.rs`), and the keys pressed behind that go along. `keep_here` and `take_back_here` decide only
-  on the marks that were shown when the key was pressed.
+  tree's columns from those that the code's pane has.
+- **The window has two views, and shows one or both side by side.** `view/src/buffers.rs` holds the view of `main` and that
+  of `notes`, each on its own link, and says which has the keys: a key (`other_buffer`, `to_the_code`, `to_the_notes`) or a
+  click gives them, and the wheel does not. It alone shares out the columns that the window tells; a pane has at least 40,
+  and a window too narrow for two shows one. Neither view reads the other's state: a view asks to go over
+  (`view/src/view/going_over.rs`), and the keys pressed behind that go along. No panel is seen without the keys: whatever
+  gives them to the notes closes the one that is open in the code. The window keeps what moves for each pane
+  (`window/src/pane_motion.rs`), and a pane that opens or closes slides nothing. `keep_here` and `take_back_here` decide
+  only on the marks that were shown when the key was pressed.
+- **What an older core would do wrongly, it is to refuse.** The core that serves can be older than the window. A question is
+  a request of its own (`ask_question`) and no field of `give_task`, which such a core would read past and have the code
+  changed. `view/src/older_core.rs` alone turns the refusal of an unknown request into words for a person.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

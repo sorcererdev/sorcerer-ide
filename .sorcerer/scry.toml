@@ -158,12 +158,16 @@ text = """
 `notes` has one file, `.sorcerer-ide/notes.md`, in a folder that ignores itself for Git (`open_notes`). A tool of an agent
 that takes a path in that folder, or that names a file in it, is a finding. A line of the notes is a question or a task by
 the mark at its beginning, which a key puts there: only `kernel/note_line.rs` reads or writes a mark, and code that guesses
-from any other text that a line is for an agent is a finding. `give_line` gives a line through `give_task`, and nothing but
-a request of a window calls it. `write_ends` writes what became of each task that is over: the mark first, so that no answer
+from any other text that a line is for an agent is a finding. `give_line` gives a line through `give_task`, and
+`give_at_code` gives what was asked in the code and puts it as the last line of a file that is there, with a line end before
+and behind it. Nothing but a request of a window calls either. A task that stands in the notes carries that fact
+(`say_it_is_noted`), said only once its number is in the line. `write_ends` writes what became of each such task that is
+over, and code that finds a task by the number in a mark alone is a finding: the mark first, so that no answer
 is written twice, and then the answer, at a point. An edit of `notes` that takes the place of typed text is a finding, and
 so is a key that waits for the end of an agent. The feature has no state and no lock. The ticket of a question has only the
 tools that read, and the core refuses its session every other: a check that rests on the flags of the program alone is a
-finding."""
+finding, and so is a question that is sent as `give_task`."""
+
 [[rule]]
 id = "the-list-is-swapped-in-then-told-of"
 text = """
@@ -283,7 +287,8 @@ elsewhere that breaks a line of the document, or that takes one line for one row
 id = "the-tree-has-the-keys-while-it-is-seen"
 text = """
 The tree of the files is beside the document. `tree` opens it (`panel == tree`) and `close_panel` takes it off the
-screen: a frame with a `side` while `panel` is not `tree` is a finding. It holds what is open, by path, and what the
+screen: a frame with a `side` while `panel` is not `tree` is a finding. So is a panel, the tree or the review, that is seen
+while the notes have the keys. The tree holds what is open, by path, and what the
 core said is inside each (`view/src/tree.rs`). An open path is due when it opens, when a push names its file or tells of
 another list, and when the person comes back. The core is asked for all that is due in one request, behind all else, and
 what its reply leaves out is due again. A key waits only for rows that were never read: those in a path that it opened,
@@ -291,18 +296,21 @@ or, behind `tree`, the whole way to the code (the root where there is no cursor)
 nothing else with them. `take_row` waits for its block. A key that waits for rows that are known is a finding, and so is
 one that waits when nothing can answer it any more. So is a request for a path that is not open, a request while the tree
 is closed, a list that the tree keeps of what is in the document, and code outside `View::columns_for_the_text` that takes
-columns from those the window told."""
+the tree's columns from those of the code's pane."""
 
 [[rule]]
-id = "two-views-and-one-is-shown"
+id = "two-views-side-by-side"
 text = """
-`view/src/buffers.rs` holds two views, that of the document `main` and that of `notes`, each on its own link, and says
-which is shown and has the keys. Neither reads or changes the other's state: a view asks to go over
-(`view/src/view/going_over.rs`), and what is left of its row and the keys pressed behind that go along. What a link tells
-is for its own view, shown or not; code that gives it to the one that is shown is a finding. So is a request for the notes
-before they were shown once. `keep_here` and `take_back_here` decide only on the marks that were shown when the key was
-pressed: code by which they accept or reject a change with no mark on those lines, or one of a text that changed since, is
-a finding."""
+`view/src/buffers.rs` holds two views, that of the document `main` and that of `notes`, each on its own link, and says which
+has the keys and whether one or both are shown. It alone shares out the columns of the window between them. Neither reads
+or changes the other's state: a view asks to go over (`view/src/view/going_over.rs`), and what is left of its row and the
+keys pressed behind that go along. A cursor in the pane without the keys is a finding, and so is a wheel that gives a pane
+the keys, and movement kept for both panes in one place. What a link tells is for its own view, with the keys or not; code
+that gives it to the one that has the keys is a finding. So is a request for the notes before they were shown once.
+`keep_here` and `take_back_here` decide only on the marks that were shown when the key was pressed: code by which they
+accept or reject a change with no mark on those lines, one with lines that no block shows, or one of a text that changed
+since, is a finding. The core can be older than the window: a new field of an old request that such a core would read past,
+and do something else than was asked, is a finding. `view/src/older_core.rs` alone words the refusal of an unknown request."""
 
 [[rule]]
 id = "tests-at-the-service-level"
