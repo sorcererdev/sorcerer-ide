@@ -25,6 +25,15 @@ pub enum Placed {
     ShownAlready(BlockNumber),
 }
 
+/// What becomes of the shown blocks that are inside lines which are added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlocksInside {
+    /// They go away for the new block, as a person asks who opens a whole file.
+    GoAway,
+    /// The lines are refused. An agent takes nothing away that a person sees.
+    AreInTheWay,
+}
+
 impl Document {
     /// The lines `measured` of `file`, whose text is `text`, added at `place`. The blocks of the file have been followed to
     /// that text.
@@ -32,7 +41,8 @@ impl Document {
     /// - A shown block that has every byte of the lines shows them already: nothing is added.
     /// - Otherwise each shown block that shares a byte with them has to be all inside them. Those go away, and the new block
     ///   stands where the first of them stood, whatever `place` says.
-    /// - Where one is only partly inside, the lines are refused as `BlockOverlaps`.
+    /// - Where one is only partly inside, the lines are refused as `BlockOverlaps`. So they are where `blocks_inside` are in
+    ///   the way.
     ///
     /// With `at` as block 2 and `now` as block 3, the `impl` around `now` takes the place of block 3, and adding `now`
     /// again gives that `impl`. A block that goes is away: it follows its file on, so that an older undo still finds its
@@ -44,12 +54,16 @@ impl Document {
         measured: WholeLines,
         text: &FileText,
         place: Place,
+        blocks_inside: BlocksInside,
     ) -> Result<Placed, DocumentsRefusal> {
         let block = Block::new(self.next_number, file, measured);
         if let Some(shows_it) = self.block_that_shows(&block) {
             return Ok(Placed::ShownAlready(shows_it));
         }
-        let inside = self.those_inside(&block)?;
+        let inside = match blocks_inside {
+            BlocksInside::GoAway => self.those_inside(&block)?,
+            BlocksInside::AreInTheWay => self.nothing_in_the_way_of(&block)?,
+        };
         let index = match inside.first() {
             Some(first) => self.index_of(*first)?,
             None => self.index_for(place)?,
@@ -60,6 +74,14 @@ impl Document {
         let number = block.number();
         let document = without.with_placed(block.standing_for(&inside), index);
         Ok(Placed::New(Box::new(document), number))
+    }
+
+    /// No block at all, where no shown one shares a byte with `block`. Else it is refused as `BlockOverlaps`, naming the
+    /// first that does.
+    fn nothing_in_the_way_of(&self, block: &Block) -> Result<Vec<BlockNumber>, DocumentsRefusal> {
+        let mut shown = self.blocks_of(block.file());
+        shown.try_for_each(|shown| shown.apart_from(block))?;
+        Ok(Vec::new())
     }
 
     /// The shown blocks that share a byte with `block`, top first, where each is all inside it. Refused as `BlockOverlaps`

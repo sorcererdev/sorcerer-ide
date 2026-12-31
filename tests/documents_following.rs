@@ -247,6 +247,7 @@ fn found(document: &str, blocks: &[BlockNow]) -> DocumentEvent {
         list: ListNumber(0),
         order: blocks.iter().map(|block| block.number).collect(),
         blocks: blocks.to_vec(),
+        by: None,
     }
 }
 

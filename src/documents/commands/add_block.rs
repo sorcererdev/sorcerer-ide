@@ -2,7 +2,7 @@
 //! document as a block, or says which block shows them already.
 
 use crate::documents::commands::keep_documents::keep_documents;
-use crate::documents::internals::domain::adding::{ByteInFile, Placed};
+use crate::documents::internals::domain::adding::{BlocksInside, ByteInFile, Placed};
 use crate::documents::internals::domain::block::BlockNow;
 use crate::documents::internals::domain::document::{Document, Place};
 use crate::documents::internals::domain::document_name::DocumentName;
@@ -76,7 +76,7 @@ pub fn add_block(
     documents: &Documents,
     request: &AddBlockRequest,
 ) -> Result<Added, DocumentsRefusal> {
-    lines_to_add(&documents.workspace, request)?;
+    lines_to_add(&documents.workspace, &request.file, request.node.as_ref())?;
     let added = documents.held.change(&request.document, |document| {
         with_the_lines(documents, document, request)
     })?;
@@ -90,7 +90,7 @@ fn with_the_lines(
     document: &Document,
     request: &AddBlockRequest,
 ) -> Result<Changed<Added>, DocumentsRefusal> {
-    let opened = lines_to_add(&documents.workspace, request)?;
+    let opened = lines_to_add(&documents.workspace, &request.file, request.node.as_ref())?;
     let sought = match &request.at {
         Some(at) => Some(byte_in(&opened.text, &request.file, at)?),
         None => None,
@@ -138,20 +138,30 @@ fn placed(
         }
     }
     let lines = opened.lines.clone();
-    document.with_block(file.clone(), lines, &opened.text, request.place)
+    document.with_block(
+        file.clone(),
+        lines,
+        &opened.text,
+        request.place,
+        BlocksInside::GoAway,
+    )
 }
 
-/// The lines of the node that `request` names, or of the whole file, which is open from then on.
-fn lines_to_add(workspace: &Workspace, request: &AddBlockRequest) -> Result<LinesOpened, Refusal> {
-    match &request.node {
+/// The lines of `node`, or of the whole of `file`, which is open from then on. `add_blocks` calls it too.
+pub(super) fn lines_to_add(
+    workspace: &Workspace,
+    file: &FilePath,
+    node: Option<&HeldNode>,
+) -> Result<LinesOpened, Refusal> {
+    match node {
         Some(node) => {
             let lines = WholeLinesRequest {
-                file: request.file.clone(),
+                file: file.clone(),
                 node: node.clone(),
             };
             open_lines(workspace, &lines)
         }
-        None => open_whole_file(workspace, &request.file),
+        None => open_whole_file(workspace, file),
     }
 }
 
@@ -176,7 +186,7 @@ fn byte_in(now: &FileText, file: &FilePath, at: &ByteInFile) -> Result<usize, Re
 /// `document` with its blocks of `file` taken through the changes up to `last`, which stay to be told.
 /// An agent may have changed the file since: the blocks do not follow that yet, as the new block is
 /// measured in the text before it.
-fn followed_to(
+pub(super) fn followed_to(
     documents: &Documents,
     document: &Document,
     file: &FilePath,

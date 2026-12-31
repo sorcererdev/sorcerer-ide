@@ -1,0 +1,490 @@
+//! What an agent does to the list of a document: the blocks that it brings and takes out, and how a person takes that back.
+//! Most tests are over version A of `fixed_clock.rs`, where `at` is block 1 and `now` is block 2.
+
+mod support;
+
+use sorcerer_ide::documents::commands::add_blocks::{AddedOrNot, MOST_BLOCKS_IN_A_CALL};
+use sorcerer_ide::documents::commands::remove_blocks::RemovedOrNot;
+use sorcerer_ide::documents::{
+    BlockNow, BlockNumber, DocumentEvent, DocumentsRefusal, GroupNumber, InGroup, WasCut, Why,
+};
+use sorcerer_ide::workspace::Refusal;
+use support::document_core::{
+    Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, block_numbers, block_to_add, file, first_agent,
+    second_agent,
+};
+use support::{A_PATH, VERSION_A, told};
+
+const NOTES: &str = "notes.txt";
+const TIMES: &str = "times.txt";
+const STRUCT: &str = "pub struct FixedClock {";
+
+const READS: (&str, &str, &str) = (A_PATH, FN_NOW, "reads the time");
+const HOLDS: (&str, &str, &str) = (A_PATH, STRUCT, "holds the time");
+
+/// Version A with `at` as block 1, and two files that nobody shows.
+fn with_at() -> Core {
+    let core = Core::over(A_PATH, VERSION_A);
+    core.disk.write(NOTES, "one\n");
+    core.disk.write(TIMES, "two\n");
+    core.add(A_PATH, FN_AT);
+    told(&core.documents);
+    core
+}
+
+fn added(answer: &AddedOrNot) -> &BlockNow {
+    match answer {
+        AddedOrNot::Added(block) => block,
+        other => panic!("it was not added: {other:?}"),
+    }
+}
+
+fn nothing_to_undo(core: &Core) {
+    assert_eq!(core.try_to_undo(), Err(DocumentsRefusal::NothingToUndo));
+}
+
+// What is brought
+
+#[test]
+fn an_agent_s_blocks_come_at_the_bottom_in_the_order_named() {
+    let core = with_at();
+    core.disk.write("b.txt", "b\n");
+
+    let answers = core.agent_adds(&[READS, (NOTES, "file", "says one"), HOLDS]);
+
+    assert_eq!(answers.len(), 3);
+    assert_eq!(core.order(), [1, 2, 3, 4]);
+    let files: Vec<_> = core.blocks().into_iter().map(|block| block.file).collect();
+    assert_eq!(files, [A_PATH, A_PATH, NOTES, A_PATH].map(file));
+    core.agent_adds(&[("b.txt", "file", "comes last")]);
+    assert_eq!(core.order(), [1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn each_says_who_brought_it_and_why_and_a_person_s_says_nothing() {
+    let core = with_at();
+
+    let answers = core.agent_adds(&[READS]);
+
+    let brought = added(&answers[0]).brought.clone().unwrap();
+    assert_eq!(brought.name, "task 1  show the clock");
+    assert_eq!(brought.session, Some(first_agent().session));
+    assert_eq!(brought.why.as_str(), "reads the time");
+    assert_eq!(core.block(2).brought, Some(brought));
+    assert_eq!(core.block(1).brought, None);
+}
+
+#[test]
+fn a_why_is_one_line_of_120_characters_at_most() {
+    let read = |given: &str| Why::read(given).map(|(why, cut)| (why.as_str().to_string(), cut));
+    let whole = |text: &str| Ok((text.to_string(), WasCut::No));
+    let cut = |text: &str| Ok((text.to_string(), WasCut::Yes));
+
+    assert_eq!(read("draws the rows"), whole("draws the rows"));
+    assert_eq!(read("  draws the rows \n"), whole("draws the rows"));
+    assert_eq!(read("  draws the rows\nand more"), cut("draws the rows"));
+    assert_eq!(read("draws\tthe\u{1b} rows"), whole("draws�the� rows"));
+    assert_eq!(read(&"é".repeat(120)), whole(&"é".repeat(120)));
+    assert_eq!(read(&"é".repeat(121)), cut(&"é".repeat(120)));
+    for nothing in ["", " \n\t "] {
+        assert_eq!(read(nothing), Err(DocumentsRefusal::NoWhy));
+    }
+}
+
+#[test]
+fn one_call_is_one_list() {
+    let core = with_at();
+
+    core.agent_adds(&[READS, (NOTES, "file", "says one"), HOLDS]);
+
+    let [
+        DocumentEvent::BlocksChanged {
+            order, blocks, by, ..
+        },
+    ] = &told(&core.documents)[..]
+    else {
+        panic!("one list is told");
+    };
+    assert_eq!(*order, block_numbers(&[1, 2, 3, 4]));
+    assert_eq!(*blocks, core.blocks()[1..]);
+    assert_eq!(by.as_deref(), Some("task 1  show the clock"));
+}
+
+#[test]
+fn what_is_shown_already_adds_nothing_and_names_its_block() {
+    let core = with_at();
+    core.adds_as(&second_agent(), &[READS]);
+    core.undo();
+    core.redo();
+    told(&core.documents);
+
+    let answers = core.agent_adds(&[(A_PATH, FN_AT, "sets it"), (A_PATH, FN_NOW, "another why")]);
+
+    let shown = core.blocks().into_iter().map(AddedOrNot::ShownAlready);
+    assert_eq!(answers, shown.collect::<Vec<_>>());
+    let kept = core.block(2).brought.unwrap();
+    assert_eq!(
+        (&*kept.name, kept.why.as_str()),
+        ("claude-code 2.1", "reads the time")
+    );
+    assert!(told(&core.documents).is_empty());
+    core.undo();
+    nothing_to_undo(&core);
+}
+
+#[test]
+fn a_part_of_what_is_shown_is_shown_already_and_more_than_that_is_refused() {
+    let core = with_at();
+    core.add(A_PATH, FN_NOW);
+
+    let refused = |first_line: &str| match &core.agent_adds(&[(A_PATH, first_line, "all")])[..] {
+        [AddedOrNot::Refused(refusal)] => refusal.clone(),
+        other => panic!("it is refused: {other:?}"),
+    };
+    let overlaps = |block: u64, first_line: &str| DocumentsRefusal::BlockOverlaps {
+        block: BlockNumber(block),
+        kind: "function_item".to_string(),
+        first_line: first_line.to_string(),
+    };
+    assert_eq!(refused(IMPL_CLOCK), overlaps(2, FN_NOW));
+    assert_eq!(refused("file"), overlaps(1, FN_AT));
+    assert_eq!(core.order(), [1, 2]);
+
+    let whole = core.show_the_whole_file(A_PATH);
+    let answers = core.agent_adds(&[READS]);
+    assert_eq!(answers, [AddedOrNot::ShownAlready(core.block(whole))]);
+}
+
+#[test]
+fn one_item_that_changed_is_refused_and_the_others_come() {
+    let core = with_at();
+    let of_before = core.node(A_PATH, FN_NOW);
+    core.agent_replaces(
+        A_PATH,
+        FN_NOW,
+        "fn now(&self) -> SystemTime {\n        todo!()\n    }",
+    );
+
+    let named = vec![
+        block_to_add(A_PATH, Some(&of_before), "reads the time"),
+        block_to_add("gone.rs", None, "is not there"),
+        block_to_add(NOTES, None, "says one"),
+    ];
+    let answers = core.try_to_add_as(&first_agent(), named).unwrap();
+
+    let [
+        AddedOrNot::Refused(DocumentsRefusal::Workspace(changed)),
+        AddedOrNot::Refused(DocumentsRefusal::Workspace(gone)),
+        AddedOrNot::Added(notes),
+    ] = &answers[..]
+    else {
+        panic!("the last one comes: {answers:?}");
+    };
+    assert!(matches!(changed, Refusal::NodeChanged { .. }));
+    assert!(matches!(gone, Refusal::NoSuchFile { .. }));
+    assert_eq!((notes.number, &*notes.text), (BlockNumber(2), "one\n"));
+}
+
+#[test]
+fn twenty_one_items_are_refused_whole_and_so_is_none() {
+    let core = with_at();
+    let named = |count: usize| vec![block_to_add(NOTES, None, "says one"); count];
+    let add = |count: usize| core.try_to_add_as(&first_agent(), named(count));
+
+    let most = MOST_BLOCKS_IN_A_CALL;
+    assert_eq!(add(21), Err(DocumentsRefusal::TooManyBlocks { most }));
+    assert_eq!(add(0), Err(DocumentsRefusal::NoBlocksNamed));
+    assert_eq!(core.order(), [1]);
+
+    let answers = add(20).unwrap();
+    assert_eq!(core.order(), [1, 2]);
+    assert!(matches!(&answers[..], [AddedOrNot::Added(_), rest @ ..] if rest.len() == 19));
+}
+
+// One undo
+
+#[test]
+fn one_undo_takes_back_all_that_an_agent_brought_in_three_calls() {
+    let core = with_at();
+    core.agent_adds(&[READS]);
+    core.agent_adds(&[(NOTES, "file", "says one"), HOLDS]);
+    core.agent_adds(&[(TIMES, "file", "says two")]);
+    let all = core.shows();
+    assert_eq!(core.order(), [1, 2, 3, 4, 5]);
+
+    for _ in 0..2 {
+        assert_turned(&core.undo(), &[], &[]);
+        assert_eq!(core.order(), [1]);
+        assert_turned(&core.redo(), &[2, 3, 4, 5], &[]);
+        assert_eq!(core.shows(), all);
+    }
+    assert_eq!(
+        core.block(2).brought.unwrap().why.as_str(),
+        "reads the time"
+    );
+    core.undo();
+    nothing_to_undo(&core);
+}
+
+#[test]
+fn one_undo_shows_again_what_an_agent_took_out() {
+    let core = Core::with_at_and_now();
+    let before = core.shows();
+    told(&core.documents);
+
+    let answers = core.agent_takes_out(&[2, 1, 2]);
+
+    let taken_out = |block: u64| RemovedOrNot::Removed {
+        block: BlockNumber(block),
+        file: file(A_PATH),
+        unsaved: false,
+    };
+    assert_eq!(answers, [taken_out(2), taken_out(1)]);
+    assert!(core.blocks().is_empty());
+    let [DocumentEvent::BlocksChanged { order, by, .. }] = &told(&core.documents)[..] else {
+        panic!("one list is told");
+    };
+    assert!(order.is_empty() && by.is_some());
+    for _ in 0..2 {
+        assert_turned(&core.undo(), &[1, 2], &[]);
+        assert_eq!(core.shows(), before);
+        core.redo();
+        assert!(core.blocks().is_empty());
+    }
+}
+
+#[test]
+fn a_group_with_both_turns_both() {
+    let core = Core::with_at_and_now();
+    core.disk.write(NOTES, "one\n");
+    core.agent_takes_out(&[1]);
+    core.agent_adds(&[HOLDS]);
+    core.agent_adds(&[(NOTES, "file", "says one")]);
+    assert_eq!(core.order(), [2, 3, 4]);
+
+    for _ in 0..2 {
+        core.undo();
+        assert_eq!(core.order(), [1, 2]);
+        core.redo();
+        assert_eq!(core.order(), [2, 3, 4]);
+    }
+}
+
+/// `now` is brought where the `impl` around it was taken out: the undo has the `impl` in its place.
+#[test]
+fn a_part_brought_in_place_of_the_whole_goes_as_the_whole_comes_back() {
+    let core = Core::over(A_PATH, VERSION_A);
+    core.add(A_PATH, IMPL_CLOCK);
+    core.agent_takes_out(&[1]);
+    core.agent_adds(&[READS]);
+
+    for _ in 0..2 {
+        assert_turned(&core.undo(), &[1], &[]);
+        assert_eq!(core.order(), [1]);
+        assert_turned(&core.redo(), &[2], &[]);
+        assert_eq!(core.order(), [2]);
+    }
+}
+
+#[test]
+fn brought_and_taken_out_by_the_same_agent_is_in_no_group() {
+    let core = with_at();
+    core.agent_adds(&[READS, HOLDS]);
+    core.agent_takes_out(&[2]);
+    assert_eq!(core.order(), [1, 3]);
+
+    core.undo();
+    assert_eq!(core.order(), [1]);
+    core.redo();
+    assert_eq!(core.order(), [1, 3]);
+
+    core.agent_takes_out(&[3]);
+    nothing_to_undo(&core);
+}
+
+#[test]
+fn two_agents_make_two_groups() {
+    let core = with_at();
+    core.agent_adds(&[READS]);
+    core.adds_as(&second_agent(), &[HOLDS]);
+    core.agent_adds(&[(NOTES, "file", "says one")]);
+
+    let orders = [vec![1, 2, 3], vec![1, 2], vec![1]];
+    for order in orders {
+        core.undo();
+        assert_eq!(core.order(), order);
+    }
+}
+
+#[test]
+fn a_person_s_step_between_two_calls_makes_two_groups() {
+    let core = with_at();
+    core.agent_adds(&[READS]);
+    core.take_out(1);
+    core.agent_adds(&[HOLDS]);
+
+    core.undo();
+    assert_eq!(core.order(), [2]);
+    core.undo();
+    assert_eq!(core.order(), [1, 2]);
+    core.undo();
+    assert_eq!(core.order(), [1]);
+}
+
+// Beside what a person does
+
+#[test]
+fn typing_goes_on_in_its_group_over_an_agent_s_call_and_is_undone_first() {
+    let core = with_at();
+    let type_one = |text: &str, group| {
+        let block = core.block(1);
+        core.try_to_type(&block, 0..0, text, group).unwrap()
+    };
+    let first = GroupNumber::FIRST;
+    assert_eq!(type_one("// b\n", InGroup::New), first);
+    core.agent_adds(&[READS]);
+    assert_eq!(type_one("// a\n", InGroup::Numbered(first)), first);
+    assert!(core.block(1).text.starts_with("// a\n// b\n"));
+
+    let undone = core.undo();
+    // Two edits, each told for the two blocks of the file.
+    assert_eq!((undone.group, undone.changes.len()), (first, 4));
+    assert_eq!(core.text(A_PATH), VERSION_A);
+    assert_eq!(core.order(), [1, 2]);
+    core.undo();
+    assert_eq!(core.order(), [1]);
+    nothing_to_undo(&core);
+}
+
+/// The agent's call leaves open what is open, and opens nothing.
+#[test]
+fn a_group_that_a_person_s_step_closed_stays_closed_over_an_agent_s_call() {
+    let core = with_at();
+    let block = core.block(1);
+    let first = core
+        .try_to_type(&block, 0..0, "// b\n", InGroup::New)
+        .unwrap();
+    core.add(NOTES, "file");
+    core.take_out(2);
+    core.agent_adds(&[READS]);
+
+    let refused = core.try_to_type(&core.block(1), 0..0, "// a\n", InGroup::Numbered(first));
+
+    assert_eq!(refused, Err(DocumentsRefusal::GroupClosed { group: first }));
+}
+
+#[test]
+fn an_agent_s_call_forgets_no_redo() {
+    let core = with_at();
+    core.type_in(1, 0..0, "// why\n");
+    core.undo();
+
+    core.agent_adds(&[READS]);
+    core.redo();
+
+    assert!(core.block(1).text.starts_with("// why\n"));
+    core.undo();
+    assert_eq!(core.text(A_PATH), VERSION_A);
+    assert_eq!(core.order(), [1, 2]);
+    core.undo();
+    assert_eq!(core.order(), [1]);
+}
+
+#[test]
+fn a_block_with_unsaved_edits_goes_and_the_save_writes_them() {
+    let core = with_at();
+    core.type_in(1, 0..0, "    // Why.\n");
+
+    let answers = core.agent_takes_out(&[1]);
+
+    let [RemovedOrNot::Removed { unsaved: true, .. }] = &answers[..] else {
+        panic!("it says that the file is not saved: {answers:?}");
+    };
+    assert_eq!(core.space_w(), [A_PATH]);
+    assert!(core.disk.read(A_PATH).unwrap().contains("// Why."));
+    core.undo();
+    assert!(core.block(1).text.starts_with("    // Why.\n"));
+}
+
+#[test]
+fn what_was_typed_in_a_brought_block_stays_in_the_file_as_it_goes() {
+    let core = with_at();
+    core.agent_adds(&[READS]);
+    core.type_in(2, 0..0, "    // Why.\n");
+    let typed = core.text(A_PATH);
+    core.adds_as(&second_agent(), &[(NOTES, "file", "says one")]);
+
+    core.agent_takes_out(&[2]);
+
+    assert_eq!(core.text(A_PATH), typed);
+    assert_eq!(core.space_w(), [A_PATH]);
+    core.undo();
+    assert_eq!(core.order(), [1, 2, 3]);
+}
+
+#[test]
+fn a_number_that_is_not_shown_is_refused_for_itself() {
+    let core = with_at();
+
+    let answers = core.agent_takes_out(&[9, 1]);
+
+    let [RemovedOrNot::Refused(refusal), RemovedOrNot::Removed { .. }] = &answers[..] else {
+        panic!("only the first is refused: {answers:?}");
+    };
+    let block = BlockNumber(9);
+    assert_eq!(*refusal, DocumentsRefusal::NoSuchBlock { block });
+    core.undo();
+    core.agent_takes_out(&[9]);
+    nothing_to_undo(&core);
+}
+
+#[test]
+fn a_block_that_two_groups_name_comes_back_once() {
+    let core = Core::with_at_and_now();
+    core.take_out(1);
+    core.undo();
+    core.agent_takes_out(&[1]);
+
+    core.redo();
+    assert_eq!(core.order(), [2]);
+    assert_turned(&core.undo(), &[1], &[]);
+    assert_turned(&core.undo(), &[], &[]);
+
+    assert_eq!(core.order(), [1, 2]);
+}
+
+#[test]
+fn an_agent_s_block_under_a_person_s_whole_file_goes_away_and_space_z_shows_it() {
+    let core = with_at();
+    core.agent_adds(&[READS]);
+    let whole = core.show_the_whole_file(A_PATH);
+    assert_eq!(core.order(), [whole]);
+
+    core.shrink(whole);
+    assert_eq!(core.order(), [1, 2]);
+    let whole = core.show_the_whole_file(A_PATH);
+    core.undo();
+    assert_eq!(core.order(), [whole], "the whole file is the person's");
+}
+
+/// The two parts are the agent's block still, for the undo that takes it out.
+#[test]
+fn a_brought_block_that_is_divided_goes_whole() {
+    let core = with_at();
+    core.agent_adds(&[READS]);
+    core.agent_replaces(
+        A_PATH,
+        FN_NOW,
+        "fn now(&self) -> SystemTime {\n        self.time\n    }\n\n    fn later(&self) {}",
+    );
+    core.settle(A_PATH);
+    assert_eq!(core.order(), [1, 2, 3]);
+    assert_eq!(core.block(3).brought, None);
+
+    for _ in 0..2 {
+        core.undo();
+        assert_eq!(core.order(), [1]);
+        core.redo();
+        assert_eq!(core.order(), [1, 2, 3]);
+    }
+}

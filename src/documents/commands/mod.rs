@@ -3,6 +3,7 @@
 
 // spellbook:region files-of-a-folder (from src/documents/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod add_block;
+pub mod add_blocks;
 pub mod catch_up;
 pub mod delete_definition;
 pub mod find_again;
@@ -12,6 +13,7 @@ pub mod open_document;
 pub mod redo;
 pub mod remove_all_blocks;
 pub mod remove_block;
+pub mod remove_blocks;
 pub mod restore_documents;
 pub mod save_document;
 pub mod shrink_block;

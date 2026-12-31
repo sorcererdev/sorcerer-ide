@@ -18,6 +18,7 @@ use crate::workspace::{
 
 use super::block_change::{BlockChange, BlockEdit};
 use super::block_text_edit::BlockTextEdit;
+use super::brought::Brought;
 use super::finding::{BytesFound, FindingNumber};
 use super::kept_lines::KeptLines;
 use super::passed::{AllPassed, FindingPassed, Moment, Passed, Step, StillToPass};
@@ -97,6 +98,9 @@ pub struct BlockNow {
     /// Whether the file has changes not yet saved. False for a block that is lost or cannot be
     /// read.
     pub unsaved: bool,
+    /// Who brought it and why, where that was an agent. A block that a person added has none, nor has one that a
+    /// finding divided off.
+    pub brought: Option<Brought>,
 }
 
 /// A block as a document keeps it: its number, its file, and the whole lines of one node of the file,
@@ -118,6 +122,8 @@ pub struct Block {
     shown: Shown,
     /// The away blocks that it took the place of. Each is shown again by an undo, or once this one goes back to them.
     stands_for: Vec<BlockNumber>,
+    /// Who brought it and why, where that was an agent.
+    brought: Option<Brought>,
     /// Where the block is now, and the mark of its node as it was last found.
     /// `measured.last_change` is the last change it has followed. The bytes and lines of a stretch that is
     /// nowhere are those of an older text.
@@ -143,7 +149,7 @@ pub struct Block {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shown {
     Yes,
-    /// It is away: a person took it out, or a block around it came back in its place. It goes on through the changes
+    /// It is away: a person or an agent took it out, or a block around it came back in its place. It goes on through the changes
     /// to its file all the same, and an undo may bring it back.
     Away {
         /// Whether it had more than blanks as it went. One that has none now, and had some, has nothing to show.
@@ -193,12 +199,21 @@ impl Block {
             file,
             shown: Shown::Yes,
             stands_for: Vec::new(),
+            brought: None,
             whereabouts: Whereabouts::InTheText(Edges::Kept),
             finding: FindingNumber::default(),
             passed: AllPassed::default(),
             told: measured.clone(),
             untold: VecDeque::new(),
             measured,
+        }
+    }
+
+    /// This block with who brought it and why.
+    pub fn brought_by(self, brought: Brought) -> Block {
+        Block {
+            brought: Some(brought),
+            ..self
         }
     }
 
@@ -896,6 +911,7 @@ impl Block {
             last_change,
             finding: self.finding,
             unsaved: file.unsaved,
+            brought: self.brought.clone(),
         }
     }
 
@@ -912,6 +928,7 @@ impl Block {
             last_change: self.measured.last_change,
             finding: self.finding,
             unsaved: false,
+            brought: self.brought.clone(),
         }
     }
 

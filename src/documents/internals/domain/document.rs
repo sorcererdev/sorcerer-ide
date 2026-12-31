@@ -110,10 +110,11 @@ impl Document {
         self.blocks.iter().map(Block::file).collect()
     }
 
-    /// The files of the blocks that are `away` on either side of a group, each once. A block that is not in the
+    /// The files of the blocks that are `away` on either side of a group or that it brought, each once. One that is not in the
     /// document any more has none.
     pub fn files_of(&self, away: &BlocksAway) -> BTreeSet<FilePath> {
         let turned = away.once_made.iter().chain(&away.once_undone);
+        let turned = turned.chain(&away.brought);
         turned
             .filter_map(|number| self.shown_or_away(*number))
             .map(|block| block.file().clone())

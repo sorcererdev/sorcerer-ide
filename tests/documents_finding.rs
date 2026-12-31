@@ -335,6 +335,7 @@ fn changed(order: &[u64], blocks: &[BlockNow]) -> DocumentEvent {
         list: ListNumber(0),
         order: order.iter().copied().map(BlockNumber).collect(),
         blocks: blocks.to_vec(),
+        by: None,
     }
 }
 

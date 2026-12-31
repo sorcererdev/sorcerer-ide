@@ -53,6 +53,7 @@ fn push_of(protocol: &Protocol, event: DocumentEvent) -> Push {
             list,
             order,
             blocks,
+            ..
         } => Push::BlocksChanged {
             document: document.to_string(),
             list: list.0,

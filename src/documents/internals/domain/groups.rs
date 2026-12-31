@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::workspace::{ChangeNumber, FilePath, Refusal};
+use crate::workspace::{ChangeNumber, FilePath, Refusal, SessionNumber};
 
 use super::block::BlockNumber;
 use super::own_changes::BlockBytes;
@@ -92,7 +92,8 @@ impl TypedChange {
     }
 }
 
-/// What is undone and redone together: typed edits, the blocks that a person took out at once, or a definition that went.
+/// What is undone and redone together: typed edits, the blocks that a person took out at once, a definition that went, or
+/// what an agent did to the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub number: GroupNumber,
@@ -104,7 +105,7 @@ pub struct Group {
     pub away: BlocksAway,
 }
 
-/// What a person did to make a group.
+/// What a person, or an agent, did to make a group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     /// They typed. Only such a group is added to.
@@ -115,6 +116,8 @@ pub enum Step {
     Deleted,
     /// They put text back in files, whichever blocks show it, as a reject of an agent's change does.
     PutBack,
+    /// Not a person but the agent of this session showed blocks, or took some out, in one call or more.
+    ByAnAgent(SessionNumber),
 }
 
 /// The groups of a document.
@@ -140,6 +143,8 @@ pub struct BlocksAway {
     pub once_made: Vec<BlockNumber>,
     /// Those that are away while it is undone.
     pub once_undone: Vec<BlockNumber>,
+    /// Those that the agent of the group brought. An undo takes them out. A step of a person has none.
+    pub brought: Vec<BlockNumber>,
 }
 
 impl Group {
@@ -160,23 +165,48 @@ impl Group {
 
 impl BlocksAway {
     fn names(&self, block: BlockNumber) -> bool {
-        self.once_made.contains(&block) || self.once_undone.contains(&block)
+        let sides = [&self.once_made, &self.once_undone, &self.brought];
+        sides.iter().any(|side| side.contains(&block))
     }
 
     /// This with `others` beside `block`, on each side that names it.
     fn with_beside(mut self, block: BlockNumber, others: &[BlockNumber]) -> BlocksAway {
-        for side in [&mut self.once_made, &mut self.once_undone] {
+        for side in [
+            &mut self.once_made,
+            &mut self.once_undone,
+            &mut self.brought,
+        ] {
             if side.contains(&block) {
                 side.extend(others);
             }
         }
         self
     }
+
+    /// This once the agent of the group brought the blocks `brought` too, and then took `out`. One that it had brought
+    /// itself and takes out again is named no more: no undo and no redo shows it.
+    fn with_more_of_the_agent(
+        mut self,
+        brought: Vec<BlockNumber>,
+        out: Vec<BlockNumber>,
+    ) -> BlocksAway {
+        self.brought.extend(brought);
+        let (its_own, of_others): (Vec<_>, Vec<_>) = out
+            .into_iter()
+            .partition(|block| self.brought.contains(block));
+        self.brought.retain(|block| !its_own.contains(block));
+        self.once_made.extend(of_others);
+        self
+    }
+
+    fn is_empty(&self) -> bool {
+        self.once_made.is_empty() && self.once_undone.is_empty() && self.brought.is_empty()
+    }
 }
 
 impl Groups {
-    /// The number of the group that `asked` names: the next one for a new group. Only the newest
-    /// group made can be added to: any other number is refused as `GroupClosed`, and so is that of a
+    /// The number of the group that `asked` names: the next one for a new group. Only the newest that a person
+    /// made can be added to: any other number is refused as `GroupClosed`, and so is that of a
     /// group that was undone, or that took a block out.
     pub fn number_for(&self, asked: InGroup) -> Result<GroupNumber, DocumentsRefusal> {
         match asked {
@@ -191,25 +221,30 @@ impl Groups {
     }
 
     fn can_be_added_to(&self, number: GroupNumber) -> bool {
-        let newest = self.made.last();
-        newest.is_some_and(|newest| newest.number == number && newest.step == Step::Typed)
+        self.place_of_one_to_add_to(number).is_some()
     }
 
-    fn newest_made(&self) -> Option<GroupNumber> {
-        self.made.last().map(|group| group.number)
+    /// Where the group `number` is among those made, if more may be typed in it: it is the newest that a person made. Those
+    /// of agents above it do not close it, as a person who types did nothing else.
+    fn place_of_one_to_add_to(&self, number: GroupNumber) -> Option<usize> {
+        let is_by_a_person = |group: &Arc<Group>| !matches!(group.step, Step::ByAnAgent(_));
+        let at = self.made.iter().rposition(is_by_a_person)?;
+        let newest = &self.made[at];
+        (newest.number == number && newest.step == Step::Typed).then_some(at)
     }
 
     /// The groups once `changes` were typed in the group `number`, which `number_for` gave. Those
     /// undone are forgotten: what is typed now takes their place. With no changes nothing was typed, and
-    /// the groups stay as they are.
+    /// the groups stay as they are. The group is the newest from then on, also where an agent made one since.
     pub fn typed(mut self, number: GroupNumber, changes: Vec<TypedChange>) -> Groups {
         if changes.is_empty() {
             return self;
         }
         let changes = changes.into_iter().map(Arc::new);
-        if self.newest_made() == Some(number) {
-            let newest = self.made.last_mut().expect("the newest has that number");
-            Arc::make_mut(newest).changes.extend(changes);
+        if let Some(at) = self.place_of_one_to_add_to(number) {
+            let mut added_to = self.made.remove(at);
+            Arc::make_mut(&mut added_to).changes.extend(changes);
+            self.made.push(added_to);
             return self.with_nothing_undone();
         }
         self.with_one_more(Group {
@@ -230,8 +265,38 @@ impl Groups {
             changes: Vec::new(),
             away: BlocksAway {
                 once_made: blocks,
-                once_undone: Vec::new(),
+                ..BlocksAway::default()
             },
+        })
+    }
+
+    /// The groups once the agent of `session` brought the blocks `brought`, and took `out`, in one call. Where the newest
+    /// group made is this agent's, the call joins it: one undo takes back all that it did since a person did something. Else
+    /// it is a group of its own.
+    ///
+    /// It takes nothing from the person: nothing that was undone is forgotten, and the group that they type in stays open.
+    /// A group that is left with no block is none.
+    pub fn changed_by_an_agent(
+        mut self,
+        session: SessionNumber,
+        brought: Vec<BlockNumber>,
+        out: Vec<BlockNumber>,
+    ) -> Groups {
+        let step = Step::ByAnAgent(session);
+        let goes_on = self.made.pop_if(|newest| newest.step == step);
+        let (number, before) = goes_on.map_or_else(
+            || (self.next_number(), BlocksAway::default()),
+            |newest| (newest.number, newest.away.clone()),
+        );
+        let away = before.with_more_of_the_agent(brought, out);
+        if away.is_empty() {
+            return self;
+        }
+        self.with_a_newest(Group {
+            number,
+            step,
+            changes: Vec::new(),
+            away,
         })
     }
 
@@ -267,12 +332,17 @@ impl Groups {
         (with_it, number)
     }
 
-    fn with_one_more(mut self, group: Group) -> Groups {
+    /// The groups with `group`, which a person made. Those undone are forgotten.
+    fn with_one_more(self, group: Group) -> Groups {
+        self.with_a_newest(group).with_nothing_undone()
+    }
+
+    fn with_a_newest(mut self, group: Group) -> Groups {
         self.last = self.last.max(Some(group.number));
         self.made.push(Arc::new(group));
         let too_many = self.made.len().saturating_sub(KEPT_GROUPS);
         self.made.drain(..too_many);
-        self.with_nothing_undone()
+        self
     }
 
     fn with_nothing_undone(self) -> Groups {

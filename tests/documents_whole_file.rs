@@ -12,7 +12,9 @@ use proptest::test_runner::{Config, RngSeed};
 use sorcerer_ide::documents::{
     BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentsRefusal, InGroup, Place,
 };
-use support::document_core::{Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, numbers};
+use support::document_core::{
+    Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, block_to_add, first_agent, numbers,
+};
 use support::{A_PATH, VERSION_A, one_above_the_other, places_of, told};
 
 /// A second file, for a block between the two of version A.
@@ -274,6 +276,9 @@ enum Step {
     Type(Index, Index, usize, &'static str),
     /// An agent types a line at the start of a line of the file.
     AgentTypes(Index),
+    /// An agent shows any two nodes of the file, or the whole of it.
+    AgentAdds(Index, Index),
+    AgentTakesOut(Index),
     Undo,
     Redo,
     Save,
@@ -290,6 +295,9 @@ fn step() -> impl Strategy<Value = Step> {
         5 => (any::<Index>(), any::<Index>(), taken, select(&TYPED[..]))
             .prop_map(|(block, at, taken, text)| Step::Type(block, at, taken, text)),
         1 => any::<Index>().prop_map(Step::AgentTypes),
+        3 => (any::<Index>(), any::<Index>())
+            .prop_map(|(first, second)| Step::AgentAdds(first, second)),
+        2 => any::<Index>().prop_map(Step::AgentTakesOut),
         4 => Just(Step::Undo),
         2 => Just(Step::Redo),
         1 => Just(Step::Save),
@@ -319,8 +327,12 @@ fn play(core: &Core, step: &Step) {
             let at = *line.get(&starts);
             core.agent_types(PATH, at..at, "// agent\n");
         }
+        Step::AgentAdds(first, second) => agent_adds_two(core, first, second),
         _ if shown.is_empty() => {}
         Step::TakeOut(block) => core.take_out(block.get(&shown).number.0),
+        Step::AgentTakesOut(block) => {
+            core.agent_takes_out(&[block.get(&shown).number.0]);
+        }
         Step::Shrink(block) => shrink_one(core, block.get(&shown)),
         Step::Type(block, at, taken, text) => {
             let block = block.get(&shown);
@@ -329,6 +341,18 @@ fn play(core: &Core, step: &Step) {
             core.try_to_type(block, range, text, InGroup::New).unwrap();
         }
     }
+}
+
+/// Whatever an agent shows comes below all that was shown, and nothing of that goes.
+fn agent_adds_two(core: &Core, first: &Index, second: &Index) {
+    let nodes = core.nodes(PATH);
+    if nodes.is_empty() {
+        return;
+    }
+    let before = core.order();
+    let named = [first, second].map(|node| block_to_add(PATH, Some(node.get(&nodes)), "is read"));
+    core.try_to_add_as(&first_agent(), named.to_vec()).unwrap();
+    assert!(core.order().starts_with(&before));
 }
 
 /// What came back is shown, the block is gone, and what was not in it is where it was. Refused, all stays.

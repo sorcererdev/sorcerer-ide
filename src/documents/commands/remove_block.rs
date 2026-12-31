@@ -57,7 +57,7 @@ pub(super) fn without_the_blocks(
 
 /// `document` with the block away. The block is first taken to the text its file has now, to know whether it goes with
 /// a text or with none.
-fn without_one(
+pub(super) fn without_one(
     documents: &Documents,
     document: Document,
     block: BlockNumber,

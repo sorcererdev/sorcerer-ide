@@ -7,6 +7,7 @@ pub mod block;
 pub mod block_change;
 pub mod block_text_edit;
 pub mod blocks_turned;
+pub mod brought;
 pub mod document;
 pub mod document_event;
 pub mod document_name;

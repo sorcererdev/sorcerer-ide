@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::workspace::{FilePath, FileText};
 
 use super::block::{Block, BlockNow, BlockNumber};
+
+use super::brought::Brought;
 use super::document::Document;
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
@@ -25,7 +27,7 @@ pub struct BlocksTurned {
     /// Those that were to be shown again and are not: there is nothing to show, or a shown block has bytes of it and
     /// is not inside it.
     pub stayed_away: Vec<BlockNumber>,
-    /// Those that went.
+    /// Those that went, whichever way that came.
     went: Vec<BlockNumber>,
 }
 
@@ -33,7 +35,7 @@ impl Document {
     /// This document, just taken through the changes that turned `group`, with the blocks turned that the group
     /// has away. `texts` has the text of each of their files, to which the document was followed.
     ///
-    /// - An undo shows those again that went when the group was made.
+    /// - An undo takes out those that an agent brought, and shows those again that went when the group was made.
     /// - A redo takes those out once more, and shows again the ones that went for them when it was undone. For a
     ///   deleted definition it takes out whatever the deletion leaves blank this time, among `had_text`, the shown
     ///   blocks that had a text before it.
@@ -47,11 +49,12 @@ impl Document {
         let away = &group.away;
         let finding = self.findings.next();
         if way == Way::Undo {
-            return BlocksTurned::of(self).with_these_back(&away.once_made, texts, finding);
+            let without_those_brought = BlocksTurned::of(self).without_these(&away.brought, texts);
+            return without_those_brought.with_these_back(&away.once_made, texts, finding);
         }
         let taken_out = match group.step {
             Step::Deleted => self.without_those_left_blank(had_text, texts),
-            Step::Typed | Step::TookOut | Step::PutBack => {
+            Step::Typed | Step::TookOut | Step::PutBack | Step::ByAnAgent(_) => {
                 BlocksTurned::of(self).without_these(&away.once_made, texts)
             }
         };
@@ -147,6 +150,11 @@ impl Document {
             .map(|block| block.no_more_standing_for(number))
             .collect();
         self
+    }
+
+    /// The document with who brought its block `number` and why.
+    pub fn with_brought(self, number: BlockNumber, brought: &Brought) -> Document {
+        self.with_block_changed(number, |block| block.brought_by(brought.clone()))
     }
 
     fn with_block_changed(
@@ -271,14 +279,17 @@ impl BlocksTurned {
         };
         let went = self.went.iter().copied();
         let once_undone = still_away(&before.once_undone).into_iter();
+        let brought = before.brought.clone();
         match way {
             Way::Undo => BlocksAway {
                 once_made: before.once_made.clone(),
                 once_undone: once_each(once_undone.chain(went)),
+                brought,
             },
             Way::Redo => BlocksAway {
                 once_made: once_each(still_away(&before.once_made).into_iter().chain(went)),
                 once_undone: once_each(once_undone),
+                brought,
             },
         }
     }

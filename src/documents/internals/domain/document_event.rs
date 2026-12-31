@@ -45,6 +45,8 @@ pub enum DocumentEvent {
         list: ListNumber,
         order: Vec<BlockNumber>,
         blocks: Vec<BlockNow>,
+        /// The name of the agent that asked for it, such as `task 1  show the clock`. `None` for whatever else it came of.
+        by: Option<String>,
     },
 }
 

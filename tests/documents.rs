@@ -249,6 +249,7 @@ fn an_added_block_is_told_with_the_order_of_its_document() {
             list: ListNumber(list),
             order: order.iter().copied().map(BlockNumber).collect(),
             blocks: vec![block],
+            by: None,
         };
     let expected = [
         changed("main", 1, &[1], first),
@@ -758,6 +759,7 @@ fn a_block_removed_is_told_with_the_order_that_is_left() {
             list: ListNumber(3),
             order: vec![BlockNumber(1)],
             blocks: Vec::new(),
+            by: None,
         }]
     );
 }

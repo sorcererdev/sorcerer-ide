@@ -46,6 +46,12 @@ pub enum DocumentsRefusal {
     /// `block` took the place of no other, or none of those can be shown any more. A file that was opened whole is
     /// such a block.
     NothingToGoBackTo { block: BlockNumber },
+    /// An agent gave no reason why the person should read a block.
+    NoWhy,
+    /// An agent named more than `most` blocks in one call.
+    TooManyBlocks { most: usize },
+    /// An agent named no block in its call.
+    NoBlocksNamed,
     /// The workspace refused to read the node or its file, such as `NodeChanged` for a node
     /// that changed since it was read.
     Workspace(Refusal),
@@ -90,6 +96,11 @@ impl DocumentsRefusal {
             DocumentsRefusal::NothingToGoBackTo { block } => {
                 format!("block {block} took the place of nothing smaller that can be shown.")
             }
+            DocumentsRefusal::NoWhy => "it is not said why the person should read it.".to_string(),
+            DocumentsRefusal::TooManyBlocks { most } => {
+                format!("one call names {most} blocks at most.")
+            }
+            DocumentsRefusal::NoBlocksNamed => "the call names no block.".to_string(),
             DocumentsRefusal::Workspace(refusal) => refusal.text(),
         }
     }

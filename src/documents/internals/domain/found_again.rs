@@ -312,11 +312,22 @@ impl Document {
     /// What is told of the list of this document, whose name is `name`: which blocks are shown, in order, and
     /// `blocks` in full.
     pub fn list_changed(&self, name: &DocumentName, blocks: Vec<BlockNow>) -> DocumentEvent {
+        self.list_changed_by(None, name, blocks)
+    }
+
+    /// The same where the agent called `by` changed the list.
+    pub fn list_changed_by(
+        &self,
+        by: Option<&str>,
+        name: &DocumentName,
+        blocks: Vec<BlockNow>,
+    ) -> DocumentEvent {
         DocumentEvent::BlocksChanged {
             document: name.clone(),
             list: ListNumber::default(),
             order: self.order(),
             blocks,
+            by: by.map(str::to_string),
         }
     }
 }

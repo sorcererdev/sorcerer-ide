@@ -303,7 +303,9 @@ impl Turning {
     fn changed_unseen(&self, followed: &Followed, shown: &[BlockNumber]) -> BTreeSet<BlockNumber> {
         match self.group.step {
             Step::Deleted => BTreeSet::new(),
-            Step::Typed | Step::TookOut | Step::PutBack => followed.changed_unseen(shown),
+            Step::Typed | Step::TookOut | Step::PutBack | Step::ByAnAgent(_) => {
+                followed.changed_unseen(shown)
+            }
         }
     }
 
@@ -315,7 +317,7 @@ impl Turning {
     ) -> BTreeSet<FilePath> {
         match self.group.step {
             Step::PutBack => followed.files_changed_unseen(shown),
-            Step::Typed | Step::TookOut | Step::Deleted => BTreeSet::new(),
+            Step::Typed | Step::TookOut | Step::Deleted | Step::ByAnAgent(_) => BTreeSet::new(),
         }
     }
 }

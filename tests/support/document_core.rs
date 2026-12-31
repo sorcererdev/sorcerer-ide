@@ -5,6 +5,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, Added, add_block};
+use sorcerer_ide::documents::commands::add_blocks::{
+    AddBlocksRequest, AddedOrNot, BlockToAdd, add_blocks,
+};
 use sorcerer_ide::documents::commands::delete_definition::{
     DefinitionDeleted, DeleteDefinitionRequest, delete_definition,
 };
@@ -12,6 +15,9 @@ use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::remove_all_blocks::remove_all_blocks;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
+use sorcerer_ide::documents::commands::remove_blocks::{
+    RemoveBlocksRequest, RemovedOrNot, remove_blocks,
+};
 use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::commands::shrink_block::shrink_block;
 use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
@@ -22,8 +28,8 @@ use sorcerer_ide::documents::queries::definition_in_block::{
 };
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    BlockNow, BlockNumber, BlockTextEdit, ByteInFile, DocumentName, DocumentsRefusal, GroupNumber,
-    InGroup, Place,
+    AgentNamed, BlockNow, BlockNumber, BlockTextEdit, ByteInFile, DocumentName, DocumentsRefusal,
+    GroupNumber, InGroup, Place, Why,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
@@ -260,6 +266,47 @@ impl Core {
             .unwrap()
     }
 
+    /// An agent shows nodes of files, each by its path, its first line and why, in one call.
+    pub fn agent_adds(&self, blocks: &[(&str, &str, &str)]) -> Vec<AddedOrNot> {
+        self.adds_as(&first_agent(), blocks)
+    }
+
+    pub fn adds_as(&self, agent: &AgentNamed, blocks: &[(&str, &str, &str)]) -> Vec<AddedOrNot> {
+        let named = blocks.iter().map(|(path, first_line, why)| {
+            let node = self.node(path, first_line);
+            block_to_add(path, Some(&node), why)
+        });
+        self.try_to_add_as(agent, named.collect()).unwrap()
+    }
+
+    pub fn try_to_add_as(
+        &self,
+        agent: &AgentNamed,
+        blocks: Vec<BlockToAdd>,
+    ) -> Result<Vec<AddedOrNot>, DocumentsRefusal> {
+        let request = AddBlocksRequest {
+            document: DocumentName::main(),
+            agent: agent.clone(),
+            blocks,
+            place: Place::Bottom,
+        };
+        add_blocks(&self.documents, &request)
+    }
+
+    /// The same agent takes blocks out, in one call.
+    pub fn agent_takes_out(&self, blocks: &[u64]) -> Vec<RemovedOrNot> {
+        self.takes_out_as(&first_agent(), blocks)
+    }
+
+    pub fn takes_out_as(&self, agent: &AgentNamed, blocks: &[u64]) -> Vec<RemovedOrNot> {
+        let request = RemoveBlocksRequest {
+            document: DocumentName::main(),
+            agent: agent.clone(),
+            blocks: block_numbers(blocks),
+        };
+        remove_blocks(&self.documents, &request).unwrap()
+    }
+
     pub fn undo(&self) -> Undone {
         self.try_to_undo().unwrap()
     }
@@ -343,6 +390,31 @@ impl Core {
 
     pub fn text(&self, path: &str) -> String {
         file_text(&self.workspace, &file(path)).unwrap().text
+    }
+}
+
+/// Session 1, which works on a task.
+pub fn first_agent() -> AgentNamed {
+    AgentNamed {
+        session: SessionNumber::FIRST,
+        name: "task 1  show the clock".to_string(),
+    }
+}
+
+/// Session 2, which was joined by hand.
+pub fn second_agent() -> AgentNamed {
+    AgentNamed {
+        session: SessionNumber::FIRST.next(),
+        name: "claude-code 2.1".to_string(),
+    }
+}
+
+/// The node, or the whole file, as an agent names it with `why`.
+pub fn block_to_add(path: &str, node: Option<&NodeLine>, why: &str) -> BlockToAdd {
+    BlockToAdd {
+        file: file(path),
+        node: node.map(|node| held(node.id)),
+        why: Why::read(why).unwrap().0,
     }
 }
 
