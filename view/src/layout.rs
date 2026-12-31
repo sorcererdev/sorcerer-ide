@@ -148,17 +148,18 @@ impl DocumentLayout {
 
     /// The layout of the block that `block`, a new one among `blocks`, was divided off: it had the first line of
     /// it, and has it no more. A block of the whole file, beside which a person adds one of its functions, has
-    /// that still, and gave nothing.
+    /// that still, and gave nothing. Nor did a block that is not here any more, as one that is divided stays: a whole file
+    /// goes when the blocks that it took the place of come back.
     fn divided_to_give(&self, block: &WireBlock, blocks: &[WireBlock]) -> Option<&BlockLayout> {
         let first_line = block.lines.0;
         let has_it = |lines: (usize, usize)| (lines.0..=lines.1).contains(&first_line);
-        let has_it_still = |old: &BlockLayout| {
+        let is_here_without_it = |old: &BlockLayout| {
             let now = blocks.iter().find(|now| old.is_of(now));
-            now.is_some_and(|now| has_it(now.lines))
+            now.is_some_and(|now| !has_it(now.lines))
         };
-        self.blocks
-            .iter()
-            .find(|old| old.from.file == block.file && has_it(old.from.lines) && !has_it_still(old))
+        self.blocks.iter().find(|old| {
+            old.from.file == block.file && has_it(old.from.lines) && is_here_without_it(old)
+        })
     }
 
     /// The number of rows of every block together: one header, and the rows of each line of the

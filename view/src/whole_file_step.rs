@@ -67,6 +67,11 @@ impl WholeFileStep {
         }
     }
 
+    /// The number of the block with the cursor.
+    pub(crate) fn block(&self) -> u64 {
+        self.block
+    }
+
     pub(crate) fn into_the_line_kept(self) -> LineKept {
         self.kept
     }

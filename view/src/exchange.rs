@@ -545,6 +545,27 @@ impl Exchange {
         self.wanted = Some(Wanted::WholeFile(step));
     }
 
+    /// The block that this was asked for in, until the core has answered.
+    pub(crate) fn block_of_the_whole_file_step(&self) -> Option<u64> {
+        match (&self.wanted, &self.awaited) {
+            (Some(Wanted::WholeFile(step)), _) | (_, Some(Asked::WholeFile(step))) => {
+                Some(step.block())
+            }
+            _ => None,
+        }
+    }
+
+    /// Puts `step` in the place of the one that is wanted or awaited, which is for the same block: the line of the cursor
+    /// has another number by now.
+    pub(crate) fn note_the_whole_file_step_again(&mut self, step: WholeFileStep) {
+        match (&mut self.wanted, &mut self.awaited) {
+            (Some(Wanted::WholeFile(noted)), _) | (_, Some(Asked::WholeFile(noted))) => {
+                *noted = step;
+            }
+            _ => {}
+        }
+    }
+
     /// Whether the answer to that is awaited. The document is read again after it, so what is told of meanwhile is
     /// passed over: the core tells of a block that goes at its own time, and the cursor is to go to one place.
     pub(crate) fn is_deleting(&self) -> bool {

@@ -476,6 +476,7 @@ impl View {
             view.document.take_reply(reply, view.colors.as_ref());
             view.carry_the_places(before);
         });
+        self.note_the_line_again();
         if is_of_another_connection {
             self.keep_the_clicks_in_the_blocks_of_before();
             self.notice = edits_that_went.or(self.notice.take());
@@ -667,6 +668,7 @@ impl View {
             Push::Tasks { working, tasks } => self.hear_of_the_tasks(*working, tasks),
             Push::ListRead { what } => self.hear_of_another_list(*what),
         }
+        self.note_the_line_again();
         self.judge_the_reply_that_was_kept();
     }
 

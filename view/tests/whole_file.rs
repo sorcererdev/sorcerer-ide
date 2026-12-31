@@ -6,6 +6,7 @@ mod support;
 use sorcerer_ide::protocol::messages::{Answer, Request, WireBlock, WirePlace};
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::Input;
+use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::view::View;
 use support::asked::edits_in;
 use support::by_hand::{answered, list_changed, refused, text_of_main};
@@ -119,6 +120,46 @@ fn a_block_deep_in_its_file_keeps_the_column_that_its_hidden_blanks_give() {
     assert_eq!((line, column), (36, byte_in_the_line - 4));
 }
 
+/// Every line is in the column that it was in: the blanks are hidden again.
+#[test]
+fn an_indented_block_is_drawn_after_there_and_back_as_before() {
+    let mut desk = Desk::on_nodes(&[
+        "pub fn at(time: SystemTime) -> Self {",
+        "fn now(&self) -> SystemTime {",
+    ]);
+    desk.press("j");
+    let before = desk.view.frame().rows;
+
+    desk.press("space z");
+    assert_ne!(desk.view.frame().rows, before);
+    desk.press("space z");
+    assert_eq!(desk.view.frame().rows, before);
+
+    desk.take_all_that_is_told();
+    assert_eq!(desk.view.frame().rows, before);
+}
+
+/// Both are indented in the file, and neither in its block.
+#[test]
+fn a_method_typed_below_the_block_hides_its_blanks_too_once_it_is_divided_off() {
+    let mut desk = Desk::on_nodes(&["fn now(&self) -> SystemTime {"]);
+    desk.press("j j space z o f n space n e w ( ) space { } escape space z");
+    desk.take_all_that_is_told();
+
+    let first_rows = desk.view.frame().rows.into_iter().filter_map(first_letters);
+    let first_rows: Vec<String> = first_rows.filter(|text| text.starts_with("fn")).collect();
+    assert_eq!(desk.view.blocks().len(), 2);
+    assert_eq!(first_rows, ["fn now(&self) -> SystemTime {", "fn new() {}"]);
+}
+
+/// The text of a row as it is drawn, or `None` where it is not one of the text.
+fn first_letters(row: Row) -> Option<String> {
+    match row {
+        Row::Line { runs, .. } => Some(runs.iter().map(|run| run.text.as_str()).collect()),
+        _ => None,
+    }
+}
+
 #[test]
 fn on_a_file_opened_whole_it_says_that_nothing_is_smaller() {
     let mut desk = Desk::on_version_a();
@@ -179,6 +220,41 @@ fn what_was_typed_elsewhere_in_the_whole_file_is_saved_afterwards() {
     assert_eq!(desk.view.status(), format!("{A_PATH} saved"));
     let written = desk.core.disk.read(A_PATH).unwrap();
     assert!(written.starts_with("// x\nfn f1() {"), "{written}");
+}
+
+/// `f30` is 3 lines further down by the time that the core is asked, or answers. What is typed behind the key is for the
+/// line that the cursor was on, there and back.
+#[test]
+fn an_agent_that_adds_lines_above_leaves_the_cursor_on_its_line() {
+    for from_the_whole_file in [false, true] {
+        for is_asked_before in [false, true] {
+            let mut desk = desk_on(&[29, 30]);
+            desk.press("G k w");
+            if from_the_whole_file {
+                desk.press("space z");
+            }
+
+            press(&mut desk.view, "space z i Q");
+            let asked = is_asked_before.then(|| desk.view.next_request().unwrap());
+            desk.core
+                .agent_puts_above(A_PATH, "fn f2() {", "fn added() {\n}\n");
+            desk.take_pushes_until(|view| row_line_and_column(view).1 == 121);
+            if let Some(request) = asked {
+                desk.link.ask(&request).unwrap();
+            }
+            desk.let_the_reply_come();
+
+            let typed: String = desk
+                .view
+                .blocks()
+                .iter()
+                .map(|block| block.text.as_str())
+                .collect();
+            let case = format!("{from_the_whole_file} {is_asked_before}");
+            assert!(typed.contains("    Qlet one = 30;"), "{case}: {typed}");
+            assert_eq!(row_line_and_column(&desk.view).1, 121, "{case}");
+        }
+    }
 }
 
 // --- By hand ---------------------------------------------------------------------------------------
@@ -297,6 +373,27 @@ fn a_line_that_got_shorter_has_the_cursor_at_its_end() {
 
     let head = view.selections()[0].head();
     assert_eq!((head.block, head.byte), (9, "one\ntwo\nt".len()));
+}
+
+/// The document may be read again before the core is asked, and it has the block further down then.
+#[test]
+fn a_document_that_is_read_before_the_core_is_asked_moves_the_line_too() {
+    let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![the_third()]);
+    press(&mut view, "space z");
+    view.take(document_at(1, vec![part(1, 4, "three\n")]));
+    assert_eq!(view.next_request(), Some(to_the_whole_file()));
+    let longer = WireBlock {
+        text: "new\none\ntwo\nthree\nfour\n".to_string(),
+        lines: (1, 5),
+        ..the_file()
+    };
+
+    view.take(the_whole_file_is_shown());
+    assert_eq!(view.next_request(), Some(text_of_main()));
+    view.take(document_at(2, vec![longer]));
+
+    let head = view.selections()[0].head();
+    assert_eq!((head.block, head.byte), (9, "new\none\ntwo\n".len()));
 }
 
 #[test]

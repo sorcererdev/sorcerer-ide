@@ -43,6 +43,21 @@ impl View {
         Some(WholeFileStep::from(block, head.byte, rows_above))
     }
 
+    /// The text has changed, or was read again. Where the whole file or the blocks of before are asked for and the core has
+    /// not answered, the line to stay on is noted again from the first head, which has followed its text: with 3 lines
+    /// that an agent put in above, line 118 is line 121.
+    ///
+    /// Once the list has other blocks the head is in another one than the step is for, and what was noted holds.
+    pub(super) fn note_the_line_again(&mut self) {
+        let Some(block) = self.exchange.block_of_the_whole_file_step() else {
+            return;
+        };
+        let step = self.whole_file_step();
+        if let Some(step) = step.filter(|step| step.block() == block) {
+            self.exchange.note_the_whole_file_step_again(step);
+        }
+    }
+
     /// Takes the answer to `step`. A refusal is said, and the cursor and what was typed behind it stay in the block that
     /// is still there.
     pub(super) fn take_the_answer_about_the_whole_file(
