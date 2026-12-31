@@ -609,6 +609,43 @@ fn a_mistake_in_the_arguments_ends_with_2() {
     assert!(!output.err.is_empty());
 }
 
+/// On macOS `/tmp` is a link, so a path typed through it names the repository in another way than the disk does. Folders
+/// that are not there yet may be in it too.
+#[test]
+fn a_file_typed_through_a_link_to_the_repository_is_found() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let link = repository.outside.path().join("link");
+    std::os::unix::fs::symlink(repository.folder.path(), &link).unwrap();
+    let through_the_link = |path: &str| link.join(path).to_str().unwrap().to_string();
+
+    let read = repository.run(&["read", &through_the_link(A_PATH), NOW]);
+    assert_eq!(
+        read.out, "fn now(&self) -> SystemTime {\n        self.time\n    }\n",
+        "{read:?}"
+    );
+    let made = through_the_link("src/new/a.rs");
+    let created = repository.run_with_input(&["create", &made], "fn a() {}\n");
+    assert!(created.status.success(), "{created:?}");
+    assert_eq!(repository.run(&["status"]).out, "src/new/a.rs  unsaved\n");
+
+    repository.run(&["stop", "--discard"]);
+    core.ended_well();
+}
+
+#[test]
+fn a_save_of_a_file_that_is_not_there_ends_with_1() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+
+    let slip = repository.run(&["save", "src/mian.rs"]);
+    assert_eq!(slip.status.code(), Some(1));
+    assert!(slip.out.contains("src/mian.rs") || slip.err.contains("src/mian.rs"));
+
+    repository.run(&["stop"]);
+    core.ended_well();
+}
+
 #[test]
 fn with_no_core_running_it_says_how_to_start_one() {
     let repository = Repository::with_version_a();

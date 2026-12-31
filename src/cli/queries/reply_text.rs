@@ -55,10 +55,17 @@ pub fn link_error_text(error: &LinkError) -> String {
                 .to_string()
         }
         LinkError::AlreadyServing => "a core is already serving this repository".to_string(),
-        LinkError::NoAnswer => "the core did not answer within 30 seconds".to_string(),
+        LinkError::NoAnswer => no_answer_text(),
         LinkError::NotOnThisSystem => "serving is built for Unix only".to_string(),
         LinkError::Broken(message) => format!("the link to the core failed: {message}"),
     }
+}
+
+/// The core goes on with a request that nobody waits for any more, so an edit asked for twice could be made twice.
+fn no_answer_text() -> String {
+    "the core did not answer within 30 seconds, and may still do what you asked. Before you ask again, look with \
+     `sorcerer-ide status`, or read the node."
+        .to_string()
 }
 
 /// Why an agent could not be connected to the core, or the core could not listen for agents, with

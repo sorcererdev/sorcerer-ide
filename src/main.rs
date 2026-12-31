@@ -79,7 +79,7 @@ use sorcerer_ide::workspace::{Event, FilePath};
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match standing_here() {
-        Some(standing) => run(&arguments, &standing),
+        Some(standing) => run(&with_links_followed(arguments, &standing.here), &standing),
         None => {
             report("not inside a Git repository");
             ExitCode::from(2)
@@ -93,6 +93,36 @@ fn standing_here() -> Option<Standing> {
     let here = std::fs::canonicalize(std::env::current_dir().ok()?).ok()?;
     let root = repository_root(&here)?;
     Some(Standing { root, here })
+}
+
+/// The arguments, with each path that is absolute or begins with `..` as the disk names it. The root is named so too, and
+/// a path typed another way would not be in it: on macOS, where `/tmp` is a link, `/tmp/r/src/a.rs` becomes
+/// `/private/tmp/r/src/a.rs`. No argument that is not a path begins like that.
+fn with_links_followed(arguments: Vec<String>, here: &Path) -> Vec<String> {
+    let followed = |argument: String| as_the_disk_names_it(&argument, here).unwrap_or(argument);
+    arguments.into_iter().map(followed).collect()
+}
+
+/// Only the links in the path of its folder are followed: the core judges a file that is a link itself. `None` for any
+/// other argument, and for a path that names no file, such as `..`.
+fn as_the_disk_names_it(argument: &str, here: &Path) -> Option<String> {
+    let typed = Path::new(argument);
+    if !typed.is_absolute() && !typed.starts_with("..") {
+        return None;
+    }
+    let path = here.join(typed);
+    let folder = folder_on_the_disk(path.parent()?)?;
+    let named = folder.join(path.file_name()?);
+    named.to_str().map(str::to_string)
+}
+
+/// `folder` with its links followed. A new file may be in folders that are not there yet: they stay as they were typed,
+/// below the nearest one that is there.
+fn folder_on_the_disk(folder: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(folder).ok().or_else(|| {
+        let nearest = folder_on_the_disk(folder.parent()?)?;
+        Some(nearest.join(folder.file_name()?))
+    })
 }
 
 fn run(arguments: &[String], standing: &Standing) -> ExitCode {

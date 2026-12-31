@@ -3,14 +3,18 @@
 
 mod support;
 
-use std::sync::Arc;
+use std::io;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use sorcerer_ide::agents::main::Agents;
 
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::platform::adapters::refused_core_sockets::RefusedCoreSockets;
-use sorcerer_ide::platform::ports::core_sockets::CoreSocketsError;
+use sorcerer_ide::platform::ports::core_sockets::{
+    Connection, CoreSocket, CoreSockets, CoreSocketsError, Listener,
+};
 use sorcerer_ide::protocol::commands::listen::listen;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::commands::serve::serve;
@@ -110,29 +114,79 @@ fn a_refusal_of_the_sockets_reaches_the_caller() {
         ),
     ];
     for (refusal, expected) in refusals {
-        let (workspace, _disk) = Workspace::in_memory();
-        let sockets = Arc::new(RefusedCoreSockets::with(refusal));
-        let protocol = {
-            let workspace = Arc::new(workspace);
-            let agents = agents();
-            let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
-            let review = support::review_over(&workspace, &agents, &documents);
-            let tasks = support::tasks_over(&agents, &documents);
-            let definitions = support::definitions_over(&workspace);
-            Protocol::real(
-                workspace,
-                agents,
-                documents,
-                definitions,
-                review,
-                tasks,
-                sockets,
-            )
-        };
+        let protocol = protocol_on(Arc::new(RefusedCoreSockets::with(refusal)));
 
         assert_eq!(listen(&protocol).err(), Some(expected.clone()));
         assert_eq!(send(&protocol, &stop()), Err(expected));
     }
+}
+
+/// The protocol of the program, on `sockets`.
+fn protocol_on(sockets: Arc<dyn CoreSockets>) -> Protocol {
+    let (workspace, _disk) = Workspace::in_memory();
+    let workspace = Arc::new(workspace);
+    let agents = agents();
+    let documents = Arc::new(Documents::in_memory(Arc::clone(&workspace)));
+    let review = support::review_over(&workspace, &agents, &documents);
+    let tasks = support::tasks_over(&agents, &documents);
+    let definitions = support::definitions_over(&workspace);
+    Protocol::real(
+        workspace,
+        agents,
+        documents,
+        definitions,
+        review,
+        tasks,
+        sockets,
+    )
+}
+
+/// The writing and the reading have 30 seconds together, as the command line says. It is seen from the moment that the
+/// reading is given, so nobody waits here.
+#[test]
+fn a_request_and_its_reply_share_30_seconds() {
+    let core = Arc::new(ACoreThatNeverAnswers::default());
+    let protocol = protocol_on(Arc::clone(&core) as Arc<dyn CoreSockets>);
+
+    assert_eq!(send(&protocol, &stop()), Err(LinkError::NoAnswer));
+
+    let written = core.written.get().unwrap();
+    let read_until = core.read_until.get().unwrap();
+    assert!(*read_until <= *written + Duration::from_secs(30));
+}
+
+/// A core that takes a request and never answers, and its one connection: when a request came to be written, and until
+/// when the reply was waited for.
+#[derive(Clone, Default)]
+struct ACoreThatNeverAnswers {
+    written: Arc<OnceLock<Instant>>,
+    read_until: Arc<OnceLock<Instant>>,
+}
+
+impl CoreSockets for ACoreThatNeverAnswers {
+    fn listen(&self, _socket: CoreSocket) -> Result<Box<dyn Listener>, CoreSocketsError> {
+        Err(CoreSocketsError::AlreadyServing)
+    }
+
+    fn connect(&self, _socket: CoreSocket) -> Result<Arc<dyn Connection>, CoreSocketsError> {
+        Ok(Arc::new(self.clone()))
+    }
+}
+
+impl Connection for ACoreThatNeverAnswers {
+    fn read(&self, _buffer: &mut [u8], until: Option<Instant>) -> io::Result<usize> {
+        self.read_until.set(until.unwrap()).unwrap();
+        Err(io::ErrorKind::TimedOut.into())
+    }
+
+    fn write_all(&self, _bytes: &[u8]) -> io::Result<()> {
+        self.written.set(Instant::now()).unwrap();
+        Ok(())
+    }
+
+    fn end_writing(&self) {}
+
+    fn close(&self) {}
 }
 
 #[test]

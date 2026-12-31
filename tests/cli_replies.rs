@@ -251,7 +251,8 @@ fn the_other_link_errors() {
     );
     assert_eq!(
         link_error_text(&LinkError::NoAnswer),
-        "the core did not answer within 30 seconds"
+        "the core did not answer within 30 seconds, and may still do what you asked. Before you ask again, look with \
+         `sorcerer-ide status`, or read the node."
     );
     assert_eq!(
         link_error_text(&LinkError::NotOnThisSystem),

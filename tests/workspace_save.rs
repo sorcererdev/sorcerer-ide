@@ -14,7 +14,9 @@ use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::read_node::{ReadNodeRequest, read_node};
 use sorcerer_ide::workspace::queries::unsaved_files::{UnsavedFile, unsaved_files};
-use sorcerer_ide::workspace::{Author, Event, FilePath, NodeLine, Refusal, SessionNumber};
+use sorcerer_ide::workspace::{
+    Author, Event, FilePath, NodeLine, ReadAgain, Refusal, SessionNumber,
+};
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, NOW_COMMENTED, VERSION_A, VERSION_D, held};
 
@@ -189,6 +191,25 @@ fn discard_of_a_file_that_nobody_wrote_meanwhile_is_by_who_asked() {
     assert_eq!(authors(&events), [Author::Person]);
 }
 
+/// An id from before a discard is refused with the reason that is true: another program wrote the file.
+#[test]
+fn an_id_from_before_a_discard_that_took_in_the_disk_says_that_the_file_changed_outside() {
+    let (workspace, disk) = workspace_with_version_a();
+    comment_now(&workspace);
+    let before = held(id_at(&workspace, A_PATH, 106));
+    disk.write(A_PATH, &VERSION_D);
+    discard(&workspace, A_PATH).unwrap();
+
+    let request = ReadNodeRequest {
+        file: file(A_PATH),
+        node: before,
+    };
+    let refused = read_node(&workspace, &request);
+
+    let changed_outside = Refusal::ReadAgain(ReadAgain::ChangedOutside);
+    assert_eq!(refused, Err(changed_outside));
+}
+
 /// The authors of `events`, all of which are changes of a file's text.
 fn authors(events: &[Event]) -> Vec<Author> {
     let author_of = |event: &Event| match event {
@@ -254,6 +275,27 @@ fn save_of_a_file_with_nothing_unsaved_does_nothing() {
     all_nodes(&workspace, A_PATH);
     assert_eq!(save(&workspace, Some(A_PATH)), Ok(vec![]));
     assert_eq!(save(&workspace, None), Ok(vec![]));
+}
+
+/// A slip in the name is no save that went well.
+#[test]
+fn save_of_a_file_that_is_nowhere_is_refused() {
+    let (workspace, _disk) = workspace_with_version_a();
+
+    let slip = "src/mian.rs";
+    let refused = save(&workspace, Some(slip));
+    assert_eq!(refused, Err(Refusal::NoSuchFile { file: file(slip) }));
+
+    let refused = save(&workspace, Some("src"));
+    assert_eq!(refused, Err(Refusal::a_folder(&file("src"))));
+}
+
+/// Saving looks at no text, so a file that is no text is a file with nothing to save.
+#[test]
+fn save_of_a_file_that_is_not_text_does_nothing() {
+    let (workspace, disk) = workspace_with_version_a();
+    disk.write_bytes("logo.png", &[0xff, 0xfe]);
+    assert_eq!(save(&workspace, Some("logo.png")), Ok(vec![]));
 }
 
 #[test]

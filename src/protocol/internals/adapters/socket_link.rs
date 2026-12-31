@@ -65,16 +65,18 @@ impl Link for SocketLink {
     /// Sends `request` to the core and waits for its reply, at most 30 seconds in all.
     ///
     /// No core to connect to is `NoCore`, and so is a core that closes the connection before the
-    /// request is written. No reply in 30 seconds is `NoAnswer`. A core that closes the
+    /// request is written. No reply in 30 seconds is `NoAnswer`: the time that the writing took counts too, and the
+    /// core may still do what was asked. A core that closes the
     /// connection after the request is written, with no reply, is `Broken`: the request may have
     /// been done.
     fn send(&self, request: &Request) -> Result<Reply, LinkError> {
+        let latest = Instant::now() + LINE_WAIT;
         let connection = self
             .sockets
             .connect(CoreSocket::Requests)
             .map_err(link_error)?;
         write_request(&*connection, request)?;
-        read_reply(&*connection)
+        read_reply(&*connection, latest)
     }
 
     /// Connects to the core and writes `Watch { document }`, without waiting for the reply: it is
@@ -122,10 +124,13 @@ fn write_request(connection: &dyn Connection, request: &Request) -> Result<(), L
     })
 }
 
-/// The reply on `connection`, read within 30 seconds in all.
-fn read_reply(connection: &dyn Connection) -> Result<Reply, LinkError> {
+/// The reply on `connection`, read until the moment `latest` at most.
+fn read_reply(connection: &dyn Connection, latest: Instant) -> Result<Reply, LinkError> {
     let mut line = Vec::new();
-    let mut reader = BufReader::new(Deadline::after(connection, LINE_WAIT));
+    let mut reader = BufReader::new(Deadline {
+        connection,
+        until: Some(latest),
+    });
     match reader.read_until(b'\n', &mut line) {
         Ok(0) => Err(LinkError::Broken(closed_without_a_reply_text())),
         Ok(_) => parse_line(&line),

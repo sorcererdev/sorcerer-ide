@@ -11,7 +11,7 @@ use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::ports::files::WrittenNew;
 use crate::workspace::main::Workspace;
 use crate::workspace::queries::file_now::{
-    DiskNow, FileNow, look_at_the_disk, refuse_another_spelling,
+    DiskNow, FileNow, OnDisk, look_at_the_disk, refuse_another_spelling, text_on_the_disk,
 };
 
 /// What the caller asks `save_file` to do: write `file`, or every file with unsaved edits when
@@ -27,7 +27,8 @@ pub struct SaveFileRequest {
 ///
 /// 1. Find the files to save: the one named, or every file with unsaved edits, in path order. A
 ///    named file that is not the file's own spelling is refused (see `refuse_another_spelling`);
-///    one that is not open, or has nothing unsaved, has nothing to save: `Ok` with no events.
+///    one that is not open and not on the disk is refused as `NoSuchFile`. Any other with nothing unsaved
+///    has nothing to save: `Ok` with no events.
 /// 2. Look at the disk under each, and refuse the whole save as `ChangedOnDisk` if the disk
 ///    moved or the file is gone under any of them, or something is at the path of a new one, or
 ///    with the look's refusal, such as a file the disk now spells another way. Every file is
@@ -57,7 +58,8 @@ pub fn save_file(workspace: &Workspace, request: &SaveFileRequest) -> Result<Vec
 }
 
 /// Refuses a file the request names by another spelling than its own. A new file is left to the
-/// look, which counts a path that has come to mean another file as changed on disk.
+/// look, which counts a path that has come to mean another file as changed on disk. One that is not open has to be a file
+/// on the disk.
 fn refuse_a_name_not_its_own(
     workspace: &Workspace,
     open: &OpenFiles,
@@ -66,10 +68,24 @@ fn refuse_a_name_not_its_own(
     let Some(file) = &request.file else {
         return Ok(());
     };
-    if open.get(file).is_some_and(|held| held.not_there_yet()) {
-        return Ok(());
+    match open.get(file) {
+        Some(held) if held.not_there_yet() => Ok(()),
+        Some(_) => refuse_another_spelling(workspace, file),
+        None => {
+            refuse_another_spelling(workspace, file)?;
+            refuse_what_is_no_file(workspace, file)
+        }
     }
-    refuse_another_spelling(workspace, file)
+}
+
+/// Refuses a path that is not open and has no file on the disk, such as `src/mian.rs` for `src/main.rs`: with nothing to
+/// save there, a slip would look like a save. What the bytes of a file are does not matter here.
+fn refuse_what_is_no_file(workspace: &Workspace, file: &FilePath) -> Result<(), Refusal> {
+    match text_on_the_disk(workspace, file)? {
+        OnDisk::Text(_) | OnDisk::NotText => Ok(()),
+        OnDisk::Folder => Err(Refusal::a_folder(file)),
+        OnDisk::Nothing => Err(Refusal::NoSuchFile { file: file.clone() }),
+    }
 }
 
 /// The files ready to write, or why the save is refused, and the open files with what the looks
