@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use sorcerer_ide::protocol::messages::WireBlock;
 
-use crate::out_of_date::{is_in_the_list, is_up_to_date};
+use crate::out_of_date::{is_in_the_list, shows_a_text};
 use crate::selections::hidden_indent::FirstLine;
 use crate::selections::position::Position;
 use crate::selections::text::LineStarts;
@@ -409,11 +409,6 @@ fn shows_all_of(one: &WireBlock, other: &WireBlock) -> bool {
 /// goes on in a block that an agent took out, nor from there into another, as nothing is typed in it.
 fn are_typed_in_as_one(one: &WireBlock, other: &WireBlock) -> bool {
     are_of_one_text(one, other) && is_in_the_list(one) && is_in_the_list(other)
-}
-
-/// Whether the window has a text of `block`: one that is out of date keeps the last, if there was one.
-fn shows_a_text(block: &WireBlock) -> bool {
-    is_up_to_date(block) || !block.text.is_empty()
 }
 
 /// The text of `blocks` from `start` to `end`, which is not before it. `None` where one of them is no place.

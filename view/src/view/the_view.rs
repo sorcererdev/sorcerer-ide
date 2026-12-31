@@ -692,13 +692,14 @@ impl View {
 
     /// The `insert_text` of what the keys so far have typed, or `None` where there is nothing to lose:
     /// no sequence has begun, one of its keys typed no character, characters go nowhere, or what they were typed
-    /// for is gone.
+    /// for is gone. What they typed into the prompt is in its line, whatever became of the text.
     pub(super) fn insert_of_the_pending_keys(&self) -> Option<Action> {
         let keys = self.keys.pending_keys()?;
-        match keys.key_target() {
-            KeyTarget::Current => self.insert_of(keys.typed()?),
-            KeyTarget::Gone => None,
+        let are_for_the_text = self.prompt().is_none();
+        if are_for_the_text && keys.key_target() == KeyTarget::Gone {
+            return None;
         }
+        self.insert_of(keys.typed()?)
     }
 
     fn insert_of(&self, text: String) -> Option<Action> {

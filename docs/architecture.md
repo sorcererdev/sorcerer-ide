@@ -1730,8 +1730,9 @@ for the view's tests); the core never names them.
   open, as the core refuses a definition that changed; the close of the connection closes it. `answer_yes` sends the
   node that was named, with the hash of its lines. Until the answer comes what the core tells is passed over, and the
   document is read after it, so the cursor is at one place whatever comes first: on the nearest line of the file, else
-  in the block that took the place. An undo or a redo that leaves the cursor's block blank reads the document too, and
-  one that is answered after the list lands through that list (`lists_in_flight.rs`).
+  in the block that took the place. A redo that leaves the cursor's block blank reads the document too. An undo does not:
+  what it leaves blank was so before the text was typed, and the core leaves it there. An undo or a redo that is answered
+  after the list lands through that list (`lists_in_flight.rs`).
 
   **An instruction to an agent is typed in the prompt, at once.** `give_task` opens the prompt with no word from the
   core (`view/giving_a_task.rs`), so what is typed ahead goes into its line. What the task is about is one value
@@ -1967,10 +1968,18 @@ for the view's tests); the core never names them.
     above that the document has, and `space x` only takes it off the screen. While the cursor is in it the core knows of no
     block that the person is in, and lets no agent take out any other.
   - `u` brings it back as a block of the document, and the cursor stays where it is in it. Where another block shows all of it
-    again, the cursor goes on there. A block with no text to show does not stay. Nor does one that the person took out, here
-    or in another window, as such a list names no agent.
+    again, the cursor goes on there. The block of an empty file stays like any other. One that this window never had a text
+    of does not (`shows_a_text`). Nor does one that the person took out, here or in another window, as such a list names no
+    agent.
   - A document that is read can come before the list that says what it leaves out. Where its list has a higher number than the
     window was told of, the block of the cursor stays in the same way, and the header says `taken out` with no name.
+  - After another connection no list says who left a block out. One that went while there was none does not stay, and the
+    keys pressed before the document came change nothing, also behind an `escape` that closes a prompt or a panel first.
+  - The header does not say `unsaved`. The core tells of a file's changes by the blocks that are shown, so the window would not
+    hear that another author changed or saved it since.
+  - Three limits are known. The keys of `k j x` are for what they come to: `k` leaves the block, which goes, and the `x` is for
+    the block that is drawn under the cursor then. The person's other window on the same document keeps the block only if
+    their cursor is in it there too. And nothing says that a text was copied from a block that the core does not have.
 
   **The view has the core look at the disk when the window becomes the active one**
   (`Input::BecameActive`): it asks `look_at_the_disk`, as a person who comes back may have changed files

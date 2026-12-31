@@ -56,6 +56,14 @@ pub(crate) fn is_in_the_list(block: &WireBlock) -> bool {
     block.state != TAKEN_OUT
 }
 
+/// Whether the window has a text of `block`: one that is out of date keeps the last, if there was one.
+///
+/// The text of an empty file is one too, also once an agent has taken its block out: such a block stays only where it had
+/// a text. One that is `lost` with no text never had any here.
+pub(crate) fn shows_a_text(block: &WireBlock) -> bool {
+    is_up_to_date(block) || !is_in_the_list(block) || !block.text.is_empty()
+}
+
 /// `block` with the text it has, once the agent named `by` has taken it out of the document. `None` is an agent that nobody
 /// named.
 pub(crate) fn taken_out(block: &WireBlock, by: Option<&str>) -> WireBlock {

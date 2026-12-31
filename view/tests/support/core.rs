@@ -363,11 +363,22 @@ impl TestCore {
         self.add_at_the_bottom_of("main", file, first_line);
     }
 
+    /// Has another client add to `main`, at the bottom, the whole of `file`, which may have no text.
+    pub fn add_the_file_at_the_bottom(&self, file: &str) {
+        self.add_to("main", file, None);
+    }
+
     fn add_at_the_bottom_of(&self, document: &str, file: &str, first_line: &str) {
+        let node = self.wire_node_starting_with(file, first_line);
+        self.add_to(document, file, Some(node));
+    }
+
+    /// The `node` of `file` at the bottom of `document`, or the whole file for `None`.
+    fn add_to(&self, document: &str, file: &str, node: Option<WireNode>) {
         let add = Request::AddBlock {
             document: document.to_string(),
             file: file.to_string(),
-            node: Some(self.wire_node_starting_with(file, first_line)),
+            node,
             at: None,
             place: WirePlace::Bottom,
         };

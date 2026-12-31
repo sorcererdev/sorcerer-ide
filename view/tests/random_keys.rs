@@ -176,27 +176,46 @@ fn keys_typed_while_an_agent_changes_the_list_leave_the_text_of_the_keys_alone()
 /// code above that block, the code below it in its file, or the file of the next block.
 #[test]
 fn keys_typed_while_an_agent_takes_their_block_out_go_into_no_other_code() {
+    let untouched = left_once_saved(Desk::on_nodes(&[FN_NOW]));
+    let whole = untouched.text.as_deref().unwrap();
+    let (above, now_and_below) = whole.split_at(whole.find(FN_NOW).unwrap());
+    let below = &now_and_below[now_and_below.find("}\n").unwrap() + 2..];
+
+    assert_that_one_is_taken_out(TypedIn::Now, |left, seed_and_keys| {
+        let text = left.text.unwrap();
+        assert!(text.starts_with(above), "{seed_and_keys}: {text}");
+        assert!(text.ends_with(below), "{seed_and_keys}: {text}");
+        assert_eq!(left.system_clock, untouched.system_clock, "{seed_and_keys}");
+    });
+}
+
+/// So do they where that block is of a file with no text, whose place the next block would take.
+#[test]
+fn keys_typed_in_an_empty_file_that_an_agent_takes_out_go_into_no_other_file() {
+    let untouched = left_once_saved(Desk::on_nodes(&[FN_AT]));
+
+    assert_that_one_is_taken_out(TypedIn::AnEmptyFile, |left, seed_and_keys| {
+        assert_eq!(left.text, untouched.text, "{seed_and_keys}");
+        assert_eq!(left.system_clock, untouched.system_clock, "{seed_and_keys}");
+    });
+}
+
+/// Has `look_at` look at what the keys of each seed have left, with the seed and the keys to say. In most seeds a block is
+/// taken out, or else they would try nothing.
+fn assert_that_one_is_taken_out(typed_in: TypedIn, look_at: impl Fn(Left, String) + Sync) {
     let seeds_with_one_taken_out = Mutex::new(0);
     thread::scope(|threads| {
         for seed in SEEDS_WITH_AN_AGENT {
-            let seeds_with_one_taken_out = &seeds_with_one_taken_out;
+            let (look_at, seeds_with_one_taken_out) = (&look_at, &seeds_with_one_taken_out);
             threads.spawn(move || {
                 let mut chance = Chance(seed);
                 let keys = keys_by(&mut chance).into_iter();
                 let keys: Vec<String> = keys.filter(|key| key != "u" && key != "ctrl-r").collect();
-                let untouched = left_once_saved(Desk::on_nodes(&[FN_NOW]));
-                let whole = untouched.text.unwrap();
-                let (above, now_and_below) = whole.split_at(whole.find(FN_NOW).unwrap());
-                let below = &now_and_below[now_and_below.find("}\n").unwrap() + 2..];
 
                 let (left, was_one_taken_out) =
-                    left_where_an_agent_takes_the_cursors_block_out(&keys, &mut chance);
+                    left_where_an_agent_takes_the_cursors_block_out(typed_in, &keys, &mut chance);
 
-                let text = left.text.unwrap();
-                let keys = keys.join(" ");
-                assert!(text.starts_with(above), "seed {seed}, keys {keys}: {text}");
-                assert!(text.ends_with(below), "seed {seed}, keys {keys}: {text}");
-                assert_eq!(left.system_clock, untouched.system_clock, "seed {seed}");
+                look_at(left, format!("seed {seed}, keys {}", keys.join(" ")));
                 *seeds_with_one_taken_out.lock().unwrap() += usize::from(was_one_taken_out);
             });
         }
@@ -534,31 +553,31 @@ fn after_the_agent(
 
 /// The files after `keys`, typed in `now` between a block of the same file and one of another, and whether a block was taken
 /// out at all. The core has heard of the cursor in the first block only, and before one key of eight an agent takes
-/// out the block that it is in. Before one of four in a kept block the person brings it back.
+/// out the block that it is in. Before one of four in a kept block the person brings it back. In one of three runs the
+/// connection closes at one of the keys, and the block goes before there is another.
 fn left_where_an_agent_takes_the_cursors_block_out(
+    typed_in: TypedIn,
     keys: &[String],
     chance: &mut Chance,
 ) -> (Left, bool) {
-    let mut desk = Desk::on_nodes(&[FN_AT, FN_NOW]);
-    desk.core
-        .add_at_the_bottom(SYSTEM_CLOCK_PATH, SHOWN_BY_THE_AGENT[0]);
-    desk.take_pushes_until_blocks(3);
-    let block_of_the_cursor = |desk: &Desk| desk.view.selections()[0].head().block;
-    while block_of_the_cursor(&desk) != 2 {
-        press(&mut desk.view, "j");
-    }
-    press(&mut desk.view, "j j $");
+    let mut desk = desk_in_block_2(typed_in);
+    let connects_again_at = chance.is_one_in(3).then(|| chance.below(keys.len()));
     let mut was_one_taken_out = false;
-    for key in keys {
+    for (index, key) in keys.iter().enumerate() {
+        if connects_again_at == Some(index) {
+            was_one_taken_out |= takes_the_block_out_over_another_connection(
+                &mut desk,
+                &keys[index..],
+                chance.is_one_in(2),
+            );
+            break;
+        }
         let mut blocks = desk.view.blocks().iter();
         let is_one_kept = blocks.any(|block| block.state == "taken_out");
         if is_one_kept && chance.is_one_in(4) {
             run(&mut desk.view, "undo");
         } else if !is_one_kept && chance.is_one_in(8) {
-            // It is refused where the block is gone already and the window has not heard of it.
-            let block = BlockNumber(block_of_the_cursor(&desk));
-            let answers = desk.core.agent_asks_to_take_out(block);
-            was_one_taken_out |= matches!(answers[..], [RemovedOrNot::Removed { .. }]);
+            was_one_taken_out |= takes_the_cursors_block_out(&desk);
         }
         press(&mut desk.view, key);
         for _ in 0..chance.below(6) {
@@ -566,6 +585,70 @@ fn left_where_an_agent_takes_the_cursors_block_out(
         }
     }
     (left_once_saved(desk), was_one_taken_out)
+}
+
+/// The block that keys are typed in, between one of the fixed clock and one of the system clock.
+#[derive(Clone, Copy)]
+enum TypedIn {
+    /// The function `now` of the fixed clock, at its `}`.
+    Now,
+    /// The whole of a file with no text.
+    AnEmptyFile,
+}
+
+/// The cursor is in block 2, and the core has heard only of block 1.
+fn desk_in_block_2(typed_in: TypedIn) -> Desk {
+    let mut desk = Desk::on_nodes(&[FN_AT]);
+    match typed_in {
+        TypedIn::Now => desk.core.add_at_the_bottom(A_PATH, FN_NOW),
+        TypedIn::AnEmptyFile => {
+            desk.core.disk.write("empty.txt", "");
+            desk.core.add_the_file_at_the_bottom("empty.txt");
+        }
+    }
+    desk.core
+        .add_at_the_bottom(SYSTEM_CLOCK_PATH, SHOWN_BY_THE_AGENT[0]);
+    desk.take_pushes_until_blocks(3);
+    while desk.view.selections()[0].head().block != 2 {
+        press(&mut desk.view, "j");
+    }
+    if let TypedIn::Now = typed_in {
+        press(&mut desk.view, "j j $");
+    }
+    desk
+}
+
+/// Whether the agent has taken out the block that the cursor is in. It is refused where the block is gone already and the
+/// window has not heard of it.
+fn takes_the_cursors_block_out(desk: &Desk) -> bool {
+    let block = BlockNumber(desk.view.selections()[0].head().block);
+    let answers = desk.core.agent_asks_to_take_out(block);
+    matches!(answers[..], [RemovedOrNot::Removed { .. }])
+}
+
+/// The connection closes, the agent takes the block out, and `keys` are pressed after another one has opened and before
+/// its document comes. They were typed for the block that is gone, also where a search is open that the first of
+/// them closes.
+fn takes_the_block_out_over_another_connection(
+    desk: &mut Desk,
+    keys: &[String],
+    a_search_is_open: bool,
+) -> bool {
+    // What is in line as a connection closes is lost, and so may be the key that keeps the others from being motions.
+    desk.take_all_that_is_told();
+    if a_search_is_open {
+        run(&mut desk.view, "search");
+    }
+    desk.lose_the_connection();
+    let is_taken_out = takes_the_cursors_block_out(desk);
+    desk.link = desk.core.watching_main();
+    desk.view.take(Input::LinkOpened);
+    if a_search_is_open {
+        press(&mut desk.view, "escape");
+    }
+    press(&mut desk.view, &keys.join(" "));
+    desk.take_all_that_is_told();
+    is_taken_out
 }
 
 /// The cursor at the `}` that ends the function `now`.

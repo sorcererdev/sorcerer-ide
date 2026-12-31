@@ -42,6 +42,17 @@ fn with_the_block_taken_out() -> Desk {
     desk
 }
 
+/// The same with block 2 of `new.txt`, a file with no text.
+fn cursor_on_its_way_into_an_empty_file() -> Desk {
+    let mut desk = Desk::on_nodes(&[AT]);
+    desk.core.disk.write("new.txt", "");
+    desk.core.add_the_file_at_the_bottom("new.txt");
+    desk.core.add_at_the_bottom(SYSTEM_CLOCK_PATH, START);
+    desk.take_pushes_until_blocks(3);
+    go_to_block(&mut desk, 2);
+    desk
+}
+
 fn take_block_2_out(desk: &mut Desk) {
     desk.core.agent_takes_out_the_block(BlockNumber(2));
     hear_of_it(desk);
@@ -255,6 +266,98 @@ fn a_task_about_the_block_is_refused_and_its_line_stays() {
     }
 }
 
+// A block with no text
+
+/// Keys that put text into an empty block, or that would change the next one.
+const KEYS_IN_AN_EMPTY_BLOCK: [&str; 9] = [
+    "i a b c escape",
+    "o a b escape",
+    "O a b escape",
+    "x",
+    "d d",
+    "p",
+    "P",
+    "i cmd-v escape",
+    "i a enter j x escape x",
+];
+
+#[test]
+fn the_block_of_an_empty_file_stays_and_no_key_goes_into_the_next_file() {
+    for keys in KEYS_IN_AN_EMPTY_BLOCK {
+        let mut desk = cursor_on_its_way_into_an_empty_file();
+        desk.clipboard.text = Some("pasted\n".to_string());
+        take_block_2_out(&mut desk);
+        desk.press(keys);
+        assert_no_file_is_changed(&desk, keys);
+        assert_eq!(numbers(&desk), [1, 2, 3], "{keys}");
+        assert_eq!(block_of_the_cursor(&desk), 2, "{keys}");
+    }
+}
+
+#[test]
+fn keys_pressed_in_an_empty_block_before_the_window_hears_of_it_change_nothing() {
+    for keys in KEYS_IN_AN_EMPTY_BLOCK {
+        let mut desk = cursor_on_its_way_into_an_empty_file();
+        desk.clipboard.text = Some("pasted\n".to_string());
+        desk.core.agent_takes_out_the_block(BlockNumber(2));
+        press(&mut desk.view, keys);
+        hear_of_it(&mut desk);
+        desk.let_the_reply_come();
+        assert_no_file_is_changed(&desk, keys);
+        assert_eq!(block_of_the_cursor(&desk), 2, "{keys}");
+    }
+}
+
+/// It is marked as taken out by then, and still is no block that never had a text.
+#[test]
+fn an_empty_block_stays_through_the_next_list_too() {
+    let mut desk = cursor_on_its_way_into_an_empty_file();
+    take_block_2_out(&mut desk);
+    press(&mut desk.view, "i");
+
+    desk.core.agent_takes_out_the_block(BlockNumber(3));
+    desk.take_all_that_is_told();
+
+    assert_eq!(numbers(&desk), [1, 2]);
+    assert_eq!(block_of_the_cursor(&desk), 2);
+    desk.press("a b c");
+    assert_no_file_is_changed(&desk, "i a b c");
+}
+
+#[test]
+fn u_brings_an_empty_block_back_and_keys_go_into_it_again() {
+    let mut desk = cursor_on_its_way_into_an_empty_file();
+    take_block_2_out(&mut desk);
+
+    press(&mut desk.view, "u i a b escape");
+    desk.take_all_that_is_told();
+
+    assert_eq!(numbers(&desk), [1, 2, 3]);
+    assert_eq!(desk.view.blocks()[1].state, "shown");
+    assert_eq!(desk.view.blocks()[1].text, "ab");
+}
+
+/// The text was typed and undone, or its deletion made again: the core leaves such a block where it is, until the agent
+/// takes it out.
+#[test]
+fn a_block_that_the_person_left_empty_stays_too() {
+    for left_empty_by in ["i a escape u", "i a escape x u ctrl-r"] {
+        let mut desk = cursor_on_its_way_into_an_empty_file();
+        desk.press(left_empty_by);
+        assert_eq!(desk.view.blocks()[1].text, "", "{left_empty_by}");
+        desk.press("k");
+        go_to_block(&mut desk, 2);
+        take_block_2_out(&mut desk);
+
+        desk.press("i a b escape x");
+
+        assert_eq!(desk.view.blocks()[1].text, "", "{left_empty_by}");
+        assert_eq!(numbers(&desk), [1, 2, 3], "{left_empty_by}");
+        let clock = desk.view.blocks()[2].text.clone();
+        assert!(clock.contains(START), "{left_empty_by}: {clock}");
+    }
+}
+
 /// The question names `fn now`, and the block that showed it has gone since. A `y` deletes what was named or nothing, and
 /// never the next definition. Any other key deletes nothing.
 #[test]
@@ -383,6 +486,52 @@ fn a_save_and_another_connection_leave_it_there() {
     desk.take_all_that_is_told();
     assert_eq!(desk.view.blocks()[1].state, "shown");
     assert_eq!(block_of_the_cursor(&desk), 2);
+}
+
+/// The block went while there was no connection. A prompt was open then, and the first key in line closes it. The others
+/// were typed for the block, which the document that comes does not have.
+#[test]
+fn keys_behind_a_prompt_or_a_panel_that_was_open_over_another_connection_change_nothing() {
+    for (opened, keys) in [
+        ("/ e n d", "escape x"),
+        ("/ e n d", "enter x"),
+        ("space s s", "escape d d"),
+        ("space f", "escape i a b escape"),
+        ("space t f i x", "escape x"),
+        ("space r", "escape x"),
+        ("space e", "escape x"),
+        (":", "escape i j x escape"),
+        ("l", "x"),
+    ] {
+        let mut desk = cursor_on_its_way();
+        press(&mut desk.view, opened);
+        desk.lose_the_connection();
+        desk.core.agent_takes_out_the_block(BlockNumber(2));
+        desk.link = desk.core.watching_main();
+        desk.view.take(Input::LinkOpened);
+        press(&mut desk.view, keys);
+
+        desk.take_all_that_is_told();
+
+        assert_no_file_is_changed(&desk, &format!("{opened} | {keys}"));
+        assert_eq!(numbers(&desk), [1, 3], "{opened} | {keys}");
+    }
+}
+
+/// What is typed for the line of the prompt goes into it all the same, with a `j` that a sequence begins with.
+#[test]
+fn letters_for_an_open_prompt_are_kept_over_another_connection() {
+    let mut desk = cursor_on_its_way();
+    press(&mut desk.view, "/ e");
+    desk.lose_the_connection();
+    desk.core.agent_takes_out_the_block(BlockNumber(2));
+    desk.link = desk.core.watching_main();
+    desk.view.take(Input::LinkOpened);
+    press(&mut desk.view, "n j d");
+
+    desk.take_all_that_is_told();
+
+    assert_eq!(desk.view.frame().prompt.as_deref(), Some("enjd"));
 }
 
 /// The agent shows the same code again, as another block. The cursor is on that line of it, and one block shows it.

@@ -11,7 +11,7 @@ use crate::actions::action::End;
 use crate::actions::edits::PlannedEdits;
 use crate::copy::DocumentCopy;
 use crate::kept_blocks::KeptBlocks;
-use crate::out_of_date::{is_in_the_list, taken_out, why_out_of_date};
+use crate::out_of_date::{is_in_the_list, shows_a_text, taken_out, why_out_of_date};
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
@@ -33,7 +33,8 @@ impl View {
     // --- Which blocks stay ---
 
     /// Those of `before` that stay though the list `order`, made by `left_out_by`, does not have them: what an agent leaves
-    /// out, and what has stayed until now. A block that the person here takes out goes, and so does one with no text to show.
+    /// out, and what has stayed until now. A block that the person here takes out goes, and so does one that this window
+    /// never had a text of. That of an empty file stays like any other.
     pub(super) fn blocks_that_stay<'a>(
         &self,
         before: &'a DocumentCopy,
@@ -42,7 +43,7 @@ impl View {
     ) -> KeptBlocks<'a> {
         let goes = |block: &WireBlock| {
             let is_had_out_here = self.exchange.has_taken_out(block.number);
-            order.contains(&block.number) || is_had_out_here || block.text.is_empty()
+            order.contains(&block.number) || is_had_out_here || !shows_a_text(block)
         };
         KeptBlocks::of(before.blocks(), |block| match left_out_by {
             _ if goes(block) => None,
@@ -56,9 +57,9 @@ impl View {
     }
 
     /// Those that stay once `reply` is taken, which may be the document. That does not say who left a block out of it.
-    /// Where it has a list that nobody told of yet, the block of the cursor stays though it is not in it: an agent may have taken it
-    /// out. Only that of the cursor does then, as a person may have taken the others out. After another connection none does, as
-    /// another core may give the numbers anew.
+    /// Where it has a list that nobody told of yet, the block of the cursor stays though it is not in it: an agent may
+    /// have taken it out. Only that of the cursor does then, as a person may have taken the others out. After another
+    /// connection none does, as another core may give the numbers anew.
     pub(super) fn blocks_that_stay_after<'a>(
         &self,
         before: &'a DocumentCopy,

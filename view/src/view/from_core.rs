@@ -375,7 +375,10 @@ impl View {
             self.exchange.read_again_and_land(landings);
         } else {
             self.land_where_the_text_changed(landings);
-            self.go_on_from_a_blank_block();
+            // The core leaves a block that an undo has made blank where it is: it began with no text.
+            if turned.way == Way::Redo {
+                self.go_on_from_a_blank_block();
+            }
         }
         let not_all = (!turned.stayed_away.is_empty()).then(|| NOT_ALL_IS_SHOWN.to_string());
         let said = self
@@ -751,6 +754,9 @@ impl View {
         let before = self.document.copy().clone();
         let done = by.and_then(|by| self.what_an_agent_did_text(by, order, blocks));
         let left_out_by = by.map_or(LeftOutBy::AnybodyElse, LeftOutBy::AnAgent);
+        if by.is_some() {
+            self.exchange.an_agent_left(order);
+        }
         self.keeping_the_head_in_the_window(|view| {
             let seen = view.document.rows_to_hold(view.first_head());
             let kept = view.blocks_that_stay(&before, order, left_out_by);
@@ -843,7 +849,7 @@ impl View {
         }
         // What has begun, an operator or a sequence of keys, ends in the text that is shown still, and changes nothing.
         if is_taken_out_now {
-            self.let_go_of_the_edits_in_line();
+            self.exchange.what_waits_was_typed_for_what_is_gone();
             self.say_who_took_it_out_and_not_only_that_keys_went();
         }
     }
@@ -884,29 +890,19 @@ impl View {
     /// a `j` that has begun `j k` is ended by the `k` and typed by no other key. An operator that waits gives up: the
     /// motion that comes next is for the text that is shown. That is said, as nothing else shows it.
     ///
+    /// It is the same while a prompt or a panel is open. What goes into its line or its rows is no edit of the text, and all
+    /// of it goes there. But an `escape` in line may close it, and the `x` behind that is for the text that is gone.
+    ///
     /// Only the first cursor is asked, as no action makes a second one yet.
     pub(super) fn let_go_of_what_was_typed_for_it(&mut self) {
         if self.waiting().operator().is_some() {
             self.drop_what_waits();
             self.give_notice(OPERATOR_WAS_LET_GO.to_string());
         }
-        if self.let_go_of_the_edits_in_line() {
-            let begun = self.keys.take_the_pending_keys();
-            self.keys
-                .keep_the_keys(begun.map(PendingKeys::for_a_gone_target));
-        }
-    }
-
-    /// What waits in line, and the row that waits, do all that they do but for their edits, if they were typed for the
-    /// text. Whether they were: while the prompt is open it was for its line, and with the panel for its rows. Behind a
-    /// task that is being given it is for the text, as the prompt closes once it is.
-    fn let_go_of_the_edits_in_line(&mut self) -> bool {
-        let is_for_the_prompt = self.prompt().is_some() && !self.exchange.is_giving_a_task();
-        let is_for_the_text = !is_for_the_prompt && !self.has_a_panel_open();
-        if is_for_the_text {
-            self.exchange.what_waits_was_typed_for_what_is_gone();
-        }
-        is_for_the_text
+        self.exchange.what_waits_was_typed_for_what_is_gone();
+        let begun = self.keys.take_the_pending_keys();
+        self.keys
+            .keep_the_keys(begun.map(PendingKeys::for_a_gone_target));
     }
 
     fn take_a_save(&mut self, file: &str, version: &str) {

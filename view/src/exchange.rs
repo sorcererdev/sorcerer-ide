@@ -189,6 +189,9 @@ pub(crate) struct Exchange {
     /// The blocks that the person here had taken out last, or is having taken out. The core gives their numbers to no
     /// other block.
     taken_out: Vec<u64>,
+    /// The block that the person here has left with no text, which the core may take out for that. It does not have to: one
+    /// that was typed into from empty and undone stays.
+    left_blank: Option<u64>,
     paused: Option<Row>,
     /// The rows of the tree that the paused row waits for.
     rows_awaited: Option<RowsAwaited>,
@@ -495,11 +498,18 @@ impl Exchange {
     /// The core has refused to take it out.
     pub(crate) fn nothing_is_taken_out(&mut self) {
         self.taken_out.clear();
+        self.left_blank = None;
+    }
+
+    /// An agent has left the document with the blocks of `order`. A block that the person had left blank and that is not
+    /// among them went by the agent, and not for want of a text.
+    pub(crate) fn an_agent_left(&mut self, order: &[u64]) {
+        self.left_blank = self.left_blank.filter(|block| order.contains(block));
     }
 
     /// Whether block number `block` goes, or went, because the person here asked for it.
     pub(crate) fn has_taken_out(&self, block: u64) -> bool {
-        self.taken_out.contains(&block)
+        self.taken_out.contains(&block) || self.left_blank == Some(block)
     }
 
     /// Has `request` sent, which asks for the definition at the cursor. It is look number `look`.
@@ -534,12 +544,6 @@ impl Exchange {
         if self.question_about_a_task().is_some() {
             self.wanted = None;
         }
-    }
-
-    /// Whether a task is being given, so that what is in line was pressed for the code, with the prompt closed.
-    pub(crate) fn is_giving_a_task(&self) -> bool {
-        let is_given = |asked: AskedAboutATask| asked.what == AboutATask::Give;
-        self.question_about_a_task().is_some_and(is_given) || self.awaits_a_task()
     }
 
     fn awaits_a_task(&self) -> bool {
@@ -593,9 +597,9 @@ impl Exchange {
         matches!(self.awaited, Some(Asked::Deleted))
     }
 
-    /// The person here had all the text of block number `block` deleted, or that made again, so the block goes too.
+    /// The person here had all the text of block number `block` deleted, or that made again, so the block may go too.
     pub(crate) fn has_gone_with_its_text(&mut self, block: u64) {
-        self.has_no_more_of(vec![block]);
+        self.left_blank = Some(block);
     }
 
     /// The person here has done with `blocks`, which an agent had taken out before: they go too.
