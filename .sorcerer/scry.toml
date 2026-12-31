@@ -133,17 +133,19 @@ the test of a turn: code of it that shows a text twice, or that hides a shown te
 [[rule]]
 id = "an-agent-s-block-is-told-and-taken-back"
 text = """
-The tool `add_blocks` changes what the document `main` shows. The block keeps the agent's name and one line of why
-(`Brought`), on the wire and in the store: a block of an agent without them is a finding. So is an add by an agent that has
-a shown block go away, and a tool that takes a block out: what the core knows of the person's cursor (`cursor_in`) can be
-behind, and their keys would go into other code. An agent's removal that takes out the block of a window's cursor, or any
+The tools `add_blocks` and `remove_blocks` change what the document `main` shows. The block keeps the agent's name and one
+line of why (`Brought`), on the wire and in the store: a block of an agent without them is a finding. So is an add by an
+agent that has a shown block go away. An agent's removal that takes out the block of a window's cursor, or any
 block while a window that shows the document has not told where its cursor is, is a finding, and so is any other use of that
-cursor in the core, and a key that waits for the answer to `cursor_in`. All that one agent does to a list is one group of
+cursor in the core, and a key that waits for the answer to `cursor_in`. What the core knows of the cursor can be behind, so
+the window keeps a block that an agent's list leaves out while the cursor is in it: code by which a key typed there changes
+other code is a finding. So is a refusal of `remove_blocks` that tells of a block which `blocks` does not list, and a ticket
+of a question that has the tool. All that one agent does to a list is one group of
 the history (`Step::ByAnAgent`) until the
 person adds, takes out, types, saves, undoes or redoes. A change of a list by an agent that is in no group (but for taking
 out what it brought in the same one) is a finding. So is one that forgets a group that was undone, that closes the group a
 person types in without having a block of others away, or that goes on in its group after the person did something. An undo
-and a redo pass over a group that turns nothing. The tools `blocks` and `add_blocks` change no file and know no document but
+and a redo pass over a group that turns nothing. The three tools of the buffer change no file and know no document but
 `main`: code by which one of them names a file that Git ignores, one whose rules cannot be told, or one in `.sorcerer-ide/`
 is a finding. One thread in `src/main.rs` tells the windows (`wait_for_told`, then `pass_told_on`). In a window an agent's
 change of the list that moves the cursor to other text, takes a key or opens anything is a finding."""
@@ -318,7 +320,10 @@ number of the window's top row in place of that, or that counts it as scrolled, 
 text is not that of its file now (its state is
 other than `shown`: `lost`, `unreadable`) keeps the last text that was shown, to read and copy; an edit in
 it that is sent to the core is a finding, and so is code of the view outside `view/src/out_of_date.rs`
-that asks for such a state by name. Code that changes the copy's text by itself is a finding. One
+that asks for such a state by name. A block that an agent took out (`taken_out`) stays with its last text until
+nobody is in it and nothing is begun or in line. The core's list does not have it: an edit that is sent for it, a
+`cursor_in` that names it, or a key pressed in it that changes other code is a finding.
+Code that changes the copy's text by itself is a finding. One
 request is in flight at a time, beside a `cursor_in`, which nobody waits for, and what is pressed while a row
 of actions waits is taken in its turn.
 An edit that was in flight when the connection closed is never sent again.

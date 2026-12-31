@@ -66,14 +66,15 @@ short form.
   documents (`restore_documents`, once, before it serves), and it leaves a newer core's store alone. A block that took
   the place of others keeps their numbers while they are away (`stands_for`). `shrink_block` shows them again by the
   rule of an undo, and no save forgets them before.
-- **An agent's block says who brought it and why, and one undo takes it back.** The tool `add_blocks` changes what the
-  document `main` shows and no file. The block keeps the agent's name and one line of why (`Brought`), on the wire and in
-  the store. An agent's add never has a shown block go away: where one shows a part of the lines, they are refused. No tool
-  takes a block out, and only tests call the command `remove_blocks`. The window tells the core which block its cursor is in
+- **An agent's block says who brought it and why, and one undo takes it back.** The tools `add_blocks` and `remove_blocks`
+  change what the document `main` shows and no file. The block keeps the agent's name and one line of why (`Brought`), on
+  the wire and in the store. An agent's add never has a shown block go away: where one shows a part of the lines, they are
+  refused. An agent takes out only what `blocks` lists: any other number is refused as one that is not there. The window
+  tells the core which block its cursor is in
   (`cursor_in`), before an edit typed after the move, and no key waits for the answer. The core uses that for one thing: no
   agent takes that block out, nor any while a window that shows the document has not told. What it was told can be behind,
-  and the keys of a person whose block went would go into other code, so there is no tool yet. All that one agent does to a
-  list is one group of the
+  so the window keeps a block that an agent's list leaves out while the cursor is in it, and no key goes into other code.
+  All that one agent does to a list is one group of the
   history (`Step::ByAnAgent`) until the person adds, takes out, types, saves, undoes or redoes. It forgets no group that was
   undone, and a person goes on typing in their own group below it, but where it has a block of others away. An undo and a
   redo pass over a group that turns nothing. No agent is told of a block whose file Git ignores, or whose rules cannot be
@@ -183,7 +184,10 @@ The rules above are the core's. The two other crates have their own, short:
   window, or with the cursor out of sight the first row seen of a block that is left, and nothing slides. A block
   whose text is not its file's now (`lost`, `unreadable`)
   keeps the last text shown, to read and copy and not to change; only `view/src/out_of_date.rs` names
-  these states. One request is in flight at a time on each of the two links (the code's and the notes'), beside a
+  these states. One of them is the window's own: a block that an agent took out (`taken_out`) stays with its last text
+  until nobody is in it and nothing is begun or in line. An edit in it is let go, `u` brings it back, and the core is told
+  of no block there. A list that names no agent takes its blocks out at once. One request is in flight at a time on each of
+  the two links (the code's and the notes'), beside a
   `cursor_in`, which nobody waits for; what is
   pressed meanwhile waits in line. The window
   reads each link on one thread and writes it on another, and its own thread waits for the core for 4 ms at
@@ -246,8 +250,8 @@ rules.toml and docs/architecture.md in step.
 
 Edit and Write are denied here (`.claude/settings.json`): every change to a file's text goes
 through the `mcp__sorcerer__` tools, and a core must be serving (CONTRIBUTING.md). Twelve of the
-fourteen read and change code. `blocks` lists what the person's buffer shows and `add_blocks` shows
-more there, and neither changes a file.
+fifteen read and change code. `blocks` lists what the person's buffer shows, `add_blocks` shows
+more there and `remove_blocks` takes blocks out, and none of the three changes a file.
 
 
 - **No core serving, or the tools gone: say so and stop.** Ask the person to run
@@ -285,8 +289,9 @@ more there, and neither changes a file.
 - A file that "changed on disk since it was opened" is for the person to settle: stop and say so.
   The command line's `replace`, `insert`, `delete`, `create`, `delete-file`, `rename`, `save`,
   `discard`, `stop`, `add` and `remove` (the last two change the core's state: they add a block to a
-  document and take one out) are the person's too: an agent never runs them. `document` and `review` only read.
-  An agent shows code with `add_blocks`, which says who did it, and takes no block out.
+  document and take one out) are the person's too: an agent never runs them. `document`, `review` and `history` only read.
+  An agent shows code with `add_blocks`, which says who did it, and takes a block out with `remove_blocks` only when it is
+  asked to.
 
 
 ## Adding code
