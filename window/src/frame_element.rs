@@ -10,6 +10,7 @@ use gpui::{
     InspectorElementId, LayoutId, PathBuilder, Pixels, Point, ShapedLine, Size, Style, TextAlign,
     Window, fill, point, px, size,
 };
+use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::frame::{CursorShape, Frame, Row};
 use sorcerer_ide_view::to_review::Margin;
 
@@ -23,8 +24,9 @@ use crate::painted_rows::{
     PaintedRun, PlacedRow, Places, marks_of_the_side, placed_rows, rows_of_the_side,
 };
 use crate::shaped_rows::{
-    LINE_HEIGHT, MARGIN, beside_the_side, columns_that_fit, past_the_margin, rows_that_fit, shaped,
-    shaped_open_text, width_of_a_space, width_of_the_side, x_of_column,
+    LINE_BETWEEN, LINE_HEIGHT, MARGIN, beside_the_side, columns_that_fit, parts_of_the_panes,
+    past_the_margin, rows_that_fit, shaped, shaped_open_text, width_of_a_space, width_of_the_side,
+    x_of_column,
 };
 use crate::start_page::left_of_the_page;
 use crate::theme::Palette;
@@ -195,7 +197,7 @@ pub struct PaintedSideMark {
     pub run: PaintedRun,
 }
 
-/// The element that paints the frame of `window`'s view, and nothing else. It fills the window.
+/// The element that paints the frame of each pane of `window`, and nothing else. It fills the window.
 pub struct FrameElement {
     window: Entity<DocumentWindow>,
 }
@@ -204,9 +206,35 @@ impl FrameElement {
     pub fn new(window: Entity<DocumentWindow>) -> FrameElement {
         FrameElement { window }
     }
+
+    fn prepaint_the_pane(
+        &self,
+        pane: Buffer,
+        rows: usize,
+        bounds: Bounds<Pixels>,
+        window: &Window,
+        cx: &mut App,
+    ) -> PaneToPaint {
+        let (frame, palette) = self.window.read(cx).frame_now(pane);
+        let still = still_frame_of(frame, palette, rows, bounds.size.width, window);
+        PaneToPaint {
+            pane,
+            bounds,
+            prepainted: on_its_way(still, pane, &self.window, window, cx),
+        }
+    }
+
+    /// Listens to what the pointer and the wheel do in `pane`, and in the one with the keys to the input method.
+    fn listen_in(&self, pane: &PaneToPaint, window: &mut Window, cx: &mut App) {
+        listen_to_the_wheel(&self.window, pane.pane, pane.bounds, window);
+        listen_to_the_pointer(&self.window, pane.pane, pane.bounds, window);
+        if pane.has_the_keys() {
+            listen_to_the_input_method(&self.window, pane.bounds, window, cx);
+        }
+    }
 }
 
-/// What prepainting worked out for paint: what is to be painted, the palette, which rows hold what,
+/// What prepainting worked out for one pane: what is to be painted, the palette, which rows hold what,
 /// how far on its way each thing is, each row shaped, and shaped too what is open at the cursor.
 pub struct Prepainted {
     painted: Painted,
@@ -245,6 +273,40 @@ impl Prepainted {
     }
 }
 
+/// One pane of the window, of two at most, and what is to be painted in it.
+pub struct PaneToPaint {
+    pane: Buffer,
+    bounds: Bounds<Pixels>,
+    prepainted: Prepainted,
+}
+
+impl PaneToPaint {
+    /// Paints what is behind the rows, the rows and the open text, and nothing of them beside the pane: a header or a
+    /// status can be longer than it is wide.
+    fn paint(&self, window: &mut Window, cx: &mut App) {
+        let PaneToPaint {
+            bounds, prepainted, ..
+        } = self;
+        within(*bounds, window, |window| {
+            paint_behind_the_letters(prepainted, *bounds, window);
+            paint_the_letters(prepainted, *bounds, window, cx);
+            paint_the_open_text(prepainted, *bounds, window, cx);
+        });
+    }
+
+    fn has_the_keys(&self) -> bool {
+        self.prepainted.painted.frame.has_the_keys
+    }
+
+    fn has_something_on_its_way(&self) -> bool {
+        !self.prepainted.moving.is_at_rest()
+    }
+
+    fn as_painted(&self) -> (Buffer, Painted) {
+        (self.pane, self.prepainted.painted.clone())
+    }
+}
+
 /// A frame with everything in its place, and where that is for what moves.
 struct StillFrame {
     painted: Painted,
@@ -271,7 +333,7 @@ struct SideLine {
 
 impl Element for FrameElement {
     type RequestLayoutState = ();
-    type PrepaintState = Prepainted;
+    type PrepaintState = Vec<PaneToPaint>;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -296,7 +358,7 @@ impl Element for FrameElement {
     }
 
     /// Holds the focus, works out the rows and columns from the element's size, tells the window, and shapes
-    /// what it gives. The window then says how far on its way the text is.
+    /// what each pane has to show then. The window says how far on its way the text of each is.
     fn prepaint(
         &mut self,
         _id: Option<&GlobalElementId>,
@@ -305,41 +367,46 @@ impl Element for FrameElement {
         _request_layout: &mut (),
         window: &mut Window,
         cx: &mut App,
-    ) -> Prepainted {
+    ) -> Vec<PaneToPaint> {
         let focus = self.window.read(cx).focus_handle().clone();
         window.set_focus_handle(&focus, cx);
         let rows = rows_that_fit(bounds.size.height);
-        let columns = columns_that_fit(bounds.size.width, width_of_a_space(window));
-        let (frame, palette) = self.window.update(cx, |document, cx| {
-            document.frame_of(rows.saturating_sub(1), columns, window, cx)
+        let space = width_of_a_space(window);
+        let columns = columns_that_fit(bounds.size.width, space);
+        self.window.update(cx, |document, cx| {
+            document.tell_the_size(rows.saturating_sub(1), columns, window, cx);
         });
-        let still = still_frame_of(frame, palette, rows, bounds.size.width, window);
-        on_its_way(still, &self.window, window, cx)
+        let panes = parts_of_the_panes(bounds, self.window.read(cx).panes(), space);
+        let to_paint = panes
+            .into_iter()
+            .map(|(pane, bounds)| self.prepaint_the_pane(pane, rows, bounds, window, cx));
+        to_paint.collect()
     }
 
-    /// Paints what is behind the rows, the rows and the open text, listens to the wheel, the keys, the
-    /// pointer and the input method, and tells the window what it painted.
+    /// Paints each pane, what is behind its rows before these and the open text last, listens to the wheel, the keys, the
+    /// pointers and the input method, and tells the window what it painted.
     fn paint(
         &mut self,
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _request_layout: &mut (),
-        prepainted: &mut Prepainted,
+        panes: &mut Vec<PaneToPaint>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        paint_behind_the_letters(prepainted, bounds, window);
-        paint_the_letters(prepainted, bounds, window, cx);
-        paint_the_open_text(prepainted, bounds, window, cx);
-        listen_to_the_wheel(&self.window, bounds, window);
+        for pane in panes.iter() {
+            pane.paint(window, cx);
+        }
+        paint_the_line_between(panes, bounds, window);
         listen_to_the_keys(&self.window, window);
-        listen_to_the_pointer(&self.window, bounds, window);
-        listen_to_the_input_method(&self.window, bounds, window, cx);
-        if !prepainted.moving.is_at_rest() {
+        for pane in panes.iter() {
+            self.listen_in(pane, window, cx);
+        }
+        if panes.iter().any(PaneToPaint::has_something_on_its_way) {
             window.request_animation_frame();
         }
-        let painted = prepainted.painted.clone();
+        let painted = panes.iter().map(PaneToPaint::as_painted).collect();
         self.window
             .update(cx, |document, _| document.has_painted(painted));
     }
@@ -411,6 +478,7 @@ fn still_frame_of(
 /// block that is seen, the rows of a list or a panel, and the status row are in their places.
 fn on_its_way(
     still: StillFrame,
+    pane: Buffer,
     document: &Entity<DocumentWindow>,
     window: &Window,
     cx: &mut App,
@@ -433,9 +501,10 @@ fn on_its_way(
         room: places.rows_for_the_text(),
     };
     let (moving, in_sight) = document.update(cx, |document, cx| {
-        let moving = document.moved_on(homes, cx);
+        let motion = document.motion_mut(pane);
+        let moving = motion.moved_on(homes, cx);
         let text_away = in_pixels_of_the_display(moving.text_away(), window);
-        (moving, document.rows_in_sight(of_the_frame, text_away))
+        (moving, motion.rows_in_sight(of_the_frame, text_away))
     });
     painted.cursor_corners = moving.cursor_corners();
     painted.text_away = in_sight.text_away;
@@ -661,6 +730,7 @@ fn painted_cursor(
     status_row_x: Pixels,
 ) -> Option<PaintedCursor> {
     match frame.prompt {
+        _ if !frame.has_the_keys => None,
         Some(_) => cursor_in_the_prompt(places, lines, status_row_x),
         None => cursor_in_the_text(frame, lines, space),
     }
@@ -825,6 +895,16 @@ pub(crate) fn homes_of_the_text(frame: &Frame, places: &Places) -> Homes {
 fn in_pixels_of_the_display(distance: Pixels, window: &Window) -> Pixels {
     let scale = window.scale_factor();
     (distance * scale).round() / scale
+}
+
+/// Paints the line between the two of `panes`, from the top of the element at `bounds` to its bottom. One alone has none.
+fn paint_the_line_between(panes: &[PaneToPaint], bounds: Bounds<Pixels>, window: &mut Window) {
+    if let [left, _] = panes {
+        let line = size(LINE_BETWEEN, bounds.size.height);
+        let covered = Bounds::new(left.bounds.top_right(), line);
+        let color = left.prepainted.palette.header_band_here;
+        window.paint_quad(fill(covered, color));
+    }
 }
 
 /// Paints the background, then what is behind the rows that slide, then the ground of a list, then what is behind

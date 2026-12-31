@@ -6,6 +6,7 @@
 use gpui::{
     Bounds, Hsla, Pixels, Point, ShapedLine, TextRun, UnderlineStyle, Window, font, point, px, size,
 };
+use sorcerer_ide_view::buffers::{Buffer, Panes};
 use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::Pointer;
 
@@ -56,6 +57,29 @@ pub(crate) fn rows_that_fit(height: Pixels) -> usize {
 /// hold 101 of 7.83.
 pub(crate) fn columns_that_fit(width: Pixels, space: Pixels) -> usize {
     ((width - MARGIN) / space).floor().max(0.) as usize
+}
+
+/// The width of the line between two panes.
+pub(crate) const LINE_BETWEEN: Pixels = px(1.);
+
+/// The part of an element at `bounds` that each of `panes` has, left first, where a space is `space` wide. Two of them
+/// have a line between them, which is in neither.
+///
+/// In a window of 960 pixels, which holds 121 columns, the code has 473 pixels for its margin and 59 columns and a half,
+/// and the notes have the 486 behind the line, for their margin and 60 columns.
+pub(crate) fn parts_of_the_panes(
+    bounds: Bounds<Pixels>,
+    panes: Panes,
+    space: Pixels,
+) -> Vec<(Buffer, Bounds<Pixels>)> {
+    let columns = match panes {
+        Panes::One(buffer) => return vec![(buffer, bounds)],
+        Panes::Both { left } => left as f32 + 0.5,
+    };
+    let left = (MARGIN + space * columns).floor();
+    let of_the_code = Bounds::new(bounds.origin, size(left, bounds.size.height));
+    let of_the_notes = beside_the_side(bounds, left + LINE_BETWEEN);
+    vec![(Buffer::Code, of_the_code), (Buffer::Notes, of_the_notes)]
 }
 
 /// One row shaped in the window's font. A run's length is its text's length in bytes.

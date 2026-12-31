@@ -2,16 +2,14 @@
 //! The window of one document: it holds the view, passes it what the window sees, tells it when a person
 //! comes back to it, and follows the system's light or dark setting.
 
-use std::mem;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 use gpui::{
-    App, Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, MouseDownEvent,
-    Pixels, Point, Render, ScrollDelta, Subscription, Task, Window, WindowAppearance, px,
+    Capslock, ClipboardItem, Context, FocusHandle, IntoElement, Keystroke, MouseDownEvent, Pixels,
+    Point, Render, ScrollDelta, Subscription, Task, Window, WindowAppearance, px,
 };
-use sorcerer_ide_view::buffers::{Buffer, Buffers};
+use sorcerer_ide_view::buffers::{Buffer, Buffers, Panes};
 use sorcerer_ide_view::effect::{ColorsOwed, Effect};
 use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::{Input, Pointer};
@@ -24,11 +22,9 @@ use sorcerer_ide_view::view::View;
 use crate::built_in_themes::flatwhite;
 use crate::coloring::Coloring;
 use crate::frame_element::{FrameElement, Painted};
-use crate::kept_rows::{InSight, KeptRows, SlidingRows};
 use crate::measuring::{Paint, tell_of_the_paint};
 use crate::messages::{Asked, Connection};
-use crate::moving::{Homes, Moving};
-use crate::shaped_rows::LINE_HEIGHT;
+use crate::pane_motion::PaneMotion;
 use crate::theme::{Palette, Theme};
 
 /// The window's title for the repository folder named `repository`: for `sorcerer-ide`, it is
@@ -38,8 +34,8 @@ pub fn title_of(repository: &str) -> String {
 }
 
 /// The root of the window: the views of the code and the notes, the connection of each to the core, the
-/// input method's text, the rows and columns the view was last told it has, the part of a row the wheel
-/// has turned, where the pointer drags, the focus its element holds, the last key pressed, the
+/// input method's text, the rows and columns the views were last told of, what moves in each pane, where the
+/// pointer drags, the focus its element holds, the last key pressed, the
 /// theme, and what was painted last. The last key and what was painted are kept here for the
 /// tests.
 ///
@@ -64,7 +60,6 @@ pub struct DocumentWindow {
     pub(crate) marked_by_the_system: Option<String>,
     rows_told: Option<usize>,
     columns_told: Option<usize>,
-    wheel: Wheel,
     /// The left button, while it is held and went down on the text. `None` when it went down off the text, or
     /// was let go.
     held: Option<HeldButton>,
@@ -75,12 +70,10 @@ pub struct DocumentWindow {
     theme: Theme,
     /// The system's light or dark setting, which says which palette of the theme is painted in.
     appearance: WindowAppearance,
-    painted: Option<Painted>,
-    /// What moves, as it was painted last, and when that was.
-    moving: Moving,
-    moved_at: Option<Instant>,
-    /// The rows painted last, for those that slide out of the window.
-    kept: KeptRows,
+    /// What was painted last in each pane that was on the screen.
+    painted: Vec<(Buffer, Painted)>,
+    motion_of_the_code: PaneMotion,
+    motion_of_the_notes: PaneMotion,
     /// Who is told of each paint, while typing is measured. `None` in ordinary use.
     pub(crate) tells_of_paints: Option<Sender<Paint>>,
     _follows_the_system: Subscription,
@@ -134,17 +127,15 @@ impl DocumentWindow {
             marked_by_the_system: None,
             rows_told: None,
             columns_told: None,
-            wheel: Wheel::default(),
             held: None,
             the_click_moved_the_text: false,
             focus,
             last_key: None,
             theme: flatwhite::theme(),
             appearance: window.appearance(),
-            painted: None,
-            moving: Moving::default(),
-            moved_at: None,
-            kept: KeptRows::default(),
+            painted: Vec::new(),
+            motion_of_the_code: PaneMotion::default(),
+            motion_of_the_notes: PaneMotion::default(),
             tells_of_paints: None,
             _follows_the_system: follows_the_system,
             _hears_of_the_activation: hears_of_the_activation,
@@ -196,9 +187,15 @@ impl DocumentWindow {
         self.columns_told.unwrap_or(0)
     }
 
-    /// What the window painted in its last frame; `None` before the first.
+    /// What the window painted in its last frame in the pane that has the keys; `None` before the first.
     pub fn painted(&self) -> Option<&Painted> {
-        self.painted.as_ref()
+        self.painted_in(self.buffers.shown())
+    }
+
+    /// What the window painted in `pane` in its last frame; `None` where that was not on the screen.
+    pub fn painted_in(&self, pane: Buffer) -> Option<&Painted> {
+        let mut painted = self.painted.iter();
+        painted.find_map(|(of, painted)| (*of == pane).then_some(painted))
     }
 
     /// The last press given to the view; `None` before the first.
@@ -211,73 +208,68 @@ impl DocumentWindow {
         &self.focus
     }
 
-    /// The frame for a window of `rows` rows of text and `columns` columns, and the palette to paint it in. The view is
-    /// told how many there are of each only when that is not what it was told last.
-    pub(crate) fn frame_of(
+    /// The window has `rows` rows of text and `columns` columns, those of both panes. The views are told how many there are
+    /// of each only when that is not what they were told last.
+    pub(crate) fn tell_the_size(
         &mut self,
         rows: usize,
         columns: usize,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
-    ) -> (Frame, Palette) {
-        // It is painted at once, so there is no other frame to ask for.
+    ) {
+        // The panes are painted at once, so there is no other frame to ask for.
         if self.columns_told != Some(columns) {
             self.give(Input::Width { columns }, window, cx);
             self.columns_told = Some(columns);
-            self.moving = mem::take(&mut self.moving).without_the_cursor();
+            self.motion_of_the_code.forget_the_cursor();
+            self.motion_of_the_notes.forget_the_cursor();
         }
         if self.rows_told != Some(rows) {
             self.give(Input::Resize { rows }, window, cx);
             self.rows_told = Some(rows);
         }
-        self.frame_now()
     }
 
-    /// The view's frame as it is now, and the palette to paint it in. It can be a frame that is not
+    /// The frame of `pane` as it is now, and the palette to paint it in. It can be a frame that is not
     /// painted yet.
-    pub(crate) fn frame_now(&self) -> (Frame, Palette) {
+    pub(crate) fn frame_now(&self, pane: Buffer) -> (Frame, Palette) {
         (
-            self.buffers.frame(),
+            self.buffers.frame_of(pane),
             self.theme.palette_for(self.appearance),
         )
     }
 
-    /// The view that is shown: that of the code or that of the notes.
+    /// How the window is shared out now.
+    pub(crate) fn panes(&self) -> Panes {
+        self.buffers.panes()
+    }
+
+    /// The view that has the keys: that of the code or that of the notes.
     pub(crate) fn view(&self) -> &View {
         self.buffers.view()
     }
 
-    /// Keeps what the element painted, for [`DocumentWindow::painted`].
-    pub(crate) fn has_painted(&mut self, painted: Painted) {
-        if let Some(told) = &self.tells_of_paints {
-            tell_of_the_paint(told, &painted);
-        }
-        self.painted = Some(painted);
-    }
-
-    /// What moves, as it is painted now that things belong at `homes`.
-    pub(crate) fn moved_on(&mut self, homes: Homes, cx: &App) -> Moving {
-        let now = cx.background_executor().now();
-        let elapsed = self.moved_at.map_or(Duration::ZERO, |before| now - before);
-        self.moved_at = Some(now);
-        self.moving = self.moving_to(homes, elapsed, cx);
-        self.moving.clone()
-    }
-
-    /// What moves, `elapsed` after it was painted last, if things now belong at `homes`. With no time in between it is
-    /// where the person sees it. With the movement off everything is in its place.
-    pub(crate) fn moving_to(&self, homes: Homes, elapsed: Duration, cx: &App) -> Moving {
-        match cx.reduce_motion() {
-            true => Moving::at_rest(homes),
-            false => self.moving.clone().after(homes, elapsed),
+    /// Keeps what the element painted in each pane, for [`DocumentWindow::painted`].
+    pub(crate) fn has_painted(&mut self, painted: Vec<(Buffer, Painted)>) {
+        self.painted = painted;
+        if let (Some(told), Some(painted)) = (&self.tells_of_paints, self.painted()) {
+            tell_of_the_paint(told, painted);
         }
     }
 
-    /// The rows that slide, now that those of the frame are `rows`: with them the ones of before that are still in
-    /// sight, as the text is painted `text_away` from its place.
-    pub(crate) fn rows_in_sight(&mut self, rows: SlidingRows, text_away: Pixels) -> InSight {
-        self.kept = mem::take(&mut self.kept).with(rows, text_away);
-        self.kept.in_sight(text_away)
+    /// What moves in `pane`, as it was painted last.
+    pub(crate) fn motion(&self, pane: Buffer) -> &PaneMotion {
+        match pane {
+            Buffer::Code => &self.motion_of_the_code,
+            Buffer::Notes => &self.motion_of_the_notes,
+        }
+    }
+
+    pub(crate) fn motion_mut(&mut self, pane: Buffer) -> &mut PaneMotion {
+        match pane {
+            Buffer::Code => &mut self.motion_of_the_code,
+            Buffer::Notes => &mut self.motion_of_the_notes,
+        }
     }
 
     /// A key was pressed, or is held down and repeats: the view takes it, and the window paints
@@ -293,40 +285,47 @@ impl DocumentWindow {
         self.take(Input::Key(press), window, cx);
     }
 
-    /// The wheel turned by `delta`. The view moves by the whole rows turned, and the part of a row
-    /// left over waits for the next turn. The pointer is `from_the_left` edge of the window, over the tree or not.
+    /// The wheel turned by `delta` over `pane`, with the keys or not. Its view moves by the whole rows turned, and the
+    /// part of a row
+    /// left over waits for the next turn. The pointer is `from_the_left` edge of the pane, over the tree or not.
     pub(crate) fn wheel_turned(
         &mut self,
+        pane: Buffer,
         delta: ScrollDelta,
         from_the_left: Pixels,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
-        // The system reports a turn down the text as a negative `y`.
-        let (wheel, rows) = self.wheel.turned(-delta.pixel_delta(LINE_HEIGHT).y);
-        self.wheel = wheel;
-        if rows != 0 {
-            let input = match self.is_over_the_tree(from_the_left) {
-                true => Input::WheelBeside { rows },
-                false => Input::Wheel { rows },
-            };
-            self.take(input, window, cx);
+        let rows = self.motion_mut(pane).rows_turned(delta);
+        if rows == 0 {
+            return;
         }
+        let input = match self.is_over_the_tree(pane, from_the_left) {
+            true => Input::WheelBeside { rows },
+            false => Input::Wheel { rows },
+        };
+        if pane == self.buffers.shown() {
+            return self.take(input, window, cx);
+        }
+        self.give_to(pane, input, window, cx);
+        self.ask_what_the_views_ask();
+        cx.notify();
     }
 
-    fn is_over_the_tree(&self, from_the_left: Pixels) -> bool {
+    fn is_over_the_tree(&self, pane: Buffer, from_the_left: Pixels) -> bool {
         let side = self
-            .painted
-            .as_ref()
+            .painted_in(pane)
             .and_then(|painted| painted.side.as_ref());
         side.is_some_and(|side| from_the_left < side.width)
     }
 
-    /// The left button went down with `event`, `on` a row of the tree, the text or neither. On the text it is a click,
+    /// The left button went down in `pane` with `event`, `on` a row of the tree, the text or neither. That gives the pane
+    /// the keys. On the text it is a click,
     /// and a drag may follow, but not where the tree was beside it: that closes then, and other text comes under the
     /// hand. So the second press of a double click there is told to nobody: the hand was still for it, and not the text.
     pub(crate) fn button_pressed(
         &mut self,
+        pane: Buffer,
         event: &MouseDownEvent,
         on: PressedOn,
         window: &mut Window,
@@ -338,10 +337,13 @@ impl DocumentWindow {
             return;
         }
         let is_on_the_text = matches!(on, PressedOn::TheText(_));
-        self.the_click_moved_the_text = is_on_the_text && self.buffers.frame().side.is_some();
+        self.the_click_moved_the_text =
+            is_on_the_text && self.buffers.frame_of(pane).side.is_some();
+        self.go_by_a_click(pane, window, cx);
         match on {
             PressedOn::TheText(pointer) => {
                 self.held = (!self.the_click_moved_the_text).then_some(HeldButton {
+                    pane,
                     told: pointer,
                     still_at: Some(event.position),
                 });
@@ -352,20 +354,40 @@ impl DocumentWindow {
         }
     }
 
+    /// Gives `pane` the keys, wherever in it the click was.
+    fn go_by_a_click(
+        &mut self,
+        pane: Buffer,
+        window: &mut Window,
+        cx: &mut Context<DocumentWindow>,
+    ) {
+        if pane == self.buffers.shown() {
+            return;
+        }
+        let panes_before = self.buffers.panes();
+        self.buffers.go_by_a_click(pane);
+        self.do_what_the_views_ask(panes_before, window, cx);
+        self.ask_what_the_views_ask();
+        cx.notify();
+    }
+
     /// The pointer moved to `position` with the left button held, and `pointer` is the nearest place in the text.
     /// It is a drag when the button went down on the text and the pointer has once been more than [`A_SHAKE`]
     /// from where it went down, and is over another character than before: the shake of a hand after a click selects
     /// nothing.
     pub(crate) fn pointer_dragged(
         &mut self,
+        pane: Buffer,
         position: Point<Pixels>,
         pointer: Pointer,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
-        let Some(held) = self.held.map(|held| held.moved_to(position)) else {
+        let is_of_the_pane = |held: &HeldButton| held.pane == pane && self.buffers.shown() == pane;
+        let Some(held) = self.held.filter(is_of_the_pane) else {
             return;
         };
+        let held = held.moved_to(position);
         self.held = Some(held);
         if held.drags_to(pointer) {
             self.held = Some(HeldButton {
@@ -404,12 +426,12 @@ impl DocumentWindow {
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
-        let shown_before = self.buffers.shown();
+        let panes_before = self.buffers.panes();
         self.buffers.take(input);
-        self.do_what_the_views_ask(shown_before, window, cx);
+        self.do_what_the_views_ask(panes_before, window, cx);
     }
 
-    /// The same with what is for the view of `buffer` alone, shown or not: what its link tells.
+    /// The same with what is for the view of `buffer` alone, with the keys or not: what its link tells, and the wheel.
     pub(crate) fn give_to(
         &mut self,
         buffer: Buffer,
@@ -417,21 +439,21 @@ impl DocumentWindow {
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
-        let shown_before = self.buffers.shown();
+        let panes_before = self.buffers.panes();
         self.buffers.take_for(buffer, input);
-        self.do_what_the_views_ask(shown_before, window, cx);
+        self.do_what_the_views_ask(panes_before, window, cx);
     }
 
     fn do_what_the_views_ask(
         &mut self,
-        shown_before: Buffer,
+        panes_before: Panes,
         window: &mut Window,
         cx: &mut Context<DocumentWindow>,
     ) {
         while let Some((asked_by, effect)) = self.buffers.next_effect() {
             self.carry_out(asked_by, effect, window, cx);
         }
-        if self.buffers.shown() != shown_before {
+        if self.buffers.panes() != panes_before {
             self.put_the_text_in_place();
         }
         self.begin_a_moment(window, cx);
@@ -439,13 +461,11 @@ impl DocumentWindow {
         self.follow_the_stars(window, cx);
     }
 
-    /// The window shows another buffer: its text is painted in its place, and nothing of the one before slides or is
-    /// dragged on.
+    /// The window shows another buffer, or one more or one less: the text of each is painted in its place, and nothing of
+    /// before slides or is dragged on.
     fn put_the_text_in_place(&mut self) {
-        self.moving = Moving::default();
-        self.moved_at = None;
-        self.kept = KeptRows::default();
-        self.wheel = Wheel::default();
+        self.motion_of_the_code = PaneMotion::default();
+        self.motion_of_the_notes = PaneMotion::default();
         self.held = None;
     }
 
@@ -542,25 +562,6 @@ fn raised(letter: char) -> char {
     }
 }
 
-/// The part of a row the wheel has turned down the text and the view has not yet moved, in pixels.
-/// It is negative for a turn up.
-#[derive(Clone, Copy, Debug, Default)]
-struct Wheel {
-    left_over: Pixels,
-}
-
-impl Wheel {
-    /// The wheel after a turn of `distance` down the text, and the whole rows that turn moves.
-    /// With rows of 20 pixels, a turn of 50 moves 2 rows and leaves 10; a further 10 moves the
-    /// third and leaves none.
-    fn turned(self, distance: Pixels) -> (Wheel, i32) {
-        let turned = self.left_over + distance;
-        let rows = (turned / LINE_HEIGHT).trunc();
-        let left_over = turned - LINE_HEIGHT * rows;
-        (Wheel { left_over }, rows as i32)
-    }
-}
-
 /// How far a hand can shake after a click before it drags: less than half a column, which is 7.8 pixels wide.
 const A_SHAKE: Pixels = px(3.);
 
@@ -579,6 +580,8 @@ pub(crate) enum PressedOn {
 /// The left button, held since it went down on the text.
 #[derive(Clone, Copy, Debug)]
 struct HeldButton {
+    /// The pane whose text the button went down on. In the other one nothing is dragged.
+    pane: Buffer,
     /// Where in the text the view was last told that the pointer is.
     told: Pointer,
     /// The point of the screen where the button went down, until the pointer has left it. The text can slide on

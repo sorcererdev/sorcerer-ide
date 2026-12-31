@@ -9,6 +9,7 @@ pub mod measuring;
 pub mod messages;
 pub mod moving;
 pub mod painted_rows;
+pub mod pane_motion;
 pub mod settings;
 pub mod shaped_rows;
 pub mod start;

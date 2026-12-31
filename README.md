@@ -52,9 +52,9 @@ each ending with something you can run:
    [the window's](docs/reports/2026-12-29-window-4-view.md).
 6. History. Tasks dispatched to agents from the IDE are built: `space t` gives one, `space q` asks a question that changes
    nothing, and `space r` lists them with what
-   they changed. So are a person's own notes, behind the code: `space p` goes there and back, and `enter` gives a line that
-   was marked as a question or a task to an agent. `space k` keeps what an agent changed under the cursor and `space b`
-   takes it back.
+   they changed. So are a person's own notes, behind the code or beside it: `space p` goes there and back, `space v` shows
+   both side by side, and `enter` gives a line that was marked as a question or a task to an agent. `space k` keeps what an
+   agent changed under the cursor and `space b` takes it back.
 
 ## Layout
 

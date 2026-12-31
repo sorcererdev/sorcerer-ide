@@ -1,6 +1,6 @@
-//! Going over to the other buffer: what a view leaves to the other one, and what the notes do as they come and go.
+//! Going over to the other pane: what a view leaves to the other one, and what the notes do as they come and go.
 
-use crate::actions::action::{Action, Target};
+use crate::actions::action::{Action, PaneAction, Target};
 use crate::buffers::{Buffer, HandedOver};
 use crate::exchange::InLine;
 use crate::opening::Opening;
@@ -12,10 +12,10 @@ impl View {
         self.to_show.buffer()
     }
 
-    /// A row of actions goes on in the other buffer with those that are `left` of it. Nothing more is taken here until the
-    /// two buffers have changed places, which they do after this input.
-    pub(crate) fn go_on_in_the_other_buffer(&mut self, left: Vec<Action>) {
-        self.left_to_the_other = Some(left);
+    /// The window is to do `to`, and a row of actions goes on with those that are `left` of it where the keys are then.
+    /// Nothing more is taken here until that is done, which it is after this input.
+    pub(crate) fn go_on_in_a_pane(&mut self, to: PaneAction, left: Vec<Action>) {
+        self.left_to_the_other = Some((to, left));
     }
 
     /// Shows the other buffer, with the cursor on this `line` of it: for line 42 the actions of `4 2 G` run there.
@@ -24,28 +24,56 @@ impl View {
         let count = digits
             .into_iter()
             .map(|digit| Action::CountDigit(digit - b'0'));
-        self.go_on_in_the_other_buffer(count.chain([Action::Move(Target::Line)]).collect());
+        let go_there = count.chain([Action::Move(Target::Line)]).collect();
+        self.go_on_in_a_pane(PaneAction::Other, go_there);
     }
 
-    /// What the other view is to go on with, when a key has said so. The keys that are in line here were pressed for the
-    /// other one. A click among them has no place there.
+    /// What the window is to do with its panes, when a key has said so, and what is to go on where the keys are then. The
+    /// keys that are in line here were pressed for that one. A click among them has no place there.
     pub(crate) fn hand_over(&mut self) -> Option<HandedOver> {
-        let left = self.left_to_the_other.take()?;
-        let actions = left.into_iter().map(InLine::Action);
-        let keys = self.exchange.take_the_keys_in_line();
+        let (to, row) = self.left_to_the_other.take()?;
         Some(HandedOver {
-            line: actions.chain(keys).collect(),
+            to,
+            row,
+            keys: self.exchange.take_the_keys_in_line(),
             register: self.register.clone(),
         })
+    }
+
+    /// A click gives the keys to the other pane, that of `buffer`. What is open here at the cursor is given up, and so are
+    /// a question and what the keys have begun. What was pressed before the click and waits is still done here.
+    pub(crate) fn hand_over_by_a_click(&mut self, buffer: Buffer) -> HandedOver {
+        self.give_up_the_composition();
+        self.run(match self.prompt() {
+            Some(_) => Action::PromptCancel,
+            None => Action::Cancel,
+        });
+        if self.prompt().is_some() {
+            self.set_prompt(None);
+        }
+        HandedOver {
+            to: PaneAction::To(buffer),
+            row: Vec::new(),
+            keys: Vec::new(),
+            register: self.register.clone(),
+        }
     }
 
     /// Goes on with what the other view left. What cannot be done yet waits in line, as if it was pressed here.
     pub(crate) fn take_over(&mut self, handed_over: HandedOver) {
         self.register = handed_over.register;
-        for next in handed_over.line {
+        let row = handed_over.row.into_iter().map(InLine::Action);
+        for next in row.chain(handed_over.keys) {
             self.exchange.put_in_line(next);
         }
         self.go_on_after_an_input();
+    }
+
+    /// Closes a panel that is open here, as the other pane has something to do in the text.
+    pub(crate) fn make_room_for_a_row(&mut self) {
+        if self.has_a_panel_open() {
+            self.close_the_panel();
+        }
     }
 
     /// Has the core make the notes, or show them again, where nothing of them is shown: it refused before, or was asked for

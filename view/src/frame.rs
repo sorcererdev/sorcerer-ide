@@ -95,6 +95,32 @@ pub struct Frame {
     pub side: Option<Side>,
     /// The page that an empty document shows. There are no `rows` and no `cursor` then. It is `None` behind a panel.
     pub start_page: Option<StartPage>,
+    /// Whether what is typed goes here. It is `false` for one of two panes, and then no cursor is drawn, in an open prompt
+    /// neither.
+    pub has_the_keys: bool,
+}
+
+impl Frame {
+    /// The same in a pane that does not have the keys: no cursor is in it, and no header, row of a panel or row of the tree
+    /// is marked as the one with a cursor.
+    pub(crate) fn without_the_keys(mut self) -> Frame {
+        for row in &mut self.rows {
+            if let Row::Header { has_the_cursor, .. } = row {
+                *has_the_cursor = false;
+            }
+        }
+        if let Some(panel) = &mut self.panel {
+            panel.cursor = None;
+        }
+        if let Some(side) = &mut self.side {
+            side.cursor = None;
+        }
+        Frame {
+            cursor: None,
+            has_the_keys: false,
+            ..self
+        }
+    }
 }
 
 /// The panel over the document: a list to read row by row, such as what agents changed.

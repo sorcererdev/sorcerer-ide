@@ -1,9 +1,11 @@
 //! Actions: the text form reads back, mistakes are named, and the registry has every action.
 
 use sorcerer_ide_view::actions::action::{
-    Action, AgentAction, End, Object, OperatorName, Pair, Place, Side, Sideways, Target,
+    Action, AgentAction, End, Object, OperatorName, Pair, PaneAction, Place, Side, Sideways, Target,
 };
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
+use sorcerer_ide_view::buffers::Buffer;
+
 use sorcerer_ide_view::sorcerer_ide::protocol::messages::WireWhat;
 
 const PLAIN_TARGETS: [Target; 33] = [
@@ -133,7 +135,15 @@ fn one_of_every_action() -> Vec<Action> {
     actions.push(Action::NewFile);
     actions.push(Action::RemoveAllFromDocument);
     actions.push(Action::WholeFile);
-    actions.push(Action::OtherBuffer);
+    actions.extend(
+        [
+            PaneAction::Other,
+            PaneAction::Both,
+            PaneAction::To(Buffer::Code),
+            PaneAction::To(Buffer::Notes),
+        ]
+        .map(Action::Pane),
+    );
     actions.extend(
         [
             AgentAction::InsertQuestion,

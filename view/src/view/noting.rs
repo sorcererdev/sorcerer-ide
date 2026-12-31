@@ -7,7 +7,7 @@ use sorcerer_ide::kernel::note_line::{
 };
 use sorcerer_ide::protocol::messages::{WireAsked, WireBlock, WireReviewGroup, WireTask};
 
-use crate::actions::action::{Action, AgentAction};
+use crate::actions::action::{Action, AgentAction, PaneAction};
 use crate::actions::row::Ran;
 use crate::actions::typing::Typing;
 use crate::out_of_date::why_out_of_date;
@@ -76,7 +76,7 @@ impl View {
             }
             Ok(WhatToDo::ShowItsCode(task)) => {
                 let show_it = Action::Agent(AgentAction::CodeOfTask(task));
-                self.go_on_in_the_other_buffer(vec![show_it]);
+                self.go_on_in_a_pane(PaneAction::Other, vec![show_it]);
                 Ran::GoesOn
             }
             Err(why) => {

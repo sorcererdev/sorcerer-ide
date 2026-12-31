@@ -7,6 +7,8 @@
 
 use sorcerer_ide::protocol::messages::WireWhat;
 
+use crate::buffers::Buffer;
+
 /// Where a motion goes. `move left` and `extend line_end` take one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -231,6 +233,18 @@ pub enum AgentAction {
     AskQuestion,
 }
 
+/// What a person does about the two panes of the window: the code at the left and the notes at the right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneAction {
+    /// Gives the keys to the notes, and from the notes to the code. With one pane it shows that one in the place of the
+    /// other.
+    Other,
+    /// Shows the second pane beside the one that has the keys, or takes it off the screen. The keys stay where they are.
+    Both,
+    /// Gives the keys to the pane of this buffer, while there are two.
+    To(Buffer),
+}
+
 /// One thing the editor can be asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -319,9 +333,9 @@ pub enum Action {
     /// Opens the prompt for an instruction to an agent, about what is selected or the definition around the first head.
     /// `PromptAccept` has the core start an agent on it, and the prompt closes once it did.
     GiveTask,
-    /// Shows the notes, and from the notes the code. What is left of its row runs there, and so do the keys that were
-    /// pressed behind it. The notes are saved when they are left.
-    OtherBuffer,
+    /// Shows a buffer, or gives it the keys. What is left of its row runs where the keys are then, and so do those that
+    /// were pressed behind it. The notes are saved when they are left.
+    Pane(PaneAction),
     /// Deletes what the question is about. It cannot run while none is open.
     AnswerYes,
     /// Chooses the next row of the list that can be chosen, or stays at the last.
@@ -388,7 +402,10 @@ static PLAIN: &[(&str, Action)] = &[
     ("delete_definition", Action::DeleteDefinition),
     ("give_task", Action::GiveTask),
     ("ask_question", Action::Agent(AgentAction::AskQuestion)),
-    ("other_buffer", Action::OtherBuffer),
+    ("other_buffer", Action::Pane(PaneAction::Other)),
+    ("both_panes", Action::Pane(PaneAction::Both)),
+    ("to_the_code", Action::Pane(PaneAction::To(Buffer::Code))),
+    ("to_the_notes", Action::Pane(PaneAction::To(Buffer::Notes))),
     ("keep_here", Action::Agent(AgentAction::KeepHere)),
     ("take_back_here", Action::Agent(AgentAction::TakeBackHere)),
     (
@@ -703,7 +720,7 @@ impl Action {
             | Action::WholeFile
             | Action::DeleteDefinition
             | Action::GiveTask
-            | Action::OtherBuffer
+            | Action::Pane(_)
             | Action::AnswerYes
             | Action::ChooseNext
             | Action::ChoosePrevious

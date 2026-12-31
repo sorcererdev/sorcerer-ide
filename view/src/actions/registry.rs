@@ -234,7 +234,22 @@ static REGISTRY: &[Entry] = &[
     entry(
         "other_buffer",
         "",
-        "Shows the notes, and from the notes the code. The rest of its row runs there.",
+        "Goes to the notes, and from the notes to the code. The rest of its row runs there.",
+    ),
+    entry(
+        "both_panes",
+        "",
+        "Shows the code and the notes side by side, or only the one that has the keys.",
+    ),
+    entry(
+        "to_the_code",
+        "",
+        "Goes to the code, while it is beside the notes.",
+    ),
+    entry(
+        "to_the_notes",
+        "",
+        "Goes to the notes, while they are beside the code.",
     ),
     entry(
         "keep_here",

@@ -1388,11 +1388,21 @@ for the view's tests); the core never names them.
   has the line, the cursor goes to the first of them, and where there is nothing to go back to that is said and nothing
   changes.
 
-  **A window has two views and shows one.** `view/src/buffers.rs` holds the view of the document `main` and that of the
-  notes, each on a connection of its own, and says which has the keys. So the notes hear of an answer, and the code of a
-  change, also while the other is shown. `other_buffer` leaves the rest of its row and the keys behind it to the other view
-  (`view/going_over.rs`), and what was copied goes along. Neither view reads the other's state. The context `buffer` is
+  **A window has two views, and shows one or both side by side.** `view/src/buffers.rs` holds the view of the document
+  `main` and that of the notes, each on a connection of its own, and says which has the keys. So the notes hear of an
+  answer, and the code of a change, also while the other has the keys. `other_buffer`, `to_the_code` and `to_the_notes`
+  leave the rest of their row and the keys behind it to the other view (`view/going_over.rs`), and what was copied goes
+  along. `both_panes` opens and closes the second pane. Neither view reads the other's state. The context `buffer` is
   `code` or `notes`, and the mapping has a layer for the notes. They are saved as they are left, and nothing waits for that.
+
+  **The columns of the window are shared out in that one place** (`Buffers::share_the_columns`). The window tells how many
+  it has. Two panes take two of them for what is between, and the code gets half of the rest, rounded down: 59 of 121, and
+  the notes 60. Each view breaks its lines and scrolls by its own number. A pane has 40 columns at least. A window of fewer
+  than 82 shows one pane and says why, and has two again once it is wide enough. A click in the pane without the keys
+  (`go_by_a_click`) gives it the keys first, and what was begun in the other one is given up. The wheel goes to the pane
+  under the pointer and leaves the keys where they are. The review and the tree are panels of the code's view, so they stay
+  in its pane, and are still seen there while the notes have the keys. A row of the notes that goes on in the code closes
+  such a panel.
 
   **A line of the notes is marked, given and read where it stands** (`view/noting.rs`). `insert_question` and `insert_task`
   put a mark in as typed text. `give_line` sends the line of the cursor and waits only until the core has started the agent;
@@ -1736,6 +1746,12 @@ for the view's tests); the core never names them.
     row. It opens, closes and scrolls in place. A press left of the margin is on a row of the tree (`row_beside_at`), and
     any other is as ever. After a press on the text beside the tree nothing is dragged: the tree has closed, and other text
     is under the hand. For the same reason the second press of a double click there is not told to the view.
+  - **Two panes are two frames painted by one element.** `parts_of_the_panes` gives each its part of the window, with a
+    line of one pixel between them, and nothing is painted out of its part. The wheel, the click and the drag are listened to
+    in each part, the keys once, and the input method in the part of the pane with the keys. The other pane's cursor is not
+    painted. What moves, the rows that slide out and the part of a row that the wheel has turned are kept for each pane
+    (`pane_motion.rs`). They begin anew when a pane opens or closes, so nothing slides then, and are left alone when the
+    keys only go over. The next frame of the display is asked for while something in one of the two is on its way.
   - **What moves is a distance that goes to 0** (`moving.rs`, `away.rs`; the numbers are in `timings.rs`). The window
     keeps how far the text and each corner of the cursor are drawn from where the frame has them. When a frame moves
     their places the distance takes up the difference, so nothing on the screen jumps, and a spring then closes it.

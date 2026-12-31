@@ -12,11 +12,13 @@ wheel = "scroll_with_wheel"
 keys."cmd-v" = "insert_clipboard"
 
 # Copying and taking out as other programs do it, in every mode. With nothing selected it is the
-# cursor's line, and a person who types goes on typing.
+# cursor's line, and a person who types goes on typing. The keys between the two panes are here too: they type nothing.
 [[layer]]
 when = "prompt == closed"
 keys."cmd-c" = ["operator copy", "select line"]
 keys."cmd-x" = ["operator delete", "select line"]
+keys."ctrl-h" = { do = "to_the_code", name = "to the left pane, the code" }
+keys."ctrl-l" = { do = "to_the_notes", name = "to the right pane, the notes" }
 
 # What takes text out or puts it in, and the ways to type other than `i`. It is before the layer
 # below so that the list of keys has it after that one's.
@@ -64,6 +66,7 @@ keys."space r" = { do = "review", name = "review what agents changed" }
 keys."space k" = { do = "keep_here", name = "keep this change" }
 keys."space b" = { do = "take_back_here", name = "take this change back" }
 keys."space p" = { do = "other_buffer", name = "your notes, and back" }
+keys."space v" = { do = "both_panes", name = "code and notes side by side, or one" }
 keys."space w" = { do = "save", name = "save" }
 keys."space s s" = { do = "search_lines", name = "search: lines" }
 keys."space s p" = { do = "find_text", name = "search: all files" }
@@ -354,6 +357,9 @@ keys."space f" = { do = ["close_panel", "find_file"], name = "close, and open a 
 keys."space n" = { do = ["close_panel", "new_file", "set mode normal"], name = "close, and make a new file" }
 keys."space s s" = { do = ["close_panel", "search_lines"], name = "close, and search: lines" }
 keys."space p" = { do = ["close_panel", "other_buffer"], name = "close, and go to the notes" }
+keys."space v" = { do = "both_panes", name = "the notes beside it, or not" }
+keys."ctrl-h" = { do = "to_the_code", name = "to the left pane, the code" }
+keys."ctrl-l" = { do = "to_the_notes", name = "to the right pane, the notes" }
 keys."space s p" = { do = ["close_panel", "find_text"], name = "close, and search: all files" }
 keys."/" = { do = ["close_panel", "search"], name = "close, and search" }
 keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an action" }
@@ -391,6 +397,9 @@ keys."escape" = { do = "close_panel", name = "close" }
 keys."space e" = { do = "close_panel", name = "close" }
 keys."space r" = { do = ["close_panel", "review"], name = "close, and review" }
 keys."space p" = { do = ["close_panel", "other_buffer"], name = "close, and go to the notes" }
+keys."space v" = { do = "both_panes", name = "the notes beside it, or not" }
+keys."ctrl-h" = { do = "to_the_code", name = "to the left pane, the code" }
+keys."ctrl-l" = { do = "to_the_notes", name = "to the right pane, the notes" }
 # What begins a line to type closes the tree first, as in the other panel.
 keys."space t" = { do = ["close_panel", "give_task"], name = "close, and give an agent a task" }
 keys."space q" = { do = ["close_panel", "ask_question"], name = "close, and ask an agent a question" }

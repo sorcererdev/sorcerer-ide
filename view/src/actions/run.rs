@@ -92,7 +92,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask
-        | Action::OtherBuffer
+        | Action::Pane(_)
         | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -176,7 +176,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::AddToDocument
         | Action::Find(_)
         | Action::NewFile
-        | Action::OtherBuffer => view.prompt().is_none(),
+        | Action::Pane(_) => view.prompt().is_none(),
         Action::WholeFile | Action::DeleteDefinition | Action::GiveTask => {
             view.prompt().is_none() && view.buffer() == Buffer::Code
         }
@@ -215,6 +215,7 @@ fn may_run_over_the_text(action: &Action) -> bool {
     matches!(
         action,
         Action::Panel(_)
+            | Action::Pane(_)
             | Action::Undo
             | Action::Redo
             | Action::Save
@@ -294,7 +295,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::PlaceCursor
         | Action::DragSelection
         | Action::ScrollWithWheel
-        | Action::OtherBuffer
+        | Action::Pane(_)
         | Action::Quit => false,
     }
 }
@@ -360,8 +361,8 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
                 row.take_all();
                 return RowIs::Paused;
             }
-            Some(Ran::GoesOnInTheOtherBuffer) => {
-                view.go_on_in_the_other_buffer(row.take_all());
+            Some(Ran::GoesOnInAPane(to)) => {
+                view.go_on_in_a_pane(to, row.take_all());
                 return RowIs::AtItsEnd;
             }
             Some(Ran::GoesOnFromALanding | Ran::GoesOnFromAMatch) => {
@@ -508,7 +509,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask
-        | Action::OtherBuffer
+        | Action::Pane(_)
         | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -581,7 +582,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::WholeFile
         | Action::DeleteDefinition
         | Action::GiveTask
-        | Action::OtherBuffer
+        | Action::Pane(_)
         | Action::AnswerYes
         | Action::ChooseNext
         | Action::ChoosePrevious
@@ -689,7 +690,7 @@ impl ToAnOperator<'_> {
             | Action::NewFile
             | Action::GiveTask
             | Action::Agent(AgentAction::AskQuestion)
-            | Action::OtherBuffer
+            | Action::Pane(_)
             | Action::Cancel
             | Action::PlaceCursor
             | Action::DragSelection => ToAnOperator::GiveUpFirst,
@@ -788,7 +789,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::WholeFile => return view.show_the_whole_file_or_go_back(),
         Action::DeleteDefinition => return view.ask_whether_to_delete(),
         Action::GiveTask => return view.ask_for_an_instruction(WireAsked::AChange),
-        Action::OtherBuffer => return Ran::GoesOnInTheOtherBuffer,
+        Action::Pane(to) => return Ran::GoesOnInAPane(*to),
         Action::AnswerYes => return view.do_what_was_asked_about(),
         Action::ChooseNext => {
             return choose_a_row(view, LinesAround::next, Prompt::with_the_next_chosen);

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use sorcerer_ide::protocol::messages::{Message, Request, WireBlock};
 
-use crate::actions::action::Action;
+use crate::actions::action::{Action, PaneAction};
 use crate::actions::row::{Beginning, Row};
 use crate::actions::run::{
     RowIs, can_run, could_run, could_run_with_a_core, is_of_use, run_in_order,
@@ -65,8 +65,9 @@ pub struct View {
     pub(super) opening: Opening,
     /// What each new connection is to show: the file the window was opened with, or the notes.
     pub(super) to_show: ToShow,
-    /// What the other buffer is to go on with, from when a key said to go there until the two have changed places.
-    pub(super) left_to_the_other: Option<Vec<Action>>,
+    /// What the window is to do with its panes, and what goes on where the keys are then. A key has said so, and it is done
+    /// after this input.
+    pub(super) left_to_the_other: Option<(PaneAction, Vec<Action>)>,
     /// The file of each block when the last connection closed, by the block's number: a core that was
     /// started again may give the numbers anew. `None` until a connection has closed after its document came.
     pub(super) files_before: Option<BTreeMap<u64, String>>,
@@ -518,6 +519,7 @@ impl View {
             panel: None,
             side: self.frame_of_the_tree(),
             start_page: self.start_page(),
+            has_the_keys: true,
         }
     }
 
