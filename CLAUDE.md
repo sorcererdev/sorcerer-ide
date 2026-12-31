@@ -20,7 +20,8 @@ short form.
   `TextAndDefinitions` and `ToGit`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`,
   `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`, and `tasks`'
   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
-  `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`;
+  `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`, and `notes`' `workspace`'s
+  `FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`;
   `spellbook check` does not see this exception.)
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
@@ -66,13 +67,21 @@ short form.
   `documents`' and `workspace`'s, never after, no file is parsed under it, and no key in the code takes it. Its store has
   the hunks of the saved text, and only the core that serves reads and writes it (`restore_review`, once, before it
   serves; `keep_review` after each event and look). The store's lock is taken before the review's.
-- **Only a person gives a task, and no program outlives it.** `tasks` starts an agent's program with the core's tools and
-  nothing else, and no settings of the repository; no tool and no command of the command line gives one. The instruction goes
+- **Only a person gives a task, and no program outlives it.** `tasks` starts an agent's program with the core's tools, or
+  for a question with those that read, and nothing else, and no settings of the repository; no tool and no command of the
+  command line gives one. The instruction goes
   in by the program's input, never as an argument. The ticket and the program's own text for a fault go in no message, log or
   file. Only the end of its program ends a task. The lock of `tasks` is taken last, and no port or feature is called under it.
-  In `src/main.rs` one thread tells the windows of the tasks (`wait_for_news`, then `push_tasks`), and a guard stops every
+  In `src/main.rs` one thread tells the windows of the tasks (`wait_for_news`, `write_ends`, then `push_tasks`), and a guard
+  stops every
   program (`stop_every_task`) before the sessions end, after a panic too. An agent that has lost the core ends: a bridge
   that was given a ticket ends the program that started it, unless its input was closed. One without a ticket never does.
+- **The notes are the person's, and a line is given by its mark.** `notes` makes `.sorcerer-ide/notes.md` and beside it a
+  `.gitignore` that ignores the folder (`open_notes`). No tool of an agent takes a path in `.sorcerer-ide/` or names one. A
+  line is a question or a task by the mark at its beginning, which a key puts there, and only `kernel/note_line.rs` reads
+  one. `give_line` gives a line through `give_task`. `write_ends`, on the thread that tells of the tasks, writes each end
+  below its line, the mark first, as an edit that takes the place of no typed text. The feature has no state and no lock. A
+  question's ticket has only the tools that read, and the core refuses its session every other.
 - **The list of the repository is swapped in, then told of.** `definitions` keeps each file's text and definitions with
   the mark that the file had before it was read, and reads only a file whose mark is another. Its lock is held to take or
   to swap a value and for nothing else: no file is read, nothing is searched and no feature is called under it. One thread
@@ -129,8 +138,9 @@ The rules above are the core's. The two other crates have their own, short:
   change of the list of blocks is taken as the core pushes it, with no reading of the document; only a
   push that is missing has it read again. A block whose text is not its file's now (`lost`, `unreadable`)
   keeps the last text shown, to read and copy and not to change; only `view/src/out_of_date.rs` names
-  these states. One request is in flight at a time; what is pressed meanwhile waits in line. The window
-  reads its link on one thread and writes it on another, and its own thread waits for the core for 4 ms at
+  these states. One request is in flight at a time on each of the two links (the code's and the notes'); what is
+  pressed meanwhile waits in line. The window
+  reads each link on one thread and writes it on another, and its own thread waits for the core for 4 ms at
   most. A third thread works out the colors of long blocks, and the window's own thread never waits for
   it.
 - **A line becomes rows in one place.** `view/src/selections/row_starts.rs` breaks a long line into rows, and a
@@ -149,6 +159,10 @@ The rules above are the core's. The two other crates have their own, short:
   waits for its block. A row is
   marked by the blocks of the copy and by nothing that the tree keeps. `View::columns_for_the_text` alone takes the
   tree's columns from those the window told.
+- **The window has two views and shows one.** `view/src/buffers.rs` holds the view of `main` and that of `notes`, each on its
+  own link, and says which has the keys. Neither reads the other's state: a view asks to go over
+  (`view/src/view/going_over.rs`), and the keys pressed behind that go along. `keep_here` and `take_back_here` decide only
+  on the marks that were shown when the key was pressed.
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

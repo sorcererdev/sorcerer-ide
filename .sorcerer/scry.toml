@@ -45,7 +45,8 @@ vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `Ses
 `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
 `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
-`DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`). It
+`DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names `workspace`'s
+`FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`). It
 does no I/O, names no port, adapter, command, query or platform item, and its functions take
 values and return values, so it is tested without doubles."""
 
@@ -140,8 +141,8 @@ finding."""
 [[rule]]
 id = "only-a-person-gives-a-task"
 text = """
-`tasks` starts a program with the person's own login, so what it may do is fixed: the core's tools and nothing else, and
-no settings file of the repository, which could name a command to run. A
+`tasks` starts a program with the person's own login, so what it may do is fixed: the core's tools, or for a question those
+that read, and nothing else, and no settings file of the repository, which could name a command to run. A
 request of a window gives a task; a tool or a command of the command line that gives one is a finding. So is an
 instruction, or a part of it, among the arguments of a program. The ticket, the conversation and the program's own text
 for a fault go in no message, log or file: the core has a text of its own for each fault. Only the end of its program ends
@@ -150,6 +151,19 @@ a task, once. The lock of `tasks` is the last one taken: a port or another featu
 sessions end. When the core was killed the bridge does it: one with a ticket sends the end signal to the program that
 started it, unless its input was closed. Code by which a program can outlive its task or the core, or by which a bridge
 without a ticket, or one whose parent is another process by now, signals anybody, is a finding."""
+
+[[rule]]
+id = "the-notes-are-the-persons"
+text = """
+`notes` has one file, `.sorcerer-ide/notes.md`, in a folder that ignores itself for Git (`open_notes`). A tool of an agent
+that takes a path in that folder, or that names a file in it, is a finding. A line of the notes is a question or a task by
+the mark at its beginning, which a key puts there: only `kernel/note_line.rs` reads or writes a mark, and code that guesses
+from any other text that a line is for an agent is a finding. `give_line` gives a line through `give_task`, and nothing but
+a request of a window calls it. `write_ends` writes what became of each task that is over: the mark first, so that no answer
+is written twice, and then the answer, at a point. An edit of `notes` that takes the place of typed text is a finding, and
+so is a key that waits for the end of an agent. The feature has no state and no lock. The ticket of a question has only the
+tools that read, and the core refuses its session every other: a check that rests on the flags of the program alone is a
+finding."""
 [[rule]]
 id = "the-list-is-swapped-in-then-told-of"
 text = """
@@ -278,6 +292,17 @@ nothing else with them. `take_row` waits for its block. A key that waits for row
 one that waits when nothing can answer it any more. So is a request for a path that is not open, a request while the tree
 is closed, a list that the tree keeps of what is in the document, and code outside `View::columns_for_the_text` that takes
 columns from those the window told."""
+
+[[rule]]
+id = "two-views-and-one-is-shown"
+text = """
+`view/src/buffers.rs` holds two views, that of the document `main` and that of `notes`, each on its own link, and says
+which is shown and has the keys. Neither reads or changes the other's state: a view asks to go over
+(`view/src/view/going_over.rs`), and what is left of its row and the keys pressed behind that go along. What a link tells
+is for its own view, shown or not; code that gives it to the one that is shown is a finding. So is a request for the notes
+before they were shown once. `keep_here` and `take_back_here` decide only on the marks that were shown when the key was
+pressed: code by which they accept or reject a change with no mark on those lines, or one of a text that changed since, is
+a finding."""
 
 [[rule]]
 id = "tests-at-the-service-level"
