@@ -77,6 +77,7 @@ impl View {
         }
         self.opening = Opening::Closed;
         self.status = CORE_IS_GONE.to_string();
+        self.done_by_an_agent = None;
         let before = self.notice_before_the_close.take();
         self.notice_before_the_close = self.notice.take().or(before);
     }
@@ -656,9 +657,10 @@ impl View {
             Push::BlocksChanged {
                 list,
                 order,
+                by,
                 blocks,
                 ..
-            } => self.take_the_list(*list, order, blocks),
+            } => self.take_the_list(*list, order, by.as_deref(), blocks),
             Push::ToReview {
                 file,
                 change,
@@ -695,9 +697,9 @@ impl View {
     /// Shows the blocks of `order`, as [`DocumentCopy::after_the_list`] has them. Every place that the view
     /// holds stays on its line, as after a reading. A status that said how many
     /// blocks there are says it anew.
-    fn take_the_list(&mut self, list: u64, order: &[u64], blocks: &[WireBlock]) {
+    fn take_the_list(&mut self, list: u64, order: &[u64], by: Option<&str>, blocks: &[WireBlock]) {
         let says_the_summary = self.says_the_summary();
-        match self.show_the_list(list, order, blocks) {
+        match self.show_the_list(list, order, by, blocks) {
             Told::HadIt => {}
             Told::ToReadAgain => self.exchange.read_again(),
             Told::Taken if says_the_summary => {
@@ -707,13 +709,21 @@ impl View {
         }
     }
 
-    fn show_the_list(&mut self, list: u64, order: &[u64], blocks: &[WireBlock]) -> Told {
+    fn show_the_list(
+        &mut self,
+        list: u64,
+        order: &[u64],
+        by: Option<&str>,
+        blocks: &[WireBlock],
+    ) -> Told {
         let before = self.document.copy().clone();
+        let done = by.and_then(|by| self.what_an_agent_did_text(by, order, blocks));
         self.keeping_the_head_in_the_window(|view| {
             let colors = view.colors.as_ref();
             let told = view.document.take_list(list, order, blocks, colors);
             if told == Told::Taken {
                 view.carry_the_places(before);
+                view.done_by_an_agent = done.or(view.done_by_an_agent.take());
             }
             told
         })

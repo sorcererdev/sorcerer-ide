@@ -1146,8 +1146,9 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   comes while the program is being started is kept, and sent right after. The program is told how to work, the file, the
   lines and the definition, and then the instruction. No text of the code is sent, as the agent reads it with its tools,
   and it never begins with the person's words, which could be a command of the program.
-- **A task asks for a change or for an answer** (`Asked`). For an answer the program gets the tools that change nothing
-  (`Tool::READING`) and is told to change no file. The flags of a program are not relied on: the ticket has the tools too
+- **A task asks for a change or for an answer** (`Asked`). For an answer the program gets the tools that change no file
+  and take nothing away: those that read, `blocks` and `add_blocks` (`Tool::READING`). It is told to change no file, and to
+  show the code that its answer speaks of. The flags of a program are not relied on: the ticket has the tools too
   (`expect_session_with_at_most`), and once a session has shown it the core refuses it every other tool. The bridge shows
   the ticket before it passes on anything else. A task of the notes is told the notes above its line in the place of the
   code (`About`).
@@ -1760,6 +1761,18 @@ for the view's tests); the core never names them.
   hash of its node, and that is asked first: with the cursor on the second `fn new` of a file, it stays there when an
   agent writes another `fn new` above. Only where nothing in the file has that text any more is it the one of the same word,
   name and number among those.
+
+  **A block that an agent brought says so in its header, and the status row says once that it came.** Behind the header's
+  text, two blanks apart and in its color, stands `task 1: reads the time`, or the first 24 columns of the agent's name
+  where the core names no task. It is cut with a `…` at the last column of the window (`brought.rs`). A `blocks_changed`
+  with an agent's name in `by` is told in the status row until the next key (`view/said_of_agents.rs`): `task 1 brought 4
+  blocks`, or `task 1 took out 2 blocks: u brings them back`, with the key of the person's own mapping, and without it where
+  the agent had brought one of them itself. A question and a notice are shown before it, and the close of the connection
+  takes it away. After the undo or the redo of an agent's step it is a notice, `2 blocks went: ctrl-r brings them back`. The
+  list is taken as any other: no block that comes takes the cursor, but in a document that had none, where the cursor is at
+  its first byte. An agent's blocks go below all others, so nothing in sight moves. Where one goes that was above the cursor,
+  the rows below it move up on the screen with the cursor's line among them, and the window moves only as far as it must to
+  have the cursor in it.
 
   **The tasks stand first in that panel, and only their headers go with what the core tells** (`tasks.rs`,
   `task_header.rs`). Each is a header, the newest on top, with the rows of its group behind it or with none: `starting`,

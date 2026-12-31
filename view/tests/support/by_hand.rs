@@ -2,8 +2,8 @@
 //! order or a refusal that a core in memory does not give when asked.
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireEdit, WireMade,
-    WireRefusal,
+    Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireBrought, WireEdit,
+    WireMade, WireRefusal,
 };
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
@@ -86,6 +86,30 @@ pub fn list_changed(list: u64, order: &[u64], blocks: Vec<WireBlock>) -> Input {
         by: None,
         blocks,
     }))
+}
+
+/// The same push, of what the agent `by` did.
+pub fn list_changed_by(by: &str, list: u64, order: &[u64], blocks: Vec<WireBlock>) -> Input {
+    Input::FromCore(Message::Push(Push::BlocksChanged {
+        document: "main".to_string(),
+        list,
+        order: order.to_vec(),
+        by: Some(by.to_string()),
+        blocks,
+    }))
+}
+
+/// `block` as the agent `by` brought it, whose task is `task`.
+pub fn brought(block: WireBlock, by: &str, task: Option<u64>, why: &str) -> WireBlock {
+    let brought = WireBrought {
+        by: by.to_string(),
+        task,
+        why: why.to_string(),
+    };
+    WireBlock {
+        brought: Some(Box::new(brought)),
+        ..block
+    }
 }
 
 /// The push number `list` of the document's list: block number `block` is lost.

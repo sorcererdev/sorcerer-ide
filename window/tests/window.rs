@@ -16,7 +16,7 @@ use sorcerer_ide_view::frame::{CursorShape, Row};
 use sorcerer_ide_view::input::{Colored, Input};
 use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
 use sorcerer_ide_view::sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, WireBlock, WireDocument,
+    Answer, Message, Push, Reply, WireBlock, WireBrought, WireDocument,
 };
 use sorcerer_ide_view::sorcerer_ide::workspace::{Author, SessionNumber};
 use sorcerer_ide_view::to_review::Margin;
@@ -171,6 +171,51 @@ fn band(row: usize, color: Hsla) -> PaintedTint {
             to_x: px(800.),
         },
     }
+}
+
+/// Its color is the one that is easy to read on both bands, which that of the status row is not.
+#[gpui::test]
+fn who_brought_a_block_and_why_is_painted_behind_its_header(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let mut settled = core.settled_view(A_PATH);
+    settled.view.take(brought_by_task_1("reads the time"));
+    let (window, cx) = window_of_20_rows(settled, cx);
+
+    let painted = last_painted(&window, cx);
+
+    let header = &painted.rows[0];
+    let said = format!("{A_PATH}  lines 1-1  task 1: reads the time");
+    assert_eq!(text_of(header), said);
+    let color = palette_of(&painted).header;
+    assert!(header.iter().all(|run| run.color == color));
+}
+
+#[gpui::test]
+fn a_long_why_is_cut_at_the_edge_of_the_text(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let mut settled = core.settled_view(A_PATH);
+    settled.view.take(brought_by_task_1(&"why ".repeat(100)));
+    let (window, cx) = window_of_20_rows(settled, cx);
+
+    let header = row_painted(0, &window, cx);
+
+    let columns = window.read_with(cx, |window, _| window.columns_asked());
+    assert_eq!(header.chars().count(), columns);
+    assert!(header.ends_with('…'), "{header}");
+}
+
+/// The two blocks of [`two_blocks`], the first brought by the agent of task 1 for the reason `why`.
+fn brought_by_task_1(why: &str) -> Input {
+    let Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(mut document)))) = two_blocks()
+    else {
+        panic!("it is a document");
+    };
+    document.blocks[0].brought = Some(Box::new(WireBrought {
+        by: "task 1  show the clock".to_string(),
+        task: Some(1),
+        why: why.to_string(),
+    }));
+    Input::FromCore(Message::Reply(Reply::Ok(Answer::Document(document))))
 }
 
 /// A document of two blocks of one line each, `a` and `b`, as the core would give it.

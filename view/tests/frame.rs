@@ -106,6 +106,7 @@ fn a_window_of_20_rows_shows_the_header_and_19_lines() {
         frame.rows[0],
         Row::Header {
             text: "src/platform/adapters/fixed_clock.rs  lines 1-38".into(),
+            brought: None,
             has_the_cursor: true,
         }
     );

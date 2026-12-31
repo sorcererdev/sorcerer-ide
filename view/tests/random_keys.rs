@@ -12,6 +12,7 @@ use std::iter::repeat_n;
 use std::thread;
 use std::time::Instant;
 
+use sorcerer_ide::documents::BlockNumber;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBlock};
 use sorcerer_ide::review::queries::lines_to_review::{MarkedLines, lines_to_review};
@@ -65,6 +66,14 @@ const SEEDS_WITH_DELETIONS: std::ops::Range<u64> = 0..40;
 const SEEDS_WITH_TASKS: std::ops::Range<u64> = 0..40;
 
 const SEEDS_WITH_FINDS: std::ops::Range<u64> = 0..40;
+
+const SEEDS_WITH_AN_AGENT: std::ops::Range<u64> = 0..40;
+
+/// What the agent shows and takes out again, in another file than the one that is typed in.
+const SHOWN_BY_THE_AGENT: [&str; 2] = [
+    "const START_OF_2026: u64 = 1_767_225_600;",
+    "fn the_system_clock_gives_a_time_after_this_code_was_written() {",
+];
 
 const SEEDS_OF_MARKS: std::ops::Range<u64> = 0..40;
 
@@ -135,6 +144,27 @@ fn tasks_given_at_random_moments_are_those_given_with_a_pause_after_each_key() {
 #[test]
 fn finds_at_random_moments_leave_the_text_of_finds_with_a_pause_after_each_key() {
     assert_the_same_with_pauses(SEEDS_WITH_FINDS, &[FN_NOW, FN_AT], keys_with_finds_by);
+}
+
+/// So do they while an agent brings blocks and takes them out again: no key is lost, and none goes into another block. There
+/// is no undo among them, as that one takes back what the agent did.
+#[test]
+fn keys_typed_while_an_agent_changes_the_list_leave_the_text_of_the_keys_alone() {
+    thread::scope(|threads| {
+        for seed in SEEDS_WITH_AN_AGENT {
+            threads.spawn(move || {
+                let mut chance = Chance(seed);
+                let keys = keys_by(&mut chance).into_iter();
+                let keys: Vec<String> = keys.filter(|key| key != "u" && key != "ctrl-r").collect();
+
+                let beside_an_agent = text_beside_an_agent(&keys, &mut chance);
+                let alone = text_after_keys_with_pauses(Desk::on_nodes(&[FN_NOW]), &keys);
+
+                let keys = keys.join(" ");
+                assert_eq!(beside_an_agent, alone.text, "seed {seed}, keys {keys}");
+            });
+        }
+    });
 }
 
 fn assert_the_same_with_pauses(
@@ -418,6 +448,43 @@ fn text_after_keys_at_random(desk: Desk, keys: &[String], chance: &mut Chance) -
         }
     }
     left_once_saved(desk)
+}
+
+/// The file after `keys`, with requests sent and messages taken between them, or not, and an agent that shows a block or
+/// takes one of its own out before one key of three.
+fn text_beside_an_agent(keys: &[String], chance: &mut Chance) -> Option<String> {
+    let mut desk = at_the_brace_of_now(Desk::on_nodes(&[FN_NOW]));
+    let mut shown = None;
+    for key in keys {
+        if chance.is_one_in(3) {
+            shown = after_the_agent(&desk, shown, chance);
+        }
+        press(&mut desk.view, key);
+        for _ in 0..chance.below(6) {
+            send_or_take(&mut desk, chance);
+        }
+    }
+    left_once_saved(desk).text
+}
+
+/// Has the agent take out the block that it has `shown` last, as often as not, or else show one. It gives the last one
+/// that is shown then.
+fn after_the_agent(
+    desk: &Desk,
+    shown: Option<BlockNumber>,
+    chance: &mut Chance,
+) -> Option<BlockNumber> {
+    match shown {
+        Some(block) if chance.is_one_in(2) => {
+            desk.core.agent_takes_out_the_block(block);
+            None
+        }
+        _ => {
+            let first_line = SHOWN_BY_THE_AGENT[chance.below(2)];
+            let why = "says when this was written";
+            Some(desk.core.agent_brings(SYSTEM_CLOCK_PATH, first_line, why))
+        }
+    }
 }
 
 /// The cursor at the `}` that ends the function `now`.

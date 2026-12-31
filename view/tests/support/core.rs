@@ -9,10 +9,18 @@ use sorcerer_ide::definitions::commands::{
     read_the_repository::read_the_repository, wait_for_a_reading::wait_for_a_reading,
 };
 use sorcerer_ide::definitions::main::Definitions;
+use sorcerer_ide::documents::commands::add_blocks::{
+    AddBlocksRequest, AddedOrNot, BlockToAdd, add_blocks,
+};
+use sorcerer_ide::documents::commands::remove_blocks::{
+    RemoveBlocksRequest, RemovedOrNot, remove_blocks,
+};
 use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::documents::{AgentNamed, BlockNumber, DocumentName, Place, Why};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
 use sorcerer_ide::protocol::commands::answer::answer;
+use sorcerer_ide::protocol::commands::pass_told_on::pass_told_on;
 use sorcerer_ide::protocol::commands::push_list_read::push_list_read;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::main::Protocol;
@@ -62,6 +70,7 @@ pub struct TestCore {
     pub core: InProcessCore,
     pub protocol: Arc<Protocol>,
     pub workspace: Arc<Workspace>,
+    pub documents: Arc<Documents>,
     pub definitions: Arc<Definitions>,
     pub review: Arc<Review>,
     pub disk: TestDisk,
@@ -75,12 +84,14 @@ impl TestCore {
         let (parts, disk, task_agents) = parts_over_version_a();
         let protocol = Arc::clone(&parts.protocol);
         let workspace = Arc::clone(&parts.workspace);
+        let documents = Arc::clone(&parts.documents);
         let definitions = Arc::clone(&parts.definitions);
         let review = Arc::clone(&parts.review);
         TestCore {
             core: InProcessCore::serving(parts).unwrap(),
             protocol,
             workspace,
+            documents,
             definitions,
             review,
             disk,
@@ -129,6 +140,45 @@ impl TestCore {
             author: Author::Session(SessionNumber::FIRST),
         };
         create_file(&self.workspace, &request).unwrap();
+    }
+
+    /// Has an agent, `session 1`, show the node of `file` that starts with the line `first_line` at the bottom of `main`,
+    /// and tells every link that watches, as the core's program does on a thread of its own. It gives the block that
+    /// shows the node then.
+    pub fn agent_brings(&self, file: &str, first_line: &str, why: &str) -> BlockNumber {
+        let file = FilePath::new(file).unwrap();
+        let asked = BlockToAdd {
+            node: Some(held(&self.node_starting_with(&file, first_line))),
+            file,
+            why: Why::read(why).unwrap().0,
+        };
+        let request = AddBlocksRequest {
+            document: DocumentName::main(),
+            agent: the_agent(),
+            blocks: vec![asked],
+            place: Place::Bottom,
+        };
+        let answers = add_blocks(&self.documents, &request).unwrap();
+        pass_told_on(&self.protocol);
+        match &answers[0] {
+            AddedOrNot::Added(block) | AddedOrNot::ShownAlready(block) => block.number,
+            AddedOrNot::Refused(refusal) => panic!("{refusal:?}"),
+        }
+    }
+
+    /// Has the same agent take `block` out of `main`, and tells of it.
+    pub fn agent_takes_out_the_block(&self, block: BlockNumber) {
+        let request = RemoveBlocksRequest {
+            document: DocumentName::main(),
+            agent: the_agent(),
+            blocks: vec![block],
+        };
+        let answers = remove_blocks(&self.documents, &request).unwrap();
+        assert!(
+            matches!(answers[..], [RemovedOrNot::Removed { .. }]),
+            "{answers:?}"
+        );
+        pass_told_on(&self.protocol);
     }
 
     /// Reads what is other in the repository than when it was last read, on this thread, and tells every link that
@@ -409,6 +459,14 @@ fn shown_blocks_of(file: &str, document: &Message) -> Vec<u64> {
         .filter(|block| block.file == file && block.state == "shown")
         .map(|block| block.number)
         .collect()
+}
+
+/// The agent that makes the changes of a [`TestCore`], by the name that it brings blocks under.
+fn the_agent() -> AgentNamed {
+    AgentNamed {
+        session: SessionNumber::FIRST,
+        name: "claude-code".to_string(),
+    }
 }
 
 /// The node's id as an author holds it after reading it.

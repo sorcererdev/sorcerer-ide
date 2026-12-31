@@ -84,6 +84,9 @@ pub struct View {
     /// The notice that was shown when the connection closed. It is shown again once the document has come,
     /// if no key was pressed.
     pub(super) notice_before_the_close: Option<String>,
+    /// What an agent did last to the list of blocks. It is shown in place of the status until the next key, and never
+    /// in place of a notice.
+    pub(super) done_by_an_agent: Option<String>,
     /// Said behind the notice or the status.
     pub(super) last_typed: LastTyped,
     pub(super) colors: Box<dyn Colors>,
@@ -168,6 +171,7 @@ impl View {
             status: String::new(),
             notice: None,
             notice_before_the_close: None,
+            done_by_an_agent: None,
             last_typed: LastTyped::HasAnAnswer,
             colors,
             start_keys: start_keys(&mapping),
@@ -311,6 +315,7 @@ impl View {
         if is_a_key {
             self.notice = None;
             self.notice_before_the_close = None;
+            self.done_by_an_agent = None;
         }
         self.take_now(next);
     }
@@ -404,13 +409,17 @@ impl View {
     /// that could not run is named in its place until the next key, and while the core is gone it says so.
     /// After a key that went to a match it is the number of that, `3 of 17`, if there is nothing else to say.
     /// While the tree is open it is the whole path of the row with the tree's cursor, unless a notice is to be read. While a
-    /// question is open it is that, whatever else there is to say.
+    /// question is open it is that, whatever else there is to say. Once an agent brought blocks or took some out it says
+    /// so until the next key, but for a question or a notice: `task 1 brought 4 blocks`.
     ///
     /// Where the close of a connection left what was typed in doubt, that is said behind it:
     /// `main  1 block. Look at the last thing you typed`.
     pub fn status(&self) -> Cow<'_, str> {
         let first = self.question().map(|question| question.text.as_str());
-        let said = match first.or(self.notice.as_deref()) {
+        let to_be_read = first
+            .or(self.notice.as_deref())
+            .or(self.done_by_an_agent.as_deref());
+        let said = match to_be_read {
             Some(text) => Cow::Borrowed(text),
             None => self
                 .status_of_the_tree()

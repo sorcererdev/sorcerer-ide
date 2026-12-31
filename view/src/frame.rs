@@ -24,6 +24,9 @@ pub enum Row {
     /// the block is, such as `  function_item fn now(&self) -> SystemTime {`, unless it is a whole file.
     Header {
         text: String,
+        /// Which agent brought the block and why, to stand two blanks behind the text: `task 1: reads the time`. It ends
+        /// at the last column of the window. `None` for a block that a person added.
+        brought: Option<String>,
         /// Whether the head of the first selection is in this block.
         has_the_cursor: bool,
     },

@@ -62,7 +62,8 @@
 #   out of a hunk, that the review's lock is taken before `documents`' and `workspace`'s and its store's before that,
 #   that only a core that serves calls `restore_review`, and that no kept hunk is dropped without saying so.
 # - Whose the notes are (scry's `the-notes-are-the-persons`): that only `kernel/note_line.rs` reads the mark of a line,
-#   that no tool of an agent takes a path in `.sorcerer-ide/`, and that a question is given only the tools that read.
+#   that no tool of an agent takes a path in `.sorcerer-ide/`, and that a question is given only the tools that read and
+#   the two that list and show blocks.
 # - How the list of the repository is read (scry's `the-list-is-swapped-in-then-told-of`): that a file's mark is asked
 #   for before the file is read, that nothing is read or searched under the list's lock, and that only
 #   `look_at_the_disk` asks for a reading.

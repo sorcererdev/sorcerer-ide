@@ -162,12 +162,22 @@ fn panel_run(row: &PanelRow, palette: &Palette) -> PaintedRun {
 fn text_row(row: &Row, palette: &Palette) -> Vec<PaintedRun> {
     match row {
         Row::Gap => Vec::new(),
-        Row::Header { text, .. } => vec![run(text, palette.header)],
+        Row::Header { text, brought, .. } => header_runs(text, brought.as_deref(), palette),
         Row::Line { runs, .. } => runs
             .iter()
             .map(|shown| code_run(&shown.text, palette.style(shown.color)))
             .collect(),
     }
+}
+
+/// The header's `text`, and two blanks behind it which agent `brought` the block and why. Both have the one color that is
+/// easy to read on the band.
+/// The view has cut that to the columns that are left.
+fn header_runs(text: &str, brought: Option<&str>, palette: &Palette) -> Vec<PaintedRun> {
+    let brought = brought.map(|brought| run(&format!("  {brought}"), palette.header));
+    iter::once(run(text, palette.header))
+        .chain(brought)
+        .collect()
 }
 
 /// The rows of the tree beside the text, those that there is room for above an open list. There are none while it is

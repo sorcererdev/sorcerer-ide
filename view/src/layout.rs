@@ -8,6 +8,7 @@ use std::sync::Arc;
 use sorcerer_ide::kernel::sought::Sought;
 use sorcerer_ide::protocol::messages::WireBlock;
 
+use crate::brought::brought_beside;
 use crate::choosing::WHOLE_FILE;
 use crate::color::carried::{carried, replaced_stretch};
 use crate::color::colors::{Color, Colors, Span};
@@ -190,7 +191,7 @@ impl DocumentLayout {
             let end = first_row_of_block + layout.row_count();
             let cursor = cursor.filter(|cursor| cursor.block == block.number);
             if (first_row_of_block..end).contains(&top) {
-                rows.push(layout.header_row(cursor.is_some()));
+                rows.push(layout.header_row(block, self.columns, cursor.is_some()));
             }
             let wanted = below_the_top.start.max(first_row_of_block)..below_the_top.end.min(end);
             if !wanted.is_empty() {
@@ -201,6 +202,7 @@ impl DocumentLayout {
                     selected: selected.collect(),
                     cursor: cursor.map(|cursor| cursor.byte),
                     marks: layout.marks_of(block, blocks),
+                    columns: self.columns,
                 };
                 rows.extend(wanted.map(|row| layout.row(block, row - first_row_of_block, &on_it)));
             }
@@ -274,6 +276,8 @@ struct OnTheBlock<'a> {
     /// The first head, when it is in the block.
     cursor: Option<usize>,
     marks: MarksOfABlock<'a>,
+    /// Those of the window, once it has told them: a header ends at the last.
+    columns: Option<usize>,
 }
 
 /// The header text, where each line and each row starts, and the color of one block.
@@ -427,7 +431,7 @@ impl BlockLayout {
     /// shows of the selections.
     fn row(&self, block: &WireBlock, row: usize, on_it: &OnTheBlock) -> Row {
         let Some(index) = row.checked_sub(1) else {
-            return self.header_row(on_it.cursor.is_some());
+            return self.header_row(block, on_it.columns, on_it.cursor.is_some());
         };
         let row = self
             .line_starts
@@ -460,9 +464,12 @@ impl BlockLayout {
         &matches[first..past_the_last]
     }
 
-    fn header_row(&self, has_the_cursor: bool) -> Row {
+    /// The header of `block`, which this lays out, in a window of so many `columns`.
+    fn header_row(&self, block: &WireBlock, columns: Option<usize>, has_the_cursor: bool) -> Row {
+        let brought = block.brought.as_deref();
         Row::Header {
             text: self.header.clone(),
+            brought: brought.and_then(|brought| brought_beside(&self.header, brought, columns)),
             has_the_cursor,
         }
     }
