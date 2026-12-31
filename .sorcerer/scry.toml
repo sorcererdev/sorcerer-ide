@@ -46,7 +46,8 @@ vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `Ses
 `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
 `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names `workspace`'s
-`FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`). It
+`FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`; `history`'s names
+`workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange` and `SessionNumber`, and `agents`' `WhoItIs`). It
 does no I/O, names no port, adapter, command, query or platform item, and its functions take
 values and return values, so it is tested without doubles."""
 
@@ -97,9 +98,11 @@ of a command that may change what is to review in a file (`follow_changes`, `acc
 not call `tell_to_review` for that file after it. Only
 `src/main.rs` joins the features: its one thread gives
 each event to `follow_changes` of `documents`, calls `pass_told_on`, gives the event to `follow_changes` of `review`,
-calls `tell_to_review` and `keep_review`, then calls `settle`, and then has
+calls `tell_to_review` and `keep_review`, and last gives the event to `follow_changes` of `history`, then calls `settle`,
+and then has
 `take_in_from_disk` look at one held file, open or set aside, once the disk was said to have changed, and calls
-`keep_documents` and `keep_review` after that look, also when it announced nothing. When
+`keep_documents` and `keep_review` after that look, also when it announced nothing. Once no more files wait for a look it
+calls `end_the_round` of `history`. When
 the first two end in a panic it calls `catch_up` and then `close_watching`, in that order. The watcher of
 the folder only gives a hint, and only a core that serves starts it: a watcher that names a file, reads one
 or decides what a change means, or a client that watches, is a finding. No reply waits for a client to read
@@ -167,6 +170,19 @@ is written twice, and then the answer, at a point. An edit of `notes` that takes
 so is a key that waits for the end of an agent. The feature has no state and no lock. The ticket of a question has only the
 tools that read, and the core refuses its session every other: a check that rests on the flags of the program alone is a
 finding, and so is a question that is sent as `give_task`."""
+
+[[rule]]
+id = "the-history-is-kept-for-good"
+text = """
+`history` hands each change in by one thread, in order, each time the same under one id. No text goes in, also not as what
+was there before, unless Git's rules for its own path were read and do not ignore it: each half of a rename is judged by
+itself, a path that was left out is remembered (`LeftOut`), and the deletion of a file that the store does not have is
+dropped. A text before that nobody told of is `NotKnown`: a change that names a person or an agent for text they did not
+write is a finding, and so is one that has typed text which was neither saved nor gone on from by an agent. The draft's lock
+is taken before `documents`' and `workspace`'s, the line's last, with nothing called under it. A key, a save or a push that
+waits for the record is a finding, and so is an end of the core that waits for it longer than 5 s. Only the core that serves
+opens a record. A test or a benchmark that starts the program past `tests/support/the_program.rs` is a finding, as it would
+write in the person's own folder. So is code that takes a version out without a person's command."""
 
 [[rule]]
 id = "the-list-is-swapped-in-then-told-of"

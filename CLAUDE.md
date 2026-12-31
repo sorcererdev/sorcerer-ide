@@ -21,7 +21,8 @@ short form.
   `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`, and `tasks`'
   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
   `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`, and `notes`' `workspace`'s
-  `FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`;
+  `FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`, and `history`'s
+  `workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange` and `SessionNumber`, and `agents`' `WhoItIs`;
   `spellbook check` does not see this exception.)
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
@@ -42,15 +43,17 @@ short form.
   to `settle`. A command on nodes runs in `Workspace::change_worked_out_ahead`, which works it out with no
   lock held and keeps it through `change` only if its file is still the same; so it may run twice and does
   nothing to the disk but read. `delete_file` calls `settle_before_the_lock` and then `change` instead.
+  A discard is by the person, but by the disk where that holds another text than the one last seen.
   `documents`' lock is taken before `workspace`'s, never after. A command of `documents` puts what is to
   be told in one line under that lock; whoever called it then calls `pass_told_on`, which is `tell` with
   `push`. `tell`'s own lock and the store's are taken before both, so no command of `documents` calls `tell`.
   One thread in `src/main.rs` joins the features: it has the documents follow each event, find their nodes
   again and keep themselves (`follow_changes`), pushes what is told to those who watch, has `review` follow the
-  event, pushes what is to review in its files (`tell_to_review`) and has `review` keep itself (`keep_review`), then
-  settles the
+  event, pushes what is to review in its files (`tell_to_review`) and has `review` keep itself (`keep_review`), and last
+  has `history` follow it, then settles the
   files, then has `take_in_from_disk` look at one held file, open or set aside, once the disk was said to
-  have changed, and has both keep themselves after that look too (`keep_documents`, `keep_review`). After a panic
+  have changed, and has both keep themselves after that look too (`keep_documents`, `keep_review`). Once no more
+  files wait for a look, the round has ended for `history` (`end_the_round`). After a panic
   in the first two it calls `catch_up` and then `close_watching`, in that
   order. A change on the disk comes in through that command too: the watcher of the folder only gives a
   hint, which names no file, and only the core that serves starts it.
@@ -84,6 +87,18 @@ short form.
   its number is in the line. `write_ends`, on the thread that tells of the tasks, writes the end of those tasks and no other
   below their lines, the mark first, as an edit that takes the place of no typed text. The feature has no state and no lock.
   A question's ticket has only the tools that read, and the core refuses its session every other.
+- **What is done to the files is kept for good, in order, and nobody is named for text they did not write.** `history`
+  folds the events of `workspace` into changes (`follow_changes`): a person's typing is one at the save, or when an agent
+  goes on from it, an agent's change is one at once, and what the disk did in one round of looks is one by nobody
+  (`end_the_round`). They wait in a line in memory, and one thread hands them in, the first one first, each time the same
+  under one id (`record_the_next`). No key, no save and no push waits for it, and the end of the core for 5 s at most. No
+  text goes in, also not as what was there before, unless Git's rules for its own path were read and do not ignore it
+  (`by_the_rules_of_git`, `LeftOut`). What nobody can say is `NotKnown`, never a guess. Typed text that was not saved and
+  that no agent went on from is not kept. The draft's lock is taken before `documents`' and `workspace`'s, never after; the
+  line's is taken last, and nothing is called under it. Only the adapters of `history` name Leyline, whose record it is, and
+  only the core that serves opens one. The records are in the person's own folder, or in the one that `SORCERER_HISTORIES`
+  names: only `tests/support/the_program.rs` starts the program in a test or a benchmark, and an agent that starts a trial
+  core sets it.
 - **The list of the repository is swapped in, then told of.** `definitions` keeps each file's text and definitions with
   the mark that the file had before it was read, and reads only a file whose mark is another. Its lock is held to take or
   to swap a value and for nothing else: no file is read, nothing is searched and no feature is called under it. One thread
