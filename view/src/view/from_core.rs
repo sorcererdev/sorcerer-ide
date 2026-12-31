@@ -10,6 +10,7 @@ use sorcerer_ide::protocol::messages::{
 use crate::actions::edits::{Landing, PlannedEdits, place_after};
 use crate::actions::lists_in_flight::{ListInFlight, turn_landed};
 use crate::copy::{Applied, DocumentCopy, Left, Told};
+use crate::cursor_told::CursorTold;
 use crate::exchange::{AfterRefusal, Asked, Way};
 use crate::finding::WhatWasFound;
 use crate::keys::lookup::PendingKeys;
@@ -88,6 +89,7 @@ impl View {
     pub(super) fn open_again(&mut self) {
         let to_show = self.to_show.clone();
         self.opening = Opening::Awaiting(Awaited::Document { to_show });
+        self.cursor_told = CursorTold::default();
         self.have_the_core_find_again();
         self.tree.have_all_read();
     }

@@ -22,6 +22,7 @@ pub(crate) fn told_for_a_person(reply: Reply) -> Reply {
     }
 }
 
-fn is_of_an_unknown_request(refusal: &WireRefusal) -> bool {
+/// Whether the core refused because it does not know what it was asked.
+pub(crate) fn is_of_an_unknown_request(refusal: &WireRefusal) -> bool {
     refusal.reason == "bad_message" && refusal.text.contains("unknown variant")
 }

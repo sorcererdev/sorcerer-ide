@@ -35,12 +35,15 @@ impl RecordingLink {
         })
     }
 
-    /// Every request the core has seen on this link, the first first.
+    /// Every request the core has seen on this link, the first first, but for the words of where the cursor is. Those ask
+    /// for nothing: `cursor_told.rs` tests them.
     pub fn requests_seen(&self) -> Vec<Request> {
-        self.seen
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_a_word = |request: &Request| matches!(request, Request::CursorIn { .. });
+        seen.iter()
+            .filter(|request| !is_a_word(request))
+            .cloned()
+            .collect()
     }
 
     /// Forgets the requests seen so far, so that a test counts only its own.

@@ -14,6 +14,7 @@ use crate::actions::run::{
 use crate::changes::{Changes, Record};
 use crate::color::colors::Colors;
 use crate::composition::{Composition, PressWould};
+use crate::cursor_told::CursorTold;
 use crate::effect::Effect;
 use crate::exchange::{Exchange, InLine};
 use crate::frame::{Choices, Cursor, Frame, KeyHint};
@@ -76,6 +77,8 @@ pub struct View {
     pub(super) files_before: Option<BTreeMap<u64, String>>,
     /// What is asked of the core once the document is open, and what waits for the answer.
     pub(super) exchange: Exchange,
+    /// What the core knows of where the cursor is.
+    pub(super) cursor_told: CursorTold,
     /// The change that is open, which the next edit may join.
     pub(super) changes: Changes,
     pub(super) status: String,
@@ -167,6 +170,7 @@ impl View {
             }),
             files_before: None,
             exchange: Exchange::default(),
+            cursor_told: CursorTold::default(),
             changes: Changes::default(),
             status: String::new(),
             notice: None,
@@ -236,6 +240,9 @@ impl View {
         match input {
             // It was read before the connection closed, and what it answers was given up.
             Input::FromCore(_) if self.core_is_gone() => {}
+            Input::FromCore(Message::Reply(reply)) if self.cursor_told.awaits_an_answer() => {
+                self.cursor_told.take_the_answer(&reply);
+            }
             Input::FromCore(Message::Reply(reply)) => self.take_reply(&told_for_a_person(reply)),
             Input::FromCore(Message::Push(push)) => self.take_push(&push),
             Input::Key(_) if self.composition.is_some() => {}
@@ -380,6 +387,25 @@ impl View {
         request
             .or_else(|| self.next_search())
             .or_else(|| self.next_look_inside())
+    }
+
+    /// The request that tells the core which block the cursor is in, where it does not know. Taking it means it is sent, and
+    /// it goes before [`View::next_request`]: an edit is asked for once the core knows where the cursor is.
+    ///
+    /// No key waits for its answer, and [`View::settled`] does not count it. It is given only while no other answer is
+    /// awaited. With the cursor going from block 1 to 2 while the core answers an edit, it is given behind that answer.
+    pub fn next_word_of_the_cursor(&mut self) -> Option<Request> {
+        if !self.has_opened() || self.exchange.awaits_an_answer() {
+            return None;
+        }
+        let block = self.first_head().map(|head| head.block);
+        self.cursor_told
+            .next_word(self.document.copy().name(), block)
+    }
+
+    /// Whether the core has yet to answer a word of the cursor. Only who reads a link to its end asks this.
+    pub fn awaits_the_note_of_the_cursor(&self) -> bool {
+        self.cursor_told.awaits_an_answer()
     }
 
     /// Whether the view has nothing to send and awaits no reply. It may still wait for the window to read

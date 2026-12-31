@@ -17,7 +17,7 @@ use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::reading::{FromTheLink, Reading, read_for_ever};
-use sorcerer_ide_view::sorcerer_ide::protocol::messages::LinkError;
+use sorcerer_ide_view::sorcerer_ide::protocol::messages::{LinkError, Request};
 
 use crate::document_window::DocumentWindow;
 
@@ -288,12 +288,21 @@ impl DocumentWindow {
     }
 
     fn ask_what_the_view_asks(&mut self, buffer: Buffer) -> Asked {
-        let request = self.buffers.next_request(buffer);
-        let link = self
-            .connection_mut(buffer)
-            .and_then(|connection| connection.link.as_ref());
-        match (request, link) {
-            (Some(request), Some(link)) if link.ask(&request).is_ok() => Asked::Something,
+        // It goes first: the core is to know where the cursor is before it is asked for an edit there. Nobody waits for the
+        // answer, so it is not said to be asked.
+        if let Some(word) = self.buffers.next_word_of_the_cursor(buffer) {
+            self.send_on_the_link_of(buffer, &word);
+        }
+        match self.buffers.next_request(buffer) {
+            Some(request) => self.send_on_the_link_of(buffer, &request),
+            None => Asked::Nothing,
+        }
+    }
+
+    fn send_on_the_link_of(&mut self, buffer: Buffer, request: &Request) -> Asked {
+        let connection = self.connection_mut(buffer);
+        match connection.and_then(|connection| connection.link.as_ref()) {
+            Some(link) if link.ask(request).is_ok() => Asked::Something,
             _ => Asked::Nothing,
         }
     }

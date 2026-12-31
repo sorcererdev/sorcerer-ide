@@ -21,7 +21,7 @@ use crate::platform::ports::core_sockets::{
 };
 use crate::protocol::internals::adapters::message_queue::MessageQueue;
 use crate::protocol::internals::adapters::watchers::Watchers;
-use crate::protocol::internals::ports::link::{Link, RequestListener, Watching};
+use crate::protocol::internals::ports::link::{Link, OneClient, RequestListener, Watching};
 use crate::protocol::messages::{LinkError, Message, Push, Reply, Request, WireRefusal};
 
 /// How long each end waits for the other's whole line: a client for its reply, the core for the
@@ -212,9 +212,12 @@ struct SocketRequestListener {
 }
 
 impl RequestListener for SocketRequestListener {
-    fn serve(&self, answer: &(dyn Fn(Request) -> Reply + Sync)) -> Result<(), LinkError> {
+    fn serve<'a>(
+        &self,
+        meet: &(dyn Fn() -> Box<dyn OneClient + 'a> + Sync),
+    ) -> Result<(), LinkError> {
         self.listener
-            .take_connections(&|connection| self.answer_connection(connection, answer))
+            .take_connections(&|connection| self.answer_connection(connection, &*meet()))
             .map_err(link_error)
     }
 }
@@ -223,30 +226,21 @@ impl SocketRequestListener {
     /// Answers what comes on `connection`: one request, or when the first is a `Watch`, each request
     /// until the client closes the connection or the core stops, whose `stop` ends the wait for the
     /// next line.
-    fn answer_connection(
-        &self,
-        connection: &dyn Connection,
-        answer: &(dyn Fn(Request) -> Reply + Sync),
-    ) {
+    fn answer_connection(&self, connection: &dyn Connection, client: &dyn OneClient) {
         let mut requests = Requests::on(connection);
         match requests.next() {
             Some(Asked::Request(Request::Watch { document })) => {
-                self.serve_a_watcher(connection, document, requests, answer);
+                self.serve_a_watcher(connection, document, requests, client);
             }
-            Some(asked) => self.answer_once(connection, asked, answer),
+            Some(asked) => self.answer_once(connection, asked, client),
             None => {}
         }
     }
 
     /// Writes the reply to `asked` on `connection`, and stops the core after a reply that ends
     /// serving.
-    fn answer_once(
-        &self,
-        connection: &dyn Connection,
-        asked: Asked,
-        answer: &(dyn Fn(Request) -> Reply + Sync),
-    ) {
-        let reply = reply_to(asked, answer);
+    fn answer_once(&self, connection: &dyn Connection, asked: Asked, client: &dyn OneClient) {
+        let reply = reply_to(asked, client);
         // The client may have given up waiting; there is nobody to tell then.
         let _ = write_line(connection, &reply);
         if reply.ends_serving() {
@@ -264,7 +258,7 @@ impl SocketRequestListener {
         connection: &dyn Connection,
         document: String,
         requests: Requests<'_>,
-        answer: &(dyn Fn(Request) -> Reply + Sync),
+        client: &dyn OneClient,
     ) {
         std::thread::scope(|scope| {
             // Dropped as the requests end, or on a panic, which ends the writing thread too.
@@ -275,7 +269,7 @@ impl SocketRequestListener {
             });
             // With no thread to be had, the connection is closed unanswered.
             if writing.is_ok() {
-                self.answer_a_watcher(&watcher.queue, document, requests, answer);
+                self.answer_a_watcher(&watcher.queue, document, requests, client);
             }
         });
     }
@@ -287,16 +281,16 @@ impl SocketRequestListener {
         queue: &MessageQueue,
         document: String,
         mut requests: Requests<'_>,
-        answer: &(dyn Fn(Request) -> Reply + Sync),
+        client: &dyn OneClient,
     ) {
         let watch = Request::Watch { document };
-        let reply = answer(watch.clone());
+        let reply = client.answer(watch.clone());
         if !reply.keeps_the_connection_open(&watch) {
             return queue.last_reply(reply);
         }
         queue.reply(reply);
         while let Some(asked) = requests.next() {
-            if self.answer_into(queue, asked, answer) == After::Close {
+            if self.answer_into(queue, asked, client) == After::Close {
                 return;
             }
         }
@@ -304,19 +298,14 @@ impl SocketRequestListener {
 
     /// Puts the reply to `asked` in `queue`, with the pushes that come meanwhile behind it, and stops the
     /// core after a reply that ends serving.
-    fn answer_into(
-        &self,
-        queue: &MessageQueue,
-        asked: Asked,
-        answer: &(dyn Fn(Request) -> Reply + Sync),
-    ) -> After {
+    fn answer_into(&self, queue: &MessageQueue, asked: Asked, client: &dyn OneClient) -> After {
         queue.hold_pushes();
         if queue.takes_no_more() {
             // Nobody could be told what the request did, so it is not done.
             return After::Close;
         }
         let the_rest_is_lost = matches!(asked, Asked::TooLong);
-        let reply = reply_to(asked, answer);
+        let reply = reply_to(asked, client);
         let ends_serving = reply.ends_serving();
         if !the_rest_is_lost && !ends_serving {
             queue.reply(reply);
@@ -401,9 +390,9 @@ impl<'a> Requests<'a> {
 /// The reply to `asked`. A line that is not a request, or is too long, gets the refusal
 /// `bad_message`. After the first of those a watching connection goes on, since the next line starts
 /// after its line end; the second closes it. The core goes on serving the others.
-fn reply_to(asked: Asked, answer: &(dyn Fn(Request) -> Reply + Sync)) -> Reply {
+fn reply_to(asked: Asked, client: &dyn OneClient) -> Reply {
     match asked {
-        Asked::Request(request) => answer(request),
+        Asked::Request(request) => client.answer(request),
         Asked::NoRequest(problem) => bad_message(&problem),
         Asked::TooLong => bad_message(&too_long_request_text()),
     }

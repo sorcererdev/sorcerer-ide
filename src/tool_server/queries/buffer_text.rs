@@ -233,6 +233,9 @@ fn with_what_to_do(refusal: &DocumentsRefusal) -> String {
         | DocumentsRefusal::GroupClosed { .. }
         | DocumentsRefusal::NothingToUndo
         | DocumentsRefusal::NothingToRedo
-        | DocumentsRefusal::NothingToGoBackTo { .. } => refusal.text(),
+        | DocumentsRefusal::NothingToGoBackTo { .. }
+        | DocumentsRefusal::PersonIsIn { .. }
+        | DocumentsRefusal::CursorNotKnown { .. }
+        | DocumentsRefusal::NotShownThere { .. } => refusal.text(),
     }
 }

@@ -5,12 +5,15 @@
 pub mod add_block;
 pub mod add_blocks;
 pub mod catch_up;
+pub mod close_window;
 pub mod delete_definition;
 pub mod end_told;
 pub mod find_again;
 pub mod follow_changes;
 pub mod keep_documents;
+pub mod note_cursor;
 pub mod open_document;
+pub mod open_window;
 pub mod redo;
 pub mod remove_all_blocks;
 pub mod remove_block;

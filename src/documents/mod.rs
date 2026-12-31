@@ -15,6 +15,7 @@ pub use internals::domain::block::{BlockNow, BlockNumber, BlockState};
 pub use internals::domain::block_change::{BlockChange, BlockEdit};
 pub use internals::domain::block_text_edit::BlockTextEdit;
 pub use internals::domain::brought::{AgentNamed, Brought, WasCut, Why};
+pub use internals::domain::cursors::{CursorOfAWindow, WindowNumber};
 pub use internals::domain::document::{DocumentNow, Place};
 pub use internals::domain::document_event::DocumentEvent;
 pub use internals::domain::document_name::DocumentName;

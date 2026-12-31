@@ -203,7 +203,8 @@ impl Desk {
     pub fn press_with_the_reply_held(&mut self, keys: &str) {
         for spelling in keys.split(' ') {
             self.clipboard.press(&mut self.view, spelling);
-            if let Some(request) = self.view.next_request() {
+            let word = self.view.next_word_of_the_cursor();
+            for request in word.into_iter().chain(self.view.next_request()) {
                 self.link.ask(&request).unwrap();
             }
         }

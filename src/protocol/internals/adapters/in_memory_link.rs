@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use crate::protocol::internals::adapters::message_queue::{Ended, MessageQueue};
-use crate::protocol::internals::ports::link::{Link, RequestListener, Watching};
+use crate::protocol::internals::ports::link::{Link, OneClient, RequestListener, Watching};
 use crate::protocol::messages::{LinkError, Message, Push, Reply, Request};
 
 /// The number of one connection between a client and the core, different for each connection
@@ -212,11 +212,14 @@ enum Serving {
 }
 
 impl RequestListener for InMemoryListener {
-    fn serve(&self, answer: &(dyn Fn(Request) -> Reply + Sync)) -> Result<(), LinkError> {
+    fn serve<'a>(
+        &self,
+        meet: &(dyn Fn() -> Box<dyn OneClient + 'a> + Sync),
+    ) -> Result<(), LinkError> {
         let arriving = self.arriving.lock().unwrap_or_else(PoisonError::into_inner);
         let mut watchers = KeptOpen::default();
         while let Ok(call) = arriving.recv() {
-            if self.take(call, &mut watchers, answer) == Serving::Ends {
+            if self.take(call, &mut watchers, meet) == Serving::Ends {
                 // Calls still waiting get no answer, rather than waiting for ever. Dropping the
                 // watchers on return closes every connection kept open.
                 while arriving.try_recv().is_ok() {}
@@ -229,11 +232,11 @@ impl RequestListener for InMemoryListener {
 
 impl InMemoryListener {
     /// Does what `call` asks. A request on a connection that the core has closed is dropped.
-    fn take(
+    fn take<'a>(
         &self,
         call: Call,
-        watchers: &mut KeptOpen,
-        answer: &(dyn Fn(Request) -> Reply + Sync),
+        watchers: &mut KeptOpen<'a>,
+        meet: &(dyn Fn() -> Box<dyn OneClient + 'a> + Sync),
     ) -> Serving {
         match call {
             Call::Open {
@@ -241,17 +244,26 @@ impl InMemoryListener {
                 request,
                 replies,
             } => {
-                let reply = answer(request.clone());
+                let client = meet();
+                let reply = client.answer(request.clone());
                 let watched = document_watched(&request, &reply);
                 let serving = self.send(&replies, reply);
-                watchers.keep(connection, watched, replies);
+                // One that watches no document is closed after its one reply: its end is dropped here.
+                if let Some(document) = watched {
+                    let watcher = Watcher {
+                        document,
+                        replies,
+                        client,
+                    };
+                    watchers.0.insert(connection, watcher);
+                }
                 serving
             }
             Call::Ask {
                 connection,
                 request,
             } => match watchers.0.get(&connection) {
-                Some(watcher) => self.send(&watcher.replies, answer(request)),
+                Some(watcher) => self.send(&watcher.replies, watcher.client.answer(request)),
                 None => Serving::GoesOn,
             },
             Call::Close { connection } => {
@@ -307,21 +319,15 @@ fn document_watched(first: &Request, reply: &Reply) -> Option<String> {
 /// The connections the core keeps open, each with the document it watches. Every other connection is
 /// closed after its one reply.
 #[derive(Default)]
-struct KeptOpen(HashMap<ConnectionNumber, Watcher>);
+struct KeptOpen<'a>(HashMap<ConnectionNumber, Watcher<'a>>);
 
-struct Watcher {
+struct Watcher<'a> {
     document: String,
     replies: CoresEnd,
+    client: Box<dyn OneClient + 'a>,
 }
 
-impl KeptOpen {
-    /// Keeps `connection` open when it has watched a document; otherwise its end is dropped here.
-    fn keep(&mut self, connection: ConnectionNumber, watched: Option<String>, replies: CoresEnd) {
-        if let Some(document) = watched {
-            self.0.insert(connection, Watcher { document, replies });
-        }
-    }
-
+impl<'a> KeptOpen<'a> {
     /// Tells `push` to each connection that it is for. One whose queue that makes too long
     /// is closed.
     fn tell(&mut self, push: &Push) {

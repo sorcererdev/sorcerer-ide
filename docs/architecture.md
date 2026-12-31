@@ -465,6 +465,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
   (`close_watching`: what was in line can still be read) or the core stops; the platform's
   `Listener::stop` ends the core's wait on it, so `serve` still returns. A line of 16 MiB with no
   line end closes that connection only.
+- **What a connection says of itself.** `Link` has `serve` make one value for each connection (`OneClient`), which answers
+  its requests and is dropped as it ends. With a `Watch` it is a window that shows the document. So `cursor_in` holds for
+  the connection that sent it, and one that watches no document is refused as `not_shown_there`.
 - **Pushes between replies.** `push` tells what became of a document to every connection that
   watches it. Each has a queue of its own (`message_queue.rs`, the same in both links) and over the
   socket a second thread, the only one that writes to it, so `push` waits for no client. While a
@@ -641,8 +644,9 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
     More than 20 named are refused before anything is looked at. `blocks` lists 200 at most. A file that Git ignores is
     refused before it is opened, and a block of one in `main` is neither listed nor counted, nor is one whose rules cannot
     be told (`by_the_rules_of_git`). So it is with the editor's own files, and the document of the notes cannot be named.
-  - No tool takes a block out. Where the block with the cursor went, the cursor would go to another block, and the keys
-    that a person presses in that moment into other code. The core does not know where the cursor is, so it cannot tell.
+  - No tool takes a block out. The core knows which block the cursor of each window is in, but what it knows can be behind.
+    With the cursor come into block 2 a moment ago, and no word of it yet, block 2 would go. The cursor would go to another
+    block, and the keys that the person presses next into other code. No order of the messages closes that.
   - A refusal is an ordinary answer with `isError` set. `arguments` that is not an object, and an
     unknown tool, are the MCP error -32602; a line that is not JSON is -32700; a line that is
     not a request (a `result` with no `method`, say) is -32600; any other method with an id is
@@ -715,7 +719,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   and `add` work on a fresh core before any window has watched it), `add_block` (a node, checked
   as `replace_node` checks one, or a whole file as it is now, at the `top`, at the `bottom` or `below` a block),
   `shrink_block`, `remove_block`, `remove_all_blocks`, `delete_definition`, for an agent `add_blocks` and
-  `remove_blocks`, and `wait_for_told` and `end_told` for the thread that passes on what those tell, and the queries
+  `remove_blocks`, `wait_for_told` and `end_told` for the thread that passes on what those tell, `open_window`,
+  `note_cursor` and `close_window` for where the cursors are, and the queries
   `document_text`, `definition_in_block` and `nodes_to_add`. The
   last lists the nodes of a file that a person may add, to any depth, each with the block that shows some of it. Any
   other name is `no_such_document` until `watch` opens it. `add_block` opens the block's file and it stays open, so that
@@ -751,6 +756,11 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     as it is.
   - An agent's add never has a shown block go away: where one shows a part of the lines it is refused
     (`BlocksInside::AreInTheWay`). A person's add goes on having those go away.
+  - `remove_blocks` leaves the block that a person's cursor is in, refused for itself as `person_is_in`. Each window
+    says which block that is (`note_cursor`, the request `cursor_in`), from `open_window`, before it is given the document,
+    to `close_window`, as its connection ends (`cursors.rs`). While one that shows the document has said nothing, each
+    block is refused as `cursor_not_known`. So it is with a window from before this, which never says it. The core uses
+    the cursor for nothing else, tells nobody of it and keeps it in no store. A person takes out any block.
   - All that one agent does until a person does something in the document is one group (`Step::ByAnAgent`), so one undo
     takes it back: what it brought goes, and what it took out is shown again. A person's own add, removal, edit, save,
     undo or redo ends the group (`Groups::closed_to_agents`), as they have seen by then what is in it. What the agent
@@ -1600,6 +1610,13 @@ for the view's tests); the core never names them.
   that it does not know as `bad_message` and goes on. For each such request, whichever it is, the view says that the core is
   older and is to be restarted (`older_core.rs`). It asks no second time by itself, and the line of a prompt stays. So what an
   older core would do wrongly has a request of its own, and is no field that it would leave unread.
+
+  **The core is told which block the cursor is in, and no key waits for that** (`cursor_told.rs`). Where it is another one
+  than was told last, `next_word_of_the_cursor` gives the request `cursor_in`, once, and each new connection is told anew.
+  It goes before the next request, so before an edit typed after the move, and only while no other answer is awaited. The
+  next request goes right behind it: the replies come in the order of the requests, so the first is to the word. `settled`
+  does not count it, so the window does not wait for it as for an echo. No answer to it is said to the person. A core that
+  does not know the request is told nothing more on that connection.
 
   **What is marked under the cursor is decided on there** (`view/deciding_here.rs`). `keep_here` and `take_back_here` note
   the marks of the lines and the last change of the text as the key is pressed, ask the core for the list, and accept or

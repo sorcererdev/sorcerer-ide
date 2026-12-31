@@ -103,6 +103,14 @@ pub enum Request {
     /// that block out. Where there is none of them to show it is refused as `nothing_to_go_back_to`. Read as JSON:
     /// `{"ask":"shrink_block","document":"main","block":3}`.
     ShrinkBlock { document: String, block: u64 },
+    /// Say which block the cursor of this window is in, `None` where it is in none, as in an empty document. The core uses it
+    /// for one thing: no agent takes that block out. Only a connection that watches `document` may say it; any other is
+    /// refused as `not_shown_there`. Until it is said on a connection, no agent takes any block out of the document. Read as
+    /// JSON: `{"ask":"cursor_in","document":"main","block":3}`.
+    CursorIn {
+        document: String,
+        block: Option<u64>,
+    },
     /// The smallest definition around a byte of a block's text, to ask a person whether it is to go. The text is
     /// named as `WireBlockEdit` names it. Read as JSON:
     /// `{"ask":"definition_at","document":"main","block":1,"version":"f5742195","last_change":0,"byte":44}`.
@@ -791,6 +799,8 @@ pub enum Answer {
     AllBlocksRemoved {
         document: String,
     },
+    /// `CursorIn` was noted.
+    CursorNoted,
     /// `ShrinkBlock` took the block out, and `shown` came back for it, as they are now, in the order of the document,
     /// top first.
     BlockShrunk {

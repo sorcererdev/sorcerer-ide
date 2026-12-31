@@ -13,6 +13,7 @@ use crate::definitions::queries::find::{FindRequest, find};
 use crate::definitions::{FoundLine, FoundRow, IgnoredFiles, Rest, What};
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
 use crate::documents::commands::delete_definition::{DeleteDefinitionRequest, delete_definition};
+use crate::documents::commands::note_cursor::note_cursor;
 use crate::documents::commands::open_document::open_document;
 use crate::documents::commands::redo::redo;
 use crate::documents::commands::remove_all_blocks::remove_all_blocks;
@@ -29,7 +30,8 @@ use crate::documents::queries::nodes_to_add::{NodeToAdd, nodes_to_add};
 use crate::documents::queries::place_in_block::PlaceInBlockRequest;
 use crate::documents::{
     BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought, ByteInFile,
-    DocumentName, DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber, InGroup, Place,
+    CursorOfAWindow, DocumentName, DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber,
+    InGroup, Place, WindowNumber,
 };
 use crate::kernel::hash::Hash;
 use crate::kernel::hex_start::{HexStart, HexStartError};
@@ -258,6 +260,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
         Request::RemoveBlock { document, block } => remove_a_block(protocol, &document, block),
         Request::RemoveAllBlocks { document } => remove_every_block(protocol, &document),
         Request::ShrinkBlock { document, block } => shrink_a_block(protocol, &document, block),
+        Request::CursorIn { document, block } => cursor_noted(protocol, None, &document, block),
         Request::Files => files_to_pick_from(workspace),
         Request::NodesToAdd { document, file } => {
             nodes_of_a_file_to_add(protocol, &document, &file)
@@ -1129,8 +1132,31 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::NoWhy => "no_why",
         DocumentsRefusal::TooManyBlocks { .. } => "too_many_blocks",
         DocumentsRefusal::NoBlocksNamed => "no_blocks_named",
+        DocumentsRefusal::PersonIsIn { .. } => "person_is_in",
+        DocumentsRefusal::CursorNotKnown { .. } => "cursor_not_known",
+        DocumentsRefusal::NotShownThere { .. } => "not_shown_there",
         DocumentsRefusal::Workspace(refusal) => reason_of(refusal),
     }
+}
+
+/// `CursorIn`: the cursor of the window behind a connection noted, where `window` is the number that the connection has as
+/// one. A connection that watches no document has none, and is refused as `not_shown_there`.
+pub(super) fn cursor_noted(
+    protocol: &Protocol,
+    window: Option<WindowNumber>,
+    document: &str,
+    block: Option<u64>,
+) -> Result<Answer, Refused> {
+    let name = document_name(document)?;
+    let cursor = block.map_or(CursorOfAWindow::InNoBlock, |block| {
+        CursorOfAWindow::In(BlockNumber(block))
+    });
+    let noted = match window {
+        Some(window) => note_cursor(&protocol.documents, &name, window, cursor),
+        None => Err(DocumentsRefusal::NotShownThere { name }),
+    };
+    noted.map_err(documents_refusal)?;
+    Ok(Answer::CursorNoted)
 }
 
 fn wire_document(protocol: &Protocol, now: DocumentNow) -> WireDocument {

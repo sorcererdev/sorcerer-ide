@@ -52,6 +52,13 @@ pub enum DocumentsRefusal {
     TooManyBlocks { most: usize },
     /// An agent named no block in its call.
     NoBlocksNamed,
+    /// An agent is not to take `block` out: the cursor of a person is in it.
+    PersonIsIn { block: BlockNumber },
+    /// An agent is not to take `block` out: a window shows the document and has not told where its cursor is, which may be
+    /// in it.
+    CursorNotKnown { block: BlockNumber },
+    /// A cursor was noted for a window that does not show the document `name`.
+    NotShownThere { name: DocumentName },
     /// The workspace refused to read the node or its file, such as `NodeChanged` for a node
     /// that changed since it was read.
     Workspace(Refusal),
@@ -101,6 +108,17 @@ impl DocumentsRefusal {
                 format!("one call names {most} blocks at most.")
             }
             DocumentsRefusal::NoBlocksNamed => "the call names no block.".to_string(),
+            DocumentsRefusal::PersonIsIn { block } => {
+                format!("a person's cursor is in block {block}.")
+            }
+            DocumentsRefusal::CursorNotKnown { block } => {
+                format!(
+                    "a person's cursor may be in block {block}: a window has not told where it is."
+                )
+            }
+            DocumentsRefusal::NotShownThere { name } => {
+                format!("this connection watches no document {name}.")
+            }
             DocumentsRefusal::Workspace(refusal) => refusal.text(),
         }
     }

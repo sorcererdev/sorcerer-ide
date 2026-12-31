@@ -34,9 +34,9 @@ use sorcerer_ide::protocol::messages::{Answer, LinkError, Message, Reply, Reques
 use sorcerer_ide::workspace::main::Workspace;
 use support::watched_core::{
     WatchedCore, all_until_closed, assert_a_client_can_close_its_connection,
-    assert_an_added_block_reaches_every_watcher, assert_closed_watchers_can_watch_again,
-    assert_each_reply_came_before_its_push, changes_of_1_kib, next, next_ones,
-    read_while_typing_200_edits, summary, typed_at,
+    assert_a_connection_holds_the_block_of_its_cursor, assert_an_added_block_reaches_every_watcher,
+    assert_closed_watchers_can_watch_again, assert_each_reply_came_before_its_push,
+    changes_of_1_kib, next, next_ones, read_while_typing_200_edits, summary, typed_at,
 };
 use support::{A_PATH, NOW_COMMENTED, VERSION_A};
 use tempfile::TempDir;
@@ -651,6 +651,12 @@ fn closed_watchers_can_watch_again_over_the_socket() {
 fn a_client_can_close_its_connection_over_the_socket() {
     let dir = repository();
     assert_a_client_can_close_its_connection(&watched_core_on(&dir));
+}
+
+#[test]
+fn a_connection_holds_the_block_of_its_cursor_over_the_socket() {
+    let dir = repository();
+    assert_a_connection_holds_the_block_of_its_cursor(&watched_core_on(&dir));
 }
 
 #[test]

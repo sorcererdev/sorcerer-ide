@@ -312,6 +312,15 @@ impl Buffers {
         self.view_of_mut(buffer)?.next_request()
     }
 
+    /// The word of where the cursor of `buffer` is, as [`View::next_word_of_the_cursor`] has it. It goes on the link of
+    /// `buffer`, before the next request.
+    pub fn next_word_of_the_cursor(&mut self, buffer: Buffer) -> Option<Request> {
+        if !self.is_wanted(buffer) {
+            return None;
+        }
+        self.view_of_mut(buffer)?.next_word_of_the_cursor()
+    }
+
     /// Whether the view of `buffer` has nothing to send and awaits no reply.
     pub fn settled(&self, buffer: Buffer) -> bool {
         !self.is_wanted(buffer) || self.view_of(buffer).is_none_or(View::settled)

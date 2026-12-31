@@ -8,10 +8,13 @@ use sorcerer_ide::agents::main::{Agents, TestPrograms};
 use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::documents::commands::add_blocks::{AddBlocksRequest, AddedOrNot, add_blocks};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::remove_blocks::{
+    RemoveBlocksRequest, RemovedOrNot, remove_blocks,
+};
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::{
-    AgentNamed, BlockChange, BlockEdit, BlockNumber, DocumentEvent, DocumentName, FindingNumber,
-    Place,
+    AgentNamed, BlockChange, BlockEdit, BlockNumber, DocumentEvent, DocumentName, DocumentsRefusal,
+    FindingNumber, Place,
 };
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
@@ -36,7 +39,7 @@ use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
 use sorcerer_ide::workspace::{Author, ChangeNumber, Event};
 
 use super::definitions_over::definitions_over;
-use super::document_core::block_to_add;
+use super::document_core::{block_to_add, first_agent};
 use super::review_over::review_over;
 use super::tasks_over::tasks_over;
 use super::{A_PATH, VERSION_A};
@@ -189,6 +192,16 @@ impl WatchedCore {
         };
         let answers = add_blocks(&self.documents, &request).unwrap();
         assert!(matches!(answers[..], [AddedOrNot::Added(_)]), "{answers:?}");
+    }
+
+    /// An agent asks for `block` to be taken out of `main`. Nothing passes that on yet.
+    pub fn agent_takes_out(&self, block: u64) -> Vec<RemovedOrNot> {
+        let request = RemoveBlocksRequest {
+            document: DocumentName::main(),
+            agent: first_agent(),
+            blocks: vec![BlockNumber(block)],
+        };
+        remove_blocks(&self.documents, &request).unwrap()
     }
 
     fn whole_file(&self) -> WireNode {
@@ -388,6 +401,43 @@ pub fn assert_a_client_can_close_its_connection(core: &WatchedCore) {
     assert_eq!(waited, Err(LinkError::NoCore));
     assert_eq!(asked, Err(LinkError::NoCore));
     assert!(matches!(again, Ok(Reply::Ok(Answer::Document(_)))));
+}
+
+/// Has a client that watches say where its cursor is, and checks that this holds for its connection: no agent takes the
+/// block out, nor any before the client has said it, until the connection has ended.
+pub fn assert_a_connection_holds_the_block_of_its_cursor(core: &WatchedCore) {
+    let refused = |refusal| [RemovedOrNot::Refused(refusal)];
+    let block = BlockNumber(1);
+    core.while_serving(|| {
+        core.add_version_a("main");
+        let watched = core.watching("main");
+        let not_known = refused(DocumentsRefusal::CursorNotKnown { block });
+        assert_eq!(core.agent_takes_out(1), not_known);
+
+        ask(&watched, &cursor_in(Some(1))).unwrap();
+
+        assert_eq!(
+            next(&watched),
+            Message::Reply(Reply::Ok(Answer::CursorNoted))
+        );
+        let person_is_in = refused(DocumentsRefusal::PersonIsIn { block });
+        assert_eq!(core.agent_takes_out(1), person_is_in);
+    });
+
+    let answers = core.agent_takes_out(1);
+
+    assert!(
+        matches!(answers[..], [RemovedOrNot::Removed { .. }]),
+        "{answers:?}"
+    );
+}
+
+/// The request that says which block of `main` the cursor is in.
+pub fn cursor_in(block: Option<u64>) -> Request {
+    Request::CursorIn {
+        document: "main".to_string(),
+        block,
+    }
 }
 
 /// `count` events for the document `main`, each a change of block 1 with 1 KiB of text, with the

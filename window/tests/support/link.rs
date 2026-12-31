@@ -107,6 +107,17 @@ impl TestLink {
             .filter(|request| matches!(request, Request::LookAtTheDisk))
             .count()
     }
+
+    /// How many edits were asked for before the core was told, for the first time, which block the cursor is in. `None` where
+    /// it was not told.
+    pub fn edits_before_the_word_of_the_cursor(&self) -> Option<usize> {
+        let asked = self.asked.lock().unwrap();
+        let word = asked
+            .iter()
+            .position(|request| matches!(request, Request::CursorIn { .. }))?;
+        let is_an_edit = |request: &&Request| matches!(request, Request::TypeInBlocks { .. });
+        Some(asked[..word].iter().filter(is_an_edit).count())
+    }
 }
 
 impl CoreLink for TestLink {

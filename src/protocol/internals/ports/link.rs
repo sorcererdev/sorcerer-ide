@@ -69,10 +69,21 @@ pub trait Watching: Send + Sync {
 
 /// The core's end of the link while it listens. Dropping it ends the listening.
 pub trait RequestListener: Send + Sync {
-    /// Takes requests and sends back what `answer` gives, until it has answered one whose reply
+    /// Takes requests and sends back what is answered, until it has answered one whose reply
     /// ends serving. Returns `Ok(())` then, once every connection it took has ended, a watching
-    /// one included. Requests may be answered at the same time, each on a thread of its own.
+    /// one included. Requests of different connections may be answered at the same time, each on a thread of its own.
+    ///
+    /// `meet` is called once for each connection, and what it gives answers every request of that connection. It is
+    /// dropped once the connection has ended, whichever end closed it.
     ///
     /// A client that does not read delays the return by 2 seconds at most.
-    fn serve(&self, answer: &(dyn Fn(Request) -> Reply + Sync)) -> Result<(), LinkError>;
+    fn serve<'a>(
+        &self,
+        meet: &(dyn Fn() -> Box<dyn OneClient + 'a> + Sync),
+    ) -> Result<(), LinkError>;
+}
+
+/// What answers the requests of one connection.
+pub trait OneClient {
+    fn answer(&self, request: Request) -> Reply;
 }

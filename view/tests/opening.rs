@@ -68,6 +68,7 @@ fn kinds_of(messages: &[Message]) -> Vec<&'static str> {
         Message::Reply(Reply::Ok(Answer::Document(_))) => "the document",
         Message::Reply(Reply::Ok(Answer::Nodes(_))) => "the nodes",
         Message::Reply(Reply::Ok(Answer::BlockAdded { .. })) => "the block",
+        Message::Reply(Reply::Ok(Answer::CursorNoted)) => "the note of the cursor",
         other => panic!("no message of the opening: {other:?}"),
     };
     messages.iter().map(kind_of).collect()
@@ -335,7 +336,8 @@ fn settling_takes_a_push_between_two_replies() {
             "the nodes",
             "the block",
             "a push",
-            "the document"
+            "the document",
+            "the note of the cursor"
         ]
     );
     assert!(view.settled());

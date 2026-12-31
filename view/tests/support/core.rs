@@ -168,17 +168,23 @@ impl TestCore {
 
     /// Has the same agent take `block` out of `main`, and tells of it.
     pub fn agent_takes_out_the_block(&self, block: BlockNumber) {
+        let answers = self.agent_asks_to_take_out(block);
+        assert!(
+            matches!(answers[..], [RemovedOrNot::Removed { .. }]),
+            "{answers:?}"
+        );
+    }
+
+    /// The same, for a block that the core may refuse to take out.
+    pub fn agent_asks_to_take_out(&self, block: BlockNumber) -> Vec<RemovedOrNot> {
         let request = RemoveBlocksRequest {
             document: DocumentName::main(),
             agent: the_agent(),
             blocks: vec![block],
         };
         let answers = remove_blocks(&self.documents, &request).unwrap();
-        assert!(
-            matches!(answers[..], [RemovedOrNot::Removed { .. }]),
-            "{answers:?}"
-        );
         pass_told_on(&self.protocol);
+        answers
     }
 
     /// Reads what is other in the repository than when it was last read, on this thread, and tells every link that

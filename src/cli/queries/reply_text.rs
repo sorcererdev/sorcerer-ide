@@ -124,6 +124,7 @@ fn answer_text(answer: &Answer) -> String {
         } => block_added_text(block, *was_there),
         Answer::BlockRemoved { document, block } => block_removed_text(document, *block),
         Answer::AllBlocksRemoved { document } => format!("removed every block of {document}"),
+        Answer::CursorNoted => "noted where the cursor is".to_string(),
         Answer::BlockShrunk { document, shown } => block_shrunk_text(document, shown),
         Answer::Files(files) => files.join("\n"),
         Answer::NodesToAdd(nodes) => nodes_to_add_text(nodes),

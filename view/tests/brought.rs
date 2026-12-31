@@ -295,16 +295,17 @@ fn u_right_after_takes_out_what_the_agent_brought_and_the_next_one_what_was_type
     assert!(!desk.view.blocks()[0].text.starts_with('a'));
 }
 
-/// The group of what was typed was closed as its block went, so the letters after that are an undo of their own.
+/// The group of what was typed was closed as its block went, so the letters after that are an undo of their own. The cursor
+/// had gone to the other block: the core keeps the one that it is in.
 #[test]
 fn what_was_typed_before_and_after_a_block_was_taken_out_comes_back_in_two_steps() {
     let mut desk = Desk::on_nodes(&[AT, NOW]);
     let start = texts(&desk);
-    desk.press("i a b");
+    desk.press("i a b escape j j j j 0");
     let typed = texts(&desk);
     desk.core.agent_takes_out_the_block(BlockNumber(1));
     desk.take_pushes_until_blocks(1);
-    desk.press("c d escape");
+    desk.press("i c d escape");
     let typed_on = texts(&desk);
     assert!(typed_on[0].contains("cdfn now"), "{typed_on:?}");
 

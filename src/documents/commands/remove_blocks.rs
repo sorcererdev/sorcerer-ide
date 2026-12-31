@@ -7,6 +7,7 @@ use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::commands::remove_block::without_one;
 use crate::documents::internals::domain::block::BlockNumber;
 use crate::documents::internals::domain::brought::AgentNamed;
+use crate::documents::internals::domain::cursors::CursorsOfWindows;
 use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::held_documents::Changed;
@@ -45,16 +46,22 @@ pub enum RemovedOrNot {
 ///
 /// The whole call is refused as `add_blocks` is.
 ///
-/// No tool calls this yet: where the block with the person's cursor went, the keys they press would go into other code,
-/// and the core does not know where the cursor is.
+/// A block that the cursor of a window is in stays, refused for itself as `PersonIsIn`: see `note_cursor`. While a window
+/// that shows the document has not told where its cursor is, each block is refused as `CursorNotKnown`: as far as is
+/// known, the cursor may be there. Only a person takes such a block out.
+///
+/// No tool calls this yet. The word of a cursor can be behind: it may have come into block 2 a moment ago, and the core
+/// does not know it yet. The block would go then, and the keys that the person presses next go into other code.
 pub fn remove_blocks(
     documents: &Documents,
     request: &RemoveBlocksRequest,
 ) -> Result<Vec<RemovedOrNot>, DocumentsRefusal> {
     refuse_none_and_too_many(request.blocks.len())?;
-    let answers = documents.held.change(&request.document, |held| {
-        Ok(without_those_shown(documents, held, request))
-    })?;
+    let answers = documents
+        .held
+        .change_beside_the_cursors(&request.document, |held, cursors| {
+            Ok(without_those_shown(documents, held, cursors, request))
+        })?;
     keep_documents(documents);
     Ok(answers)
 }
@@ -63,6 +70,7 @@ pub fn remove_blocks(
 fn without_those_shown(
     documents: &Documents,
     held: &Document,
+    cursors: &CursorsOfWindows,
     request: &RemoveBlocksRequest,
 ) -> Changed<Vec<RemovedOrNot>> {
     let start = Changed {
@@ -72,7 +80,10 @@ fn without_those_shown(
     };
     let without = each_once(&request.blocks)
         .into_iter()
-        .fold(start, |so_far, block| so_far.without(documents, block));
+        .fold(start, |so_far, block| {
+            let may_go = cursors.let_go_of(&request.document, block);
+            so_far.without(documents, block, may_go)
+        });
     let gone: Vec<BlockNumber> = without.outcome.iter().filter_map(removed).collect();
     if gone.is_empty() {
         return without;
@@ -88,9 +99,16 @@ fn without_those_shown(
 }
 
 impl Changed<Vec<RemovedOrNot>> {
-    fn without(mut self, documents: &Documents, block: BlockNumber) -> Self {
+    /// Takes `block` out too, unless it is not shown, or `may_go` refuses it because of a person's cursor.
+    fn without(
+        mut self,
+        documents: &Documents,
+        block: BlockNumber,
+        may_go: Result<(), DocumentsRefusal>,
+    ) -> Self {
         let shown_in = self.document.block(block).map(|it| it.file().clone());
         let taken_out = shown_in.and_then(|file| {
+            may_go?;
             let without = without_one(documents, self.document.clone(), block)?;
             Ok((without, file))
         });

@@ -8,6 +8,7 @@ pub mod columns;
 pub mod composition;
 pub mod context;
 pub mod copy;
+pub mod cursor_told;
 pub mod effect;
 pub mod exchange;
 pub mod finding;

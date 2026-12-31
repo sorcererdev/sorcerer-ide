@@ -211,6 +211,7 @@ fn another_link_takes_the_place_of_a_closed_one(cx: &mut TestAppContext) {
         "main  1 block"
     );
     assert_eq!(second.texts_typed(), ["y"]);
+    assert_eq!(second.edits_before_the_word_of_the_cursor(), Some(0));
     assert!(first.texts_typed().is_empty());
 }
 

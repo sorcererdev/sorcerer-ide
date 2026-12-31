@@ -3,15 +3,20 @@
 
 mod support;
 
-use sorcerer_ide::documents::AgentNamed;
+use sorcerer_ide::documents::commands::remove_blocks::RemovedOrNot;
+use sorcerer_ide::documents::{AgentNamed, BlockNumber, DocumentsRefusal};
 use sorcerer_ide::protocol::commands::answer::answer;
+use sorcerer_ide::protocol::commands::ask::ask;
 use sorcerer_ide::protocol::commands::pass_told_on::pass_told_on;
+use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireBlock, WireBrought,
 };
 use support::document_core::first_agent;
 use support::task_core::{connects, says, ticket_of};
-use support::watched_core::{WatchedCore, next};
+use support::watched_core::{
+    WatchedCore, assert_a_connection_holds_the_block_of_its_cursor, cursor_in, next,
+};
 use support::{A_PATH, VERSION_A};
 
 const NOTES: &str = "notes.txt";
@@ -194,4 +199,67 @@ fn a_reply_and_a_list_of_an_older_core_are_read() {
         next_list(serde_json::from_str(list).unwrap()),
         (vec![], None)
     );
+}
+
+// Where the cursor of a window is
+
+#[test]
+fn a_connection_holds_the_block_of_its_cursor() {
+    assert_a_connection_holds_the_block_of_its_cursor(&WatchedCore::in_memory());
+}
+
+/// The one that connects again may have its cursor anywhere, until it says where.
+#[test]
+fn a_closed_connection_holds_nothing_and_a_new_one_has_told_nothing() {
+    let core = WatchedCore::in_memory();
+    core.while_serving(|| {
+        core.add_version_a("main");
+        let first = core.watching("main");
+        ask(&first, &cursor_in(Some(1))).unwrap();
+        next(&first);
+        drop(first);
+
+        let second = core.watching("main");
+
+        let block = BlockNumber(1);
+        let not_known = RemovedOrNot::Refused(DocumentsRefusal::CursorNotKnown { block });
+        assert_eq!(core.agent_takes_out(1), [not_known]);
+        ask(&second, &cursor_in(None)).unwrap();
+        next(&second);
+        core.agent_takes_out(1);
+        assert!(blocks(&core).is_empty());
+    });
+}
+
+#[test]
+fn only_a_connection_that_watches_the_document_has_a_cursor_in_it() {
+    let core = WatchedCore::in_memory();
+    core.while_serving(|| {
+        let of_the_notes = core.watching("notes");
+        ask(&of_the_notes, &cursor_in(Some(1))).unwrap();
+
+        let refused = [
+            next(&of_the_notes),
+            Message::Reply(send(&core.protocol, &cursor_in(Some(1))).unwrap()),
+        ];
+
+        for reply in refused {
+            let Message::Reply(Reply::Refused(refusal)) = reply else {
+                panic!("expected a refusal, got {reply:?}");
+            };
+            assert_eq!(refusal.reason, "not_shown_there");
+        }
+    });
+}
+
+#[test]
+fn the_word_of_a_cursor_on_the_wire() {
+    let in_a_block = r#"{"ask":"cursor_in","document":"main","block":3}"#;
+    let in_none = r#"{"ask":"cursor_in","document":"main","block":null}"#;
+
+    for (line, block) in [(in_a_block, Some(3)), (in_none, None)] {
+        assert_eq!(serde_json::to_string(&cursor_in(block)).unwrap(), line);
+        let read: Request = serde_json::from_str(line).unwrap();
+        assert_eq!(read, cursor_in(block));
+    }
 }

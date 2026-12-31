@@ -4,11 +4,15 @@
 mod support;
 
 use sorcerer_ide::documents::commands::add_blocks::{AddedOrNot, MOST_BLOCKS_IN_A_CALL};
+use sorcerer_ide::documents::commands::close_window::close_window;
 use sorcerer_ide::documents::commands::end_told::end_told;
+use sorcerer_ide::documents::commands::note_cursor::note_cursor;
+use sorcerer_ide::documents::commands::open_window::open_window;
 use sorcerer_ide::documents::commands::remove_blocks::RemovedOrNot;
 use sorcerer_ide::documents::commands::wait_for_told::wait_for_told;
 use sorcerer_ide::documents::{
-    BlockNow, BlockNumber, DocumentEvent, DocumentsRefusal, GroupNumber, InGroup, WasCut, Why,
+    BlockNow, BlockNumber, CursorOfAWindow, DocumentEvent, DocumentName, DocumentsRefusal,
+    GroupNumber, InGroup, WasCut, Why, WindowNumber,
 };
 use sorcerer_ide::workspace::Refusal;
 use sorcerer_ide::workspace::commands::open_whole_file::open_whole_file;
@@ -540,6 +544,125 @@ fn a_number_that_is_not_shown_is_refused_for_itself() {
     core.undo();
     core.agent_takes_out(&[9]);
     nothing_to_undo(&core);
+}
+
+// Where a person's cursor is
+
+/// A window that shows `main`, with its cursor in `block`.
+fn window_in(core: &Core, block: u64) -> WindowNumber {
+    let window = open_window(&core.documents, &DocumentName::main());
+    goes_to(core, window, CursorOfAWindow::In(BlockNumber(block)));
+    window
+}
+
+fn goes_to(core: &Core, window: WindowNumber, cursor: CursorOfAWindow) {
+    note_cursor(&core.documents, &DocumentName::main(), window, cursor).unwrap();
+}
+
+fn person_is_in(block: u64) -> RemovedOrNot {
+    let block = BlockNumber(block);
+    RemovedOrNot::Refused(DocumentsRefusal::PersonIsIn { block })
+}
+
+fn cursor_not_known(block: u64) -> RemovedOrNot {
+    let block = BlockNumber(block);
+    RemovedOrNot::Refused(DocumentsRefusal::CursorNotKnown { block })
+}
+
+#[test]
+fn the_block_of_a_person_s_cursor_stays_and_the_others_go() {
+    let core = Core::with_at_and_now();
+    let window = window_in(&core, 2);
+
+    let answers = core.agent_takes_out(&[1, 2]);
+
+    assert_eq!(answers[1], person_is_in(2));
+    assert_eq!(core.order(), [2]);
+    goes_to(&core, window, CursorOfAWindow::InNoBlock);
+    core.agent_takes_out(&[2]);
+    assert!(core.blocks().is_empty());
+    assert_turned(&core.undo(), &[1, 2], &[]);
+}
+
+#[test]
+fn no_block_goes_while_a_window_has_not_told_where_its_cursor_is() {
+    let core = Core::with_at_and_now();
+    let told = window_in(&core, 2);
+    let connected_just_now = open_window(&core.documents, &DocumentName::main());
+
+    let answers = core.agent_takes_out(&[1, 2, 9]);
+
+    let block = BlockNumber(9);
+    let no_such_block = RemovedOrNot::Refused(DocumentsRefusal::NoSuchBlock { block });
+    assert_eq!(
+        answers,
+        [cursor_not_known(1), person_is_in(2), no_such_block]
+    );
+    close_window(&core.documents, told);
+    assert_eq!(core.agent_takes_out(&[2]), [cursor_not_known(2)]);
+    close_window(&core.documents, connected_just_now);
+    core.agent_takes_out(&[1, 2]);
+    assert!(core.blocks().is_empty());
+}
+
+#[test]
+fn each_of_two_windows_holds_the_block_of_its_cursor() {
+    let core = Core::with_at_and_now();
+    let first = window_in(&core, 1);
+    window_in(&core, 2);
+
+    let answers = core.agent_takes_out(&[1, 2]);
+
+    assert_eq!(answers, [person_is_in(1), person_is_in(2)]);
+    close_window(&core.documents, first);
+    core.agent_takes_out(&[1, 2]);
+    assert_eq!(core.order(), [2]);
+}
+
+#[test]
+fn a_window_on_another_document_holds_nothing_in_this_one() {
+    let core = Core::with_at_and_now();
+    let notes = DocumentName::new("notes").unwrap();
+    let window = open_window(&core.documents, &notes);
+
+    let main = DocumentName::main();
+    let cursor = CursorOfAWindow::In(BlockNumber(1));
+    let refused = note_cursor(&core.documents, &main, window, cursor);
+
+    let not_shown = DocumentsRefusal::NotShownThere { name: main };
+    assert_eq!(refused, Err(not_shown));
+    core.agent_takes_out(&[1, 2]);
+    assert!(core.blocks().is_empty());
+}
+
+#[test]
+fn a_person_takes_out_the_block_of_any_cursor() {
+    let core = Core::with_at_and_now();
+    window_in(&core, 1);
+    open_window(&core.documents, &DocumentName::main());
+
+    core.take_out(1);
+
+    assert_eq!(core.order(), [2]);
+    core.take_all_out();
+    assert!(core.blocks().is_empty());
+}
+
+#[test]
+fn what_was_typed_is_undone_after_an_agent_took_the_block_out_that_the_cursor_left() {
+    let core = Core::with_at_and_now();
+    let before = core.text(A_PATH);
+    let window = window_in(&core, 1);
+    core.type_in(1, 0..0, "    // Why.\n");
+    goes_to(&core, window, CursorOfAWindow::In(BlockNumber(2)));
+
+    core.agent_takes_out(&[1]);
+
+    assert!(core.text(A_PATH).contains("// Why."));
+    assert_turned(&core.undo(), &[1], &[]);
+    assert!(core.block(1).text.starts_with("    // Why.\n"));
+    core.undo();
+    assert_eq!(core.text(A_PATH), before);
 }
 
 #[test]

@@ -497,7 +497,8 @@ fn at_the_brace_of_now(desk: Desk) -> Desk {
 
 fn send_or_take(desk: &mut Desk, chance: &mut Chance) {
     if chance.is_one_in(2) {
-        if let Some(request) = desk.view.next_request() {
+        let word = desk.view.next_word_of_the_cursor();
+        for request in word.into_iter().chain(desk.view.next_request()) {
             desk.link.ask(&request).unwrap();
         }
     } else if let Some(message) = desk.link.next(Some(Instant::now())).unwrap() {

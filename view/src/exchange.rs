@@ -361,6 +361,11 @@ impl Exchange {
             && self.reading != Reading::Needed
     }
 
+    /// Whether an answer is awaited, or has come and waits for a list.
+    pub(crate) fn awaits_an_answer(&self) -> bool {
+        self.awaited.is_some()
+    }
+
     /// An answer has come: what it is to. `None` when none was awaited.
     pub(crate) fn answered(&mut self) -> Option<Asked> {
         self.awaited.take()

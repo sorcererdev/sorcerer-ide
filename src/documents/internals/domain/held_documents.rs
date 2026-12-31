@@ -7,6 +7,8 @@ use crate::kernel::hash::Version;
 use crate::workspace::{Author, ChangeMade, FilePath};
 
 use super::block::Block;
+
+use super::cursors::{CursorOfAWindow, CursorsOfWindows, WindowNumber};
 use super::document::Document;
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
@@ -42,6 +44,8 @@ struct Held {
     documents: BTreeMap<DocumentName, Document>,
     /// What nobody was told of yet, oldest first.
     to_tell: Vec<DocumentEvent>,
+    /// The windows that show a document, and what each told of its cursor.
+    cursors: CursorsOfWindows,
     /// Whether nobody is to wait for the line any more.
     waiting_ended: bool,
 }
@@ -122,18 +126,51 @@ impl HeldDocuments {
         name: &DocumentName,
         change: impl FnOnce(&Document) -> Result<Changed<T>, DocumentsRefusal>,
     ) -> Result<T, DocumentsRefusal> {
+        self.change_beside_the_cursors(name, |document, _| change(document))
+    }
+
+    /// The same for a change that depends on where the cursors of the windows are. None of them is noted anew while it
+    /// runs.
+    pub fn change_beside_the_cursors<T>(
+        &self,
+        name: &DocumentName,
+        change: impl FnOnce(&Document, &CursorsOfWindows) -> Result<Changed<T>, DocumentsRefusal>,
+    ) -> Result<T, DocumentsRefusal> {
         let mut held = self.locked();
         let Held {
-            documents, to_tell, ..
+            documents,
+            to_tell,
+            cursors,
+            ..
         } = &mut *held;
         let document = documents
             .get_mut(name)
             .ok_or_else(|| no_such_document(name))?;
-        let changed = change(document)?;
+        let changed = change(document, cursors)?;
         *document = changed.document;
         put_in_line(document, changed.tells, to_tell);
         self.line_changed.notify_all();
         Ok(changed.outcome)
+    }
+
+    /// A window shows the document `name` from now on, and has not told where its cursor is. This gives its number.
+    pub fn open_window(&self, name: &DocumentName) -> WindowNumber {
+        self.locked().cursors.open(name.clone())
+    }
+
+    /// The cursor of `window` is at `cursor` in the document `name`, as [`CursorsOfWindows::note`] has it.
+    pub fn note_cursor(
+        &self,
+        window: WindowNumber,
+        name: &DocumentName,
+        cursor: CursorOfAWindow,
+    ) -> Result<(), DocumentsRefusal> {
+        self.locked().cursors.note(window, name, cursor)
+    }
+
+    /// `window` is gone.
+    pub fn close_window(&self, window: WindowNumber) {
+        self.locked().cursors.close(window);
     }
 
     /// Has `make` change files for the document `name`, which it does whole or refuses to do, and then
