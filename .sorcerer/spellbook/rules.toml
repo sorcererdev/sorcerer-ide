@@ -205,6 +205,29 @@ message  = "a mod.rs holds only mod and use lines; move this to a file named for
 severity = "error"
 why      = "mod.rs shows the tree, named files show the work"
 
+# The history's words become Leyline's in one place. Two rules, one per place: a rule's `files` takes one glob string.
+[rules.leyline-only-in-the-historys-adapters]
+files    = "src/**.rs"
+exclude  = ["src/history/internals/adapters/**"]
+match    = { any = [
+  { kind = "use_declaration", regex = "\\bsorcerer_leyline\\w*" },
+  { kind = "scoped_identifier", regex = "\\bsorcerer_leyline\\w*" },
+] }
+message  = "only the history's adapters name Leyline"
+severity = "error"
+why      = "docs/architecture.md, The history"
+
+[rules.leyline-only-in-one-file-of-the-tests]
+files    = "tests/**.rs"
+exclude  = ["tests/support/kept_record.rs"]
+match    = { any = [
+  { kind = "use_declaration", regex = "\\bsorcerer_leyline\\w*" },
+  { kind = "scoped_identifier", regex = "\\bsorcerer_leyline\\w*" },
+] }
+message  = "the tests read a record through tests/support/kept_record.rs"
+severity = "error"
+why      = "docs/architecture.md, The history"
+
 [rules.lib-rs-declarations-only]
 files    = "src/lib.rs"
 query    = """

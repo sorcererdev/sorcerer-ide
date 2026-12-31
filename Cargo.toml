@@ -25,6 +25,7 @@ notify = "8.2.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 similar = "3.3.0"
+sorcerer-leyline-record = { git = "https://github.com/sorcererdev/leyline", rev = "f176282bb9dcc6abeb604a492a57829042d1ecf5" }
 tree-sitter = "0.27"
 tree-sitter-json = "0.24.8"
 tree-sitter-md = "0.5.4"

@@ -20,11 +20,18 @@ use sorcerer_ide::tasks::ToolsOfTasks;
 use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::workspace::main::Workspace;
 
+#[path = "../../tests/support/the_program.rs"]
+mod the_program;
+
+use the_program::the_program;
+
 /// The program, serving a repository in a temporary folder. It is ended when this is dropped, and the folder goes with it.
 pub struct RunningCore {
     process: Child,
     /// The repository, and in it the folder of the core's sockets.
     folder: TempDir,
+    /// Where it keeps its histories, outside the repository, which it watches.
+    _histories: TempDir,
 }
 
 impl RunningCore {
@@ -33,7 +40,8 @@ impl RunningCore {
         std::fs::create_dir(&runtime).expect("a new folder");
         std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700))
             .expect("a folder of our own");
-        let mut process = Command::new(env!("CARGO_BIN_EXE_sorcerer-ide"))
+        let histories = TempDir::new().expect("a temporary folder");
+        let mut process = the_program(histories.path())
             .arg("serve")
             .current_dir(repository.path())
             .env("XDG_RUNTIME_DIR", &runtime)
@@ -44,6 +52,7 @@ impl RunningCore {
         RunningCore {
             process,
             folder: repository,
+            _histories: histories,
         }
     }
 

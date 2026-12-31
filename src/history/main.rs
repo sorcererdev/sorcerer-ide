@@ -1,14 +1,18 @@
-//! Builds the history feature, so far with in-memory doubles for tests alone: the store that keeps the history for good
-//! comes with its adapter, and `History::real` with it.
+//! Builds the history feature: with its real adapters for the running core, whose store keeps the history for good, and
+//! with in-memory doubles for tests.
 //!
 //! [`History`] is the feature as its commands and queries take it, as their first argument: the workspace whose events it
 //! follows, the agents that know who a session is, what goes in line next, and the line. This is the only file of the
 //! feature that names an adapter.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::agents::main::Agents;
+use crate::history::internals::adapters::git_person::GitPerson;
+use crate::history::internals::adapters::histories_folder::HistoriesFolder;
 use crate::history::internals::adapters::in_memory_versions::{InMemoryVersions, Trouble};
+use crate::history::internals::adapters::leyline_versions::LeylineVersions;
 use crate::history::internals::adapters::person_of_a_test::PersonOfATest;
 use crate::history::internals::domain::change_to_keep::{PersonNamed, ReadyChange};
 use crate::history::internals::domain::draft::Draft;
@@ -16,6 +20,8 @@ use crate::history::internals::domain::shared_line::SharedLine;
 use crate::history::internals::ports::committing_person::CommittingPerson;
 use crate::history::internals::ports::version_store::VersionStore;
 use crate::platform::adapters::counted_random_bytes::CountedRandomBytes;
+use crate::platform::adapters::system_clock::SystemClock;
+use crate::platform::adapters::system_random_bytes::SystemRandomBytes;
 use crate::platform::ports::clock::Clock;
 use crate::platform::ports::random_bytes::RandomBytes;
 use crate::workspace::main::Workspace;
@@ -27,7 +33,7 @@ pub struct History {
     pub(super) agents: Arc<Agents>,
     draft: Mutex<Draft>,
     pub(super) line: SharedLine,
-    // The ports, each filled by `in_memory` below.
+    // The ports, each filled below.
     pub(super) versions: Arc<dyn VersionStore>,
     pub(super) person: Arc<dyn CommittingPerson>,
     pub(super) clock: Arc<dyn Clock>,
@@ -35,6 +41,26 @@ pub struct History {
 }
 
 impl History {
+    /// The feature as the running core uses it, for the repository at `root`. Its record is in the folder that the variable
+    /// `SORCERER_HISTORIES` names, or in the person's own folder where that is not set. Nothing is read or made on the disk
+    /// before the first change is recorded, so a client that never records leaves nothing behind.
+    ///
+    /// No test calls it: it would write in the person's own folder. `keeping_in` is for them.
+    pub fn real(workspace: Arc<Workspace>, agents: Arc<Agents>, root: &Path) -> History {
+        let histories = HistoriesFolder::OfTheEnvironment;
+        History {
+            workspace,
+            agents,
+            draft: Mutex::default(),
+            line: SharedLine::default(),
+            // Each port's real adapter.
+            versions: Arc::new(LeylineVersions::of_the_repository_at(root, histories)),
+            person: Arc::new(GitPerson::of_the_repository_at(root)),
+            clock: Arc::new(SystemClock),
+            random: Arc::new(SystemRandomBytes),
+        }
+    }
+
     /// The feature as a test uses it: over the given workspace and agents, which are themselves in memory, with a store and
     /// a person that the test has in its hand. The first change gets the id 1, the next one 2, and so on.
     pub fn in_memory(
@@ -56,6 +82,31 @@ impl History {
             random: Arc::new(CountedRandomBytes::default()),
         };
         (history, versions, person)
+    }
+
+    /// The same with the real store, whose records are in `histories`, for a test over a temporary folder: `root` is the
+    /// repository's.
+    pub fn keeping_in(
+        histories: &Path,
+        root: &Path,
+        workspace: Arc<Workspace>,
+        agents: Arc<Agents>,
+        clock: Arc<dyn Clock>,
+    ) -> (History, TestPerson) {
+        let person = TestPerson::default();
+        let histories = HistoriesFolder::At(histories.to_path_buf());
+        let history = History {
+            workspace,
+            agents,
+            draft: Mutex::default(),
+            line: SharedLine::default(),
+            versions: Arc::new(LeylineVersions::of_the_repository_at(root, histories)),
+            person: Arc::clone(&person.0) as Arc<_>,
+            clock,
+            // Two of them can keep in one record, so no two changes may have one id.
+            random: Arc::new(SystemRandomBytes),
+        };
+        (history, person)
     }
 
     /// The draft, locked. Whoever has a change of it puts that in line before letting go, so the line has the order of the

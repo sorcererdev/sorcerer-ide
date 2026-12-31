@@ -13,3 +13,4 @@ pub use internals::domain::change_to_keep::{
     By, ChangeInLine, FileOfAChange, How, PersonNamed, ReadyChange, WasThere,
 };
 pub use internals::domain::line::{IsKept, MOST_IN_LINE};
+pub use internals::domain::shared_line::TRIED_AFTER_THE_END;

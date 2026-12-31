@@ -7,7 +7,7 @@ use super::change_to_keep::ChangeInLine;
 use super::line::Line;
 
 /// How long the changes in line are still tried once nothing more comes.
-const TRIED_AFTER_THE_END: Duration = Duration::from_secs(5);
+pub const TRIED_AFTER_THE_END: Duration = Duration::from_secs(5);
 
 /// The line, shared by two threads. Its lock is the last one taken: nothing that is done while holding it calls another
 /// feature or a port.

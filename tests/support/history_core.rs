@@ -1,5 +1,6 @@
 //! The history over a workspace in memory, and what a person, agents and other programs do to its files.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use sorcerer_ide::agents::commands::name_client::{NameClientRequest, name_client};
@@ -47,6 +48,26 @@ pub struct HistoryCore {
 impl HistoryCore {
     /// With these files on the disk, each with its text, and none of them open.
     pub fn over(files: &[(&str, &str)]) -> HistoryCore {
+        HistoryCore::with(files, History::in_memory)
+    }
+
+    /// The same with the real store, in the folder `histories` and for the repository at `root`, which is there for nothing
+    /// else: the files are in memory. `versions` stays empty.
+    pub fn over_a_record(files: &[(&str, &str)], histories: &Path, root: &Path) -> HistoryCore {
+        HistoryCore::with(files, |workspace, agents, clock| {
+            let (history, person) = History::keeping_in(histories, root, workspace, agents, clock);
+            (history, TestVersions::default(), person)
+        })
+    }
+
+    fn with(
+        files: &[(&str, &str)],
+        build: impl FnOnce(
+            Arc<Workspace>,
+            Arc<Agents>,
+            Arc<dyn Clock>,
+        ) -> (History, TestVersions, TestPerson),
+    ) -> HistoryCore {
         let (workspace, disk, announced) = Workspace::in_memory_announcing();
         for (path, text) in files {
             disk.write(path, text);
@@ -54,7 +75,7 @@ impl HistoryCore {
         let workspace = Arc::new(workspace);
         let clock = Arc::new(MovedClock::at_seconds(1_000));
         let agents = Arc::new(Agents::in_memory(Arc::clone(&clock) as Arc<dyn Clock>));
-        let (history, versions, person) = History::in_memory(
+        let (history, versions, person) = build(
             Arc::clone(&workspace),
             Arc::clone(&agents),
             Arc::clone(&clock) as Arc<dyn Clock>,
