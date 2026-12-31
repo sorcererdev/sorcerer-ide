@@ -222,7 +222,8 @@ what was there before a version. Of text that is not saved an answer has the cou
 back, and only a window asks for it: a tool of an agent or a command of the command line that reaches it is a finding. It types
 through `documents`, by the person, as one group that is not saved. Code that types over a definition which is not word for
 word what the list was read with (`seen`) is a finding, and so is code that lets go of the draft's lock between that edit and
-`was_brought_back`, or that reads the store or parses a file under it."""
+`was_brought_back`, or that reads the store under it. The look at the disk that the edit itself takes, which may read and parse
+its one file, is no finding."""
 
 [[rule]]
 id = "the-list-is-swapped-in-then-told-of"
@@ -369,8 +370,10 @@ Its question goes behind all else that is to be sent, and has the number of its 
 opens or changes anything is a finding, and so is a key that waits for one once the panel is closed, but for the one request
 that is in flight on the link. The rows are read once: code that reads them anew for anything but `read_again` and a step down
 on the last row, or that moves a row because of a save or a push, is a finding. One row is open at a time. Of the keys in the
-panel only `bring_back` waits, for the rows and for the core. The panel closes only once the version is back. Where it does
-not come back the panel stays and says why, and a key pressed behind that still does something in the code is a finding."""
+panel only `bring_back` waits, for the rows and for the core. The panel closes once the version is back, or at once where the
+code has that text already. Where it does not come back the panel stays and says why, and a key that was in line behind it and
+still does something in the code is a finding. So is a panel that comes or goes by any way but `set_the_panel`, and a row that
+goes on waiting for the rows of a panel that is gone."""
 
 [[rule]]
 id = "two-views-side-by-side"

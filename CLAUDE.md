@@ -217,8 +217,9 @@ The rules above are the core's. The two other crates have their own, short:
   its rows come with the answer. Its question goes behind all else that is to be sent and has the number of its opening: an
   answer for another opening changes nothing. The rows are read once, and only `read_again` and a step down on the last one
   have them read anew, so no save moves a row. One row is open at a time. `bring_back` waits for the rows and for the core, as
-  what is pressed behind it is for the code. The panel closes only once the version is back. Else it stays and says why, and
-  the keys behind are let go.
+  what is pressed behind it is for the code. The panel closes once the version is back, or at once where the code has that
+  text already, which is said. Where it does not come back the panel stays and says why, and the keys behind are let go. No
+  row waits for the rows of a panel that is gone: every panel comes and goes through `set_the_panel`, which ends that row.
 - **The window has two views, and shows one or both side by side.** `view/src/buffers.rs` holds the view of `main` and that
   of `notes`, each on its own link, and says which has the keys: a key (`other_buffer`, `to_the_code`, `to_the_notes`) or a
   click gives them, and the wheel does not. It alone shares out the columns that the window tells; a pane has at least 40,
