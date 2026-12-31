@@ -9,6 +9,7 @@ pub mod agents;
 pub mod cli;
 pub mod definitions;
 pub mod documents;
+pub mod history;
 pub mod kernel;
 pub mod notes;
 pub mod platform;

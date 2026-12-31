@@ -30,7 +30,8 @@
 #   `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 #   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
 #   `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names `workspace`'s
-#   `FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`).
+#   `FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`; `history`'s names
+#   `workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange` and `SessionNumber`, and `agents`' `WhoItIs`).
 #   The rule below finds a path through `adapters`, `commands`, `queries`, `main`, `platform` and
 #   `ports`; it cannot tell a re-exported type from any other, so this exception is not seen.
 # - Other crates. Which crates `kernel/` and `domain/` may use is not checked. Today the kernel

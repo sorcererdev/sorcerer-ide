@@ -96,7 +96,9 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
   since its hunks follow the same changes and are listed by definition, and `documents`' `DocumentsRefusal`, as a reject
   may be refused there; `tasks`' names `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and
   `WhyFailed`, since a task is what a program of theirs works on, `documents`' `DocumentsRefusal` and `PlaceInFile`, the
-  place that it was given at, and `workspace`'s `SessionNumber` and `short_id`. `spellbook check` does not see this
+  place that it was given at, and `workspace`'s `SessionNumber` and `short_id`; `history`'s names `workspace`'s `Author`,
+  `ChangeNumber`, `Event`, `FilePath`, `LastChange` and `SessionNumber`, since it folds the events into changes, and
+  `agents`' `WhoItIs`, the agent that made one. `spellbook check` does not see this
   exception.) Its functions
   take values and return values, so it is tested without doubles.
 - **`ports/`** are traits that speak only in domain and kernel types. A port is named for what
@@ -178,16 +180,18 @@ queries, only types and functions. Its design is in
                   |  \            /  |
                   |   documents--+   |         the buffer
                   |       |          |
-                  +--- agents -------+         sessions, and the programs of agents
+                  |       |  history |         what the code was
+                  |       |     |    |
+                  +--- agents --+----+         sessions, and the programs of agents
                           |
      definitions          |                    what can be found in the repository
                \          |
-             history   workspace               what the code was / the code as it is now
+                \     workspace                the code as it is now
                           |
                         kernel                 plain types, no I/O
 
-  Built: all but history. Both ways in rest on workspace, agents and definitions; neither calls the other.
-  protocol also rests on documents, for every request about a document and for the pushes, and on
+  Built: all of them, and nothing calls history yet. Both ways in rest on workspace, agents and definitions; neither
+  calls the other. protocol also rests on documents, for every request about a document and for the pushes, and on
   review, tasks and notes. agents rests on workspace for one type only (the session's number), and documents rests
   on workspace for the files its blocks are taken from. documents and agents do not know each other, and
   definitions and documents do not either.
@@ -195,14 +199,17 @@ queries, only types and functions. Its design is in
    platform (clock, database, Git) sits beside them all; the kernel never uses it.
 ```
 
-The place of `history` is a first cut. As built, `agents` has one port, the programs that it starts, and uses the clock
+`agents` has one port, the programs that it starts, and uses the clock
 and the random bytes, and `documents` has
 one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
 the files; `definitions` rests on `workspace` alone, for the files it lists, and has one port, the threads it reads
 them on; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests on `documents`, for the place that a
 task is given at, on `agents`, for the program and its session, and on `workspace` for `SessionNumber` and `short_id`,
 and has no port of its own but the clock; `notes` rests on `tasks`, on `documents`, for the line that a person points at, and
-on `workspace`, for the file, and has no port; `protocol` rests on `agents`, `definitions`, `documents`, `notes`,
+on `workspace`, for the file, and has no port; `history` rests on `workspace`, for the events, the held files and what Git
+ignores, and on `agents`, for who a session is, and has two ports, the store of the versions and the person whose commits
+the folder would make (it is to rest on `documents` too, to bring a version back as an edit that can be undone);
+`protocol` rests on `agents`, `definitions`, `documents`, `notes`,
 `review`, `tasks` and `workspace`, and `tool_server` on `agents`, `definitions` and `workspace`.
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
@@ -1170,6 +1177,46 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   request of its own, so that an older core refuses it: a field of `give_task` would go unread there, and the question
   would be a task that may change code. No tool and no command of the command line has them.
 
+
+
+## What `history` is, as built
+
+Nothing calls it yet, and its one store is the double of the tests. The store that keeps it on the disk, the thread that
+records and the ways to ask for it come next.
+
+- **One fold and one line.** `follow_changes` takes the events of `workspace`, in order, through the *draft*: for each file,
+  what the last change in line left of it and what the person has typed since. What comes out goes in a *line* in memory, and
+  one thread has the store keep the changes of the line, one after the other.
+- **A person's typing is one change, which stays open until something closes it.** A save does, and the saved text itself
+  (typed and discarded is nothing), and somebody else who changes, deletes or renames the file. An agent's change is one at
+  once, whether or not it is ever saved.
+- **What the disk did in one round of looks is one change by nobody** (`end_the_round`), of all the files, so that a function
+  that moved between two of them can be followed. Any other change that goes in line closes it first, so the order is kept.
+- **What is told of each file** is the text before and the text after. A file that is made comes from no file, and a deleted
+  one goes to none. A rename is one change of two files. A file that was made and dropped, with nothing of it in line, was
+  never there. `NotKnown` stands for what nobody can say, and then the store names nobody as the author: for a file that
+  was held while it was not there, and for all the files at the start of the core (`note_the_held_files`).
+- **By whom.** A change is by the person, by an agent (`who_is_session` of `agents`) or by nobody, as what the disk did always
+  is. The port `CommittingPerson` says whose commits the folder would make. Without such a name every change is nobody's, an
+  agent's too, as an agent works for somebody.
+- **What is never handed in:** a file that Git ignores, one of which its rules cannot be told, one in `.sorcerer-ide/`, and a
+  text of over 2 MB. Each path is judged by itself (`by_the_rules_of_git`), also where no file is any more. Of a rename from
+  an ignored path the new file goes in with `NotKnown` before it: nobody is named for all of its text. A tracked file that
+  matches a rule counts as ignored.
+- **A change is made ready once** (`record_the_next`): its files are judged, its id is drawn and the person is asked for. All
+  of that stays with it in the line, so each try hands in the same, and a store knows by the id what it has already.
+- **The first change is tried until it is kept or given up**, and the others wait behind it. After a try that failed the wait
+  is 1 s, then twice as long each time, up to a minute. One that is refused, or that ended in a panic three times, leaves
+  the line. A store that cannot be used before the next start ends the trying. Over 2,000 waiting changes the oldest is lost.
+  `is_it_kept` gives the reason, which is the same for as long as nothing else is wrong, so it is said once.
+- **At the end** (`end_recording`) what is in line is still tried for 5 seconds.
+- **The locks.** The draft's is taken before those of `documents` and `workspace`, never after, and changes go in line while it
+  is held. The line's is taken last, and nothing is called under it. Neither is held while the store writes, Git is asked or a
+  file is read.
+- **What can be lost or wrong.** A crash loses the line. The next change of the file has the text before it, so the store
+  finds the gap and names nobody for it. When a person discards their edits of a file that another program has changed on the
+  disk meanwhile, the event says that the person made that text, and so does the history.
+
 ## What `definitions` is, as built
 
 The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-29-find-and-open-anything-design.md).
@@ -1853,9 +1900,9 @@ They arrive one at a time, each made with the `feature` generator.
 - **documents** (built, as above): the single buffer you edit, an ordered list of blocks, each a live
   reference to a node in the code. It holds no code of its own; it shows the workspace's. The window adds
   blocks from a list and takes them out.
-- **history**: what the code was. Saves are kept between commits, and a node can be followed
-  back through both. Restoring an old version is an edit sent to `workspace`, so it can be
-  undone like any other.
+- **history** (its core is built, as above, and nothing calls it yet): what the code was. Saves and the changes of agents are
+  kept between commits, and a node can be followed back through both. Restoring an old version is to be an edit made through
+  `documents`, so it can be undone like any other.
 - **agents** (built, as above): the sessions connected now, what each may call, and the program
   behind a session that the core started. Which model or provider is
   behind a session is to be known only to this feature's adapters, so other providers can be
