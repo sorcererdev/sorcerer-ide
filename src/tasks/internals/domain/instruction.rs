@@ -4,6 +4,7 @@ use crate::documents::PlaceInFile;
 
 use crate::workspace::short_id;
 
+use super::asked::Asked;
 use super::refusal::TasksRefusal;
 
 /// The most that an instruction may have, in bytes.
@@ -15,13 +16,21 @@ const LONGEST_TITLE: usize = 64;
 /// What every agent is told first.
 const HOW_TO_WORK: &str = "\
 You work on one task in a repository of code. A person gave it to you in their editor. You have the tools of the \
-`sorcerer` server and no others: find code with `search` and `find`, list the nodes of a file with `nodes`, read one \
-with `read_node`, and change files only through these \
-tools. If the repository has a CLAUDE.md or an AGENTS.md at its root, read it first with these tools and follow it. \
-Read the code before you change it: the person or another agent may have edited it since, and only the tools show \
-edits that are not saved. You cannot run programs or tests. The person reviews each change that you make, so change only \
-what the task needs. Nobody answers questions while you work. When you need to know something, end with that question; \
-else end with one or two sentences that say what you did.";
+`sorcerer` server and no others: find code with `search` and `find`, list the nodes of a file with `nodes`, and read \
+one with `read_node`. If the repository has a CLAUDE.md or an AGENTS.md at its root, read it first with these tools and \
+follow it. The person or another agent may have edited the code since, and only the tools show edits that are not \
+saved. You cannot run programs or tests. Nobody answers questions while you work.";
+
+/// What an agent is told next that is to change something.
+const HOW_TO_CHANGE: &str = "\
+Change files only through these tools, and read the code before you change it. The person reviews each change that you \
+make, so change only what the task needs. When you need to know something, end with that question; else end with one or \
+two sentences that say what you did.";
+
+/// The same for one that is to answer.
+const HOW_TO_ANSWER: &str = "\
+You were asked a question, so change no file: the tools that change one are refused. End with the answer, in plain text \
+and short. It is written into the person's notes.";
 
 /// The instruction of a task: 1 to 4,096 bytes, not only blanks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,12 +77,29 @@ impl Instruction {
     /// the code is in it, as the agent reads that as it is by then.
     ///
     /// It never begins with the person's words, which could be a command of the program such as `/clear`.
-    pub fn with_its_place(&self, place: &PlaceInFile, given_at: GivenAt) -> String {
+    pub fn with_its_place(&self, asked: Asked, place: &PlaceInFile, given_at: GivenAt) -> String {
         let place = place_text(place, given_at);
-        format!(
-            "{HOW_TO_WORK}\n\nWhere the task was given:\n{place}\nThe task:\n{}\n",
-            self.0
-        )
+        self.told(asked, &format!("Where the task was given:\n{place}\n"))
+    }
+
+    /// The same for one that was given in the person's notes: what is above it there in place of where it was given. It
+    /// is said to be for context only, as notes hold many things that nobody asked for.
+    pub fn with_the_notes(&self, asked: Asked, notes: &str) -> String {
+        let notes = notes.trim();
+        if notes.is_empty() {
+            return self.told(asked, "");
+        }
+        let about = format!("The person's notes so far, for context only:\n{notes}\n\n");
+        self.told(asked, &about)
+    }
+
+    /// `about` is empty, or ends with a blank line.
+    fn told(&self, asked: Asked, about: &str) -> String {
+        let (how, name) = match asked {
+            Asked::AChange => (HOW_TO_CHANGE, "The task"),
+            Asked::AnAnswer => (HOW_TO_ANSWER, "The question"),
+        };
+        format!("{HOW_TO_WORK} {how}\n\n{about}{name}:\n{}\n", self.0)
     }
 }
 

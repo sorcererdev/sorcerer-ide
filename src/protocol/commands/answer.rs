@@ -35,6 +35,7 @@ use crate::kernel::hash::Hash;
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::kernel::node_id::NodeId;
 use crate::notes::NotesRefusal;
+use crate::notes::commands::give_line::{GiveLineRequest, give_line};
 use crate::notes::commands::open_notes::open_notes;
 use crate::protocol::commands::pass_told_on::pass_told_on;
 use crate::protocol::commands::push_tasks::{push_tasks, wire_task};
@@ -56,10 +57,10 @@ use crate::review::{
     AgentNow, Hunk, HunkNumber, ReviewRefusal, Row, RowIs, RowSeen, Seen, ToReview,
 };
 use crate::tasks::commands::forget_task::forget_task;
-use crate::tasks::commands::give_task::{GiveTaskRequest, give_task};
+use crate::tasks::commands::give_task::{About, GiveTaskRequest, give_task};
 use crate::tasks::commands::stop_task::stop_task;
 use crate::tasks::queries::tasks_now::tasks_now;
-use crate::tasks::{Task, TaskNumber, TasksRefusal};
+use crate::tasks::{Asked, Task, TaskNumber, TasksRefusal};
 use crate::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
 };
@@ -323,7 +324,36 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
                 finding: FindingNumber(finding),
                 range: start..end,
             };
-            give_a_task(protocol, &GiveTaskRequest { place, instruction })
+            give_a_task(
+                protocol,
+                &GiveTaskRequest {
+                    place,
+                    instruction,
+                    asked: Asked::AChange,
+                    about: About::ThePlace,
+                },
+            )
+        }
+        Request::GiveLine {
+            document,
+            block,
+            version,
+            last_change,
+            finding,
+            range: (start, end),
+        } => {
+            let place = PlaceInBlockRequest {
+                document: document_name(&document)?,
+                block: BlockNumber(block),
+                version: hex_start(&version)?,
+                last_change: LastChange::of_number_or_zero(last_change),
+                finding: FindingNumber(finding),
+                range: start..end,
+            };
+            let task = give_line(&protocol.notes, &GiveLineRequest { place });
+            Ok(Answer::TaskGiven {
+                task: wire_task(task.map_err(notes_refusal)?),
+            })
         }
         Request::StopTask { task } => {
             stop_task(&protocol.tasks, TaskNumber(task)).map_err(tasks_refusal)?;
@@ -1012,9 +1042,15 @@ fn tasks_refusal(refusal: TasksRefusal) -> Refused {
 
 /// A refusal of the notes feature, as the reply carries it: that of the workspace.
 fn notes_refusal(refusal: NotesRefusal) -> Refused {
-    match refusal {
-        NotesRefusal::Workspace(refusal) => wire_refusal(refusal),
-    }
+    let reason = match refusal {
+        NotesRefusal::Workspace(refusal) => return wire_refusal(refusal),
+        NotesRefusal::Tasks(refusal) => return tasks_refusal(refusal),
+        NotesRefusal::NotTheNotes => "not_the_notes",
+        NotesRefusal::PlainLine => "plain_line",
+        NotesRefusal::AtWork { .. } => "at_work",
+        NotesRefusal::DoneAlready => "done_already",
+    };
+    refusal_of(reason, refusal.text())
 }
 
 /// A refusal that is all said by its reason and its text.

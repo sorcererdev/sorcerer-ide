@@ -165,6 +165,21 @@ pub enum Request {
         range: (usize, usize),
         instruction: String,
     },
+    /// Start an agent on a marked line of the person's notes, a question or a task. `range` is that line, or a part of it
+    /// that is not empty. It is answered as `GiveTask` is, and the number of the task is in the mark then. Read as JSON:
+    /// `{"ask":"give_line","document":"notes","block":1,"version":"5613ed51","last_change":0,"finding":0,"range":[0,18]}`,
+    /// on one line.
+    ///
+    /// Only a window asks for this too.
+    GiveLine {
+        document: String,
+        block: u64,
+        version: String,
+        last_change: u64,
+        #[serde(default)]
+        finding: u64,
+        range: (usize, usize),
+    },
     /// Have the agent of a task stop. What it changed stays. Read as JSON: `{"ask":"stop_task","task":2}`.
     StopTask { task: u64 },
     /// Take a task that is over out of the list. What its agent changed stays to review.

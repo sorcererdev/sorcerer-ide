@@ -64,7 +64,11 @@ impl Protocol {
         sockets: Arc<dyn CoreSockets>,
     ) -> Self {
         Self {
-            notes: Notes::over(Arc::clone(&workspace)),
+            notes: Notes::over(
+                Arc::clone(&workspace),
+                Arc::clone(&documents),
+                Arc::clone(&tasks),
+            ),
             workspace,
             agents,
             documents,
@@ -89,7 +93,11 @@ impl Protocol {
         tasks: Arc<Tasks>,
     ) -> Self {
         Self {
-            notes: Notes::over(Arc::clone(&workspace)),
+            notes: Notes::over(
+                Arc::clone(&workspace),
+                Arc::clone(&documents),
+                Arc::clone(&tasks),
+            ),
             workspace,
             agents,
             documents,

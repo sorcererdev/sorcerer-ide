@@ -2,64 +2,50 @@
 
 mod support;
 
-use std::sync::Arc;
-
 use sorcerer_ide::notes::commands::open_notes::open_notes;
 use sorcerer_ide::notes::main::Notes;
-use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
+use support::notes_core::{NOTES, notes_over};
+use support::task_core::TaskCore;
 
-const NOTES: &str = ".sorcerer-ide/notes.md";
 const IGNORE: &str = ".sorcerer-ide/.gitignore";
 
-struct Room {
-    workspace: Arc<Workspace>,
-    disk: TestDisk,
-    announced: Announced,
-    notes: Notes,
-}
-
-fn room() -> Room {
-    let (workspace, disk, announced) = Workspace::in_memory_announcing();
-    let workspace = Arc::new(workspace);
-    Room {
-        notes: Notes::over(Arc::clone(&workspace)),
-        workspace,
-        disk,
-        announced,
-    }
+fn room() -> (TaskCore, Notes) {
+    let core = TaskCore::new();
+    let notes = notes_over(&core);
+    (core, notes)
 }
 
 #[test]
 fn open_notes_makes_the_file_and_has_git_ignore_its_folder() {
-    let room = room();
+    let (core, notes) = room();
 
-    let file = open_notes(&room.notes).unwrap();
+    let file = open_notes(&notes).unwrap();
 
     assert_eq!(file.as_str(), NOTES);
-    assert_eq!(room.disk.read(NOTES).as_deref(), Some(""));
-    assert_eq!(room.disk.read(IGNORE).as_deref(), Some("*\n"));
-    assert_eq!(unsaved_files(&room.workspace), Ok(vec![]));
+    assert_eq!(core.core.disk.read(NOTES).as_deref(), Some(""));
+    assert_eq!(core.core.disk.read(IGNORE).as_deref(), Some("*\n"));
+    assert_eq!(unsaved_files(&core.core.workspace), Ok(vec![]));
 }
 
 #[test]
 fn open_notes_twice_changes_nothing() {
-    let room = room();
-    open_notes(&room.notes).unwrap();
-    room.announced.take();
+    let (core, notes) = room();
+    open_notes(&notes).unwrap();
+    core.core.announced.take();
 
-    open_notes(&room.notes).unwrap();
+    open_notes(&notes).unwrap();
 
-    assert_eq!(room.announced.take(), []);
+    assert_eq!(core.core.announced.take(), []);
 }
 
 #[test]
 fn notes_that_are_there_keep_their_text() {
-    let room = room();
-    room.disk.write(NOTES, "a thought\n");
+    let (core, notes) = room();
+    core.core.disk.write(NOTES, "a thought\n");
 
-    open_notes(&room.notes).unwrap();
+    open_notes(&notes).unwrap();
 
-    assert_eq!(room.disk.read(NOTES).as_deref(), Some("a thought\n"));
-    assert_eq!(room.disk.read(IGNORE).as_deref(), Some("*\n"));
+    assert_eq!(core.core.disk.read(NOTES).as_deref(), Some("a thought\n"));
+    assert_eq!(core.core.disk.read(IGNORE).as_deref(), Some("*\n"));
 }

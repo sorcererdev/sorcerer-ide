@@ -7,6 +7,8 @@ use crate::agents::{ConversationId, WhyFailed};
 use crate::documents::PlaceInFile;
 use crate::workspace::SessionNumber;
 
+use super::asked::Asked;
+
 /// The number of a task: 1 for the first that this core was given, and never used twice in one run. One whose program did
 /// not start had a number too, so they may have gaps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,6 +26,8 @@ pub struct Task {
     pub number: TaskNumber,
     /// The first line of the instruction, 64 characters of it at most.
     pub title: String,
+    /// A change, or an answer alone.
+    pub asked: Asked,
     /// Where it was given, as the file was then.
     pub place: PlaceInFile,
     pub instruction: String,
@@ -77,4 +81,22 @@ pub enum Why {
     NoTools,
     /// It called a tool that is not one of the core's, and was stopped for that.
     OtherTool(String),
+}
+
+impl Why {
+    /// The reason for the person to read, such as "claude ended with no answer". The program's own text for it is never
+    /// passed on, as it may name an account or a folder.
+    pub fn text(&self) -> String {
+        let text = match self {
+            Why::TheProgram(WhyFailed::NotLoggedIn) => "not logged in: run claude in a terminal",
+            Why::TheProgram(WhyFailed::LimitReached) => "the usage limit of the account is reached",
+            Why::TheProgram(WhyFailed::ServiceFailed) => "the service behind claude failed",
+            Why::TheProgram(WhyFailed::NoAnswer) => "claude ended with no answer",
+            Why::NoTools => "the agent lost, or never had, the tools of the core",
+            Why::OtherTool(tool) => {
+                return format!("the agent called {tool}, which is not a tool of the core");
+            }
+        };
+        text.to_string()
+    }
 }

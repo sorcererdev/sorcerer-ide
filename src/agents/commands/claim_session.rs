@@ -13,7 +13,7 @@ pub struct ClaimSessionRequest {
 }
 
 /// The `claim_session` command: whether `session` is the one that `ticket` was given out for. It is called by the name of
-/// the ticket from then on, whatever its client says.
+/// the ticket from then on, whatever its client says, and may call no tool that the ticket is not good for.
 ///
 /// With a ticket for `task 2  make now monotonic`, session 3 that shows it is `Yes`, and session 4 that shows it after that
 /// is `No`. So is a ticket that was never given out, one that is no longer expected, and a session that is not connected.

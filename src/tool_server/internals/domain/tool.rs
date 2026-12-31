@@ -37,6 +37,15 @@ impl Tool {
         Tool::UnsavedFiles,
     ];
 
+    /// Those that change nothing, for an agent that is only asked a question.
+    pub const READING: [Tool; 5] = [
+        Tool::Find,
+        Tool::Search,
+        Tool::Nodes,
+        Tool::ReadNode,
+        Tool::UnsavedFiles,
+    ];
+
     /// What `find` can look for, in the words of its argument `what`.
     pub const KINDS_TO_FIND: [&str; 2] = ["definitions", "files"];
 

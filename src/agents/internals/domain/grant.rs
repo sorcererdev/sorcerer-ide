@@ -36,4 +36,9 @@ impl Grant {
             Permission::Refused
         }
     }
+
+    /// The names that this grant and `most` both have.
+    pub fn at_most(&self, most: &Grant) -> Grant {
+        Grant(self.0.intersection(&most.0).cloned().collect())
+    }
 }

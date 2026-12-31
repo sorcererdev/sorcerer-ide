@@ -9,5 +9,6 @@ mod internals;
 pub mod main;
 pub mod queries;
 
+pub use internals::domain::asked::{Asked, ToolsOfTasks};
 pub use internals::domain::refusal::TasksRefusal;
 pub use internals::domain::task::{State, Task, TaskNumber, Why};

@@ -12,6 +12,7 @@ use crate::agents::main::{Agents, StartedProgram};
 use crate::documents::main::Documents;
 use crate::platform::adapters::system_clock::SystemClock;
 use crate::platform::ports::clock::Clock;
+use crate::tasks::internals::domain::asked::ToolsOfTasks;
 use crate::tasks::internals::domain::shared_tasks::SharedTasks;
 
 pub struct Tasks {
@@ -19,8 +20,8 @@ pub struct Tasks {
     pub(super) documents: Arc<Documents>,
     /// The agents, which know the sessions and start the programs.
     pub(super) agents: Arc<Agents>,
-    /// The names of the core's tools, which the agent of a task may call.
-    pub(super) tools: Vec<String>,
+    /// The names of the core's tools that the agent of a task may call, for a change and for an answer.
+    pub(super) tools: ToolsOfTasks,
     /// The tasks of this run. Whatever hears a program holds on to them too.
     pub(super) shared: Arc<SharedTasks<StartedProgram>>,
     // The ports, each filled by `real` and `in_memory` below.
@@ -31,7 +32,7 @@ impl Tasks {
     /// The feature as the running core uses it, with its real adapters. `tools` are the names of the core's tools, such as
     /// `read_node`: the agent of a task gets these and no other. They are handed down, as this feature does not rest on
     /// the one that has them.
-    pub fn real(documents: Arc<Documents>, agents: Arc<Agents>, tools: Vec<String>) -> Self {
+    pub fn real(documents: Arc<Documents>, agents: Arc<Agents>, tools: ToolsOfTasks) -> Self {
         Self {
             documents,
             agents,
@@ -43,16 +44,21 @@ impl Tasks {
     }
 
     /// The feature as a test uses it: on the given documents and agents, which are themselves in memory, so nothing
-    /// touches the disk, the network or the real clock, and no program is started. Its agents get `nodes` alone.
+    /// touches the disk, the network or the real clock, and no program is started. Its agents get `nodes` and
+    /// `replace_node` for a change, and `nodes` alone for an answer.
     pub fn in_memory(
         documents: Arc<Documents>,
         agents: Arc<Agents>,
         clock: Arc<dyn Clock>,
     ) -> Self {
+        let names = |names: &[&str]| names.iter().map(ToString::to_string).collect();
         Self {
             documents,
             agents,
-            tools: vec!["nodes".to_string()],
+            tools: ToolsOfTasks {
+                all: names(&["nodes", "replace_node"]),
+                reading: names(&["nodes"]),
+            },
             shared: Arc::default(),
             // Each port's in-memory double.
             clock,

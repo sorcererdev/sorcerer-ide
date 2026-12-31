@@ -14,6 +14,7 @@ use sorcerer_ide::protocol::commands::{
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{LinkError, Message, Request};
 use sorcerer_ide::review::main::Review;
+use sorcerer_ide::tasks::ToolsOfTasks;
 use sorcerer_ide::tasks::main::Tasks;
 
 use sorcerer_ide::workspace::main::Workspace;
@@ -72,7 +73,7 @@ fn client_of_the_core_at(root: &Path, sockets: UnixCoreSockets) -> Protocol {
     let tasks = Arc::new(Tasks::real(
         Arc::clone(&documents),
         Arc::clone(&agents),
-        Vec::new(),
+        ToolsOfTasks::default(),
     ));
     Protocol::real(
         workspace,

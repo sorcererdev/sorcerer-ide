@@ -75,7 +75,7 @@ fn closing_a_link_over_the_socket() {
     let tasks = Arc::new(Tasks::real(
         Arc::clone(&documents),
         Arc::clone(&agents),
-        Vec::new(),
+        sorcerer_ide::tasks::ToolsOfTasks::default(),
     ));
     let protocol = Arc::new(Protocol::real(
         Arc::clone(&workspace),

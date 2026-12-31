@@ -13,11 +13,11 @@ use sorcerer_ide::documents::queries::place_in_block::PlaceInBlockRequest;
 use sorcerer_ide::documents::{BlockNow, DocumentName};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::platform::ports::clock::Clock;
-use sorcerer_ide::tasks::commands::give_task::{GiveTaskRequest, give_task};
+use sorcerer_ide::tasks::commands::give_task::{About, GiveTaskRequest, give_task};
 use sorcerer_ide::tasks::commands::stop_task::stop_task;
 use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::tasks::queries::tasks_now::tasks_now;
-use sorcerer_ide::tasks::{Task, TaskNumber, TasksRefusal};
+use sorcerer_ide::tasks::{Asked, Task, TaskNumber, TasksRefusal};
 use sorcerer_ide::workspace::SessionNumber;
 
 use super::document_core::Core;
@@ -35,7 +35,10 @@ pub struct TaskCore {
 
 impl TaskCore {
     pub fn new() -> TaskCore {
-        let core = Core::with_at_and_now();
+        TaskCore::over(Core::with_at_and_now())
+    }
+
+    pub fn over(core: Core) -> TaskCore {
         let clock = Arc::new(MovedClock::at_seconds(1_000));
         let (agents, programs) = Agents::in_memory_with_programs(Arc::clone(&clock) as Arc<_>);
         let agents = Arc::new(agents);
@@ -115,6 +118,8 @@ pub fn in_now(core: &Core, range: Range<usize>, instruction: &str) -> GiveTaskRe
             range,
         },
         instruction: instruction.to_string(),
+        asked: Asked::AChange,
+        about: About::ThePlace,
     }
 }
 

@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use crate::workspace::SessionNumber;
 
 use super::client::Client;
-use super::expected_sessions::ExpectedSessions;
+use super::expected_sessions::{ExpectedSessions, SessionIs};
 use super::grant::{Grant, Permission};
 use super::session::{NamedBy, Session, SessionNow};
 use super::ticket::Ticket;
@@ -102,23 +102,27 @@ impl ConnectedSessions {
         }
     }
 
-    /// From now on one session may show `ticket`, and is called `name` then.
-    pub fn expect(&self, ticket: Ticket, name: Client) {
-        self.locked().expected.expect(ticket, name);
+    /// From now on one session may show `ticket`, and is what `is` says then.
+    pub fn expect(&self, ticket: Ticket, is: SessionIs) {
+        self.locked().expected.expect(ticket, is);
     }
 
-    /// Session `number` shows `ticket`. Its name is that of the ticket from then on, whatever its client says.
+    /// Session `number` shows `ticket`. Its name is that of the ticket from then on, whatever its client says, and it may
+    /// call no tool that the ticket is not good for.
     pub fn claim(&self, number: SessionNumber, ticket: &Ticket) -> Claimed {
         let mut held = self.locked();
         let held = &mut *held;
         let Some(session) = held.sessions.get_mut(&number) else {
             return Claimed::No;
         };
-        let Some(name) = held.expected.claim(ticket, number) else {
+        let Some(is) = held.expected.claim(ticket, number) else {
             return Claimed::No;
         };
         session.named_by = NamedBy::TheCore;
-        held.clients.insert(number, name);
+        if let Some(at_most) = &is.at_most {
+            session.may_call = session.may_call.at_most(at_most);
+        }
+        held.clients.insert(number, is.name);
         Claimed::Yes
     }
 

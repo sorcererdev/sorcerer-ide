@@ -1,5 +1,6 @@
 //! Why the notes feature refused a request.
 
+use crate::tasks::TasksRefusal;
 use crate::workspace::Refusal;
 
 /// Why a request to the notes feature was refused. No text of the notes is changed by a refused request.
@@ -7,6 +8,16 @@ use crate::workspace::Refusal;
 pub enum NotesRefusal {
     /// The files of the notes could not be made, read or written, for this reason.
     Workspace(Refusal),
+    /// No task was given, for this reason.
+    Tasks(TasksRefusal),
+    /// The line is not in the notes.
+    NotTheNotes,
+    /// The line has no mark: it is for the person alone.
+    PlainLine,
+    /// An agent works on the line.
+    AtWork { task: u64 },
+    /// The line was answered, or its task is done.
+    DoneAlready,
 }
 
 impl NotesRefusal {
@@ -14,6 +25,13 @@ impl NotesRefusal {
     pub fn text(&self) -> String {
         match self {
             NotesRefusal::Workspace(refusal) => refusal.text(),
+            NotesRefusal::Tasks(refusal) => refusal.text(),
+            NotesRefusal::NotTheNotes => "only a line of the notes can be given".to_string(),
+            NotesRefusal::PlainLine => "this line is a note, and no question or task".to_string(),
+            NotesRefusal::AtWork { task } => {
+                format!("the agent of task {task} is at work on this line")
+            }
+            NotesRefusal::DoneAlready => "this line is done".to_string(),
         }
     }
 }
@@ -21,5 +39,11 @@ impl NotesRefusal {
 impl From<Refusal> for NotesRefusal {
     fn from(refusal: Refusal) -> NotesRefusal {
         NotesRefusal::Workspace(refusal)
+    }
+}
+
+impl From<TasksRefusal> for NotesRefusal {
+    fn from(refusal: TasksRefusal) -> NotesRefusal {
+        NotesRefusal::Tasks(refusal)
     }
 }

@@ -16,6 +16,7 @@ use sorcerer_ide::protocol::commands::{next_message::next_message, watch::watch}
 use sorcerer_ide::protocol::main::{Protocol, Watched};
 use sorcerer_ide::protocol::messages::{Answer, Message, Reply};
 use sorcerer_ide::review::main::Review;
+use sorcerer_ide::tasks::ToolsOfTasks;
 use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::workspace::main::Workspace;
 
@@ -104,7 +105,7 @@ fn client_of(folder: &Path) -> Protocol {
     let tasks = Arc::new(Tasks::real(
         Arc::clone(&documents),
         Arc::clone(&agents),
-        Vec::new(),
+        ToolsOfTasks::default(),
     ));
     Protocol::real(
         workspace,

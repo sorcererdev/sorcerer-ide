@@ -34,6 +34,8 @@ use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::commands::restore_documents::restore_documents;
 use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::notes::commands::write_ends::write_ends;
+use sorcerer_ide::notes::main::Notes;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
 use sorcerer_ide::protocol::commands::{
@@ -47,6 +49,7 @@ use sorcerer_ide::review::commands::follow_changes::follow_changes as review_the
 use sorcerer_ide::review::commands::keep_review::keep_review;
 use sorcerer_ide::review::commands::restore_review::restore_review;
 use sorcerer_ide::review::main::Review;
+use sorcerer_ide::tasks::ToolsOfTasks;
 use sorcerer_ide::tasks::commands::{
     end_news::end_news, stop_every_task::stop_every_task, wait_for_news::wait_for_news,
 };
@@ -226,7 +229,13 @@ impl Drop for EndsTasksWhenDropped<'_> {
 /// Tells the windows of the tasks each time that something became of one, until the news ends. A panic ends that push only,
 /// and the next one has every task again.
 fn pass_tasks_on(ways_in: &WaysIn) {
+    let notes = Notes::over(
+        Arc::clone(&ways_in.workspace),
+        Arc::clone(&ways_in.documents),
+        Arc::clone(&ways_in.tasks),
+    );
     while wait_for_news(&ways_in.tasks).is_some() {
+        going_on_after_a_panic(|| write_ends(&notes), tasks_not_told_text);
         going_on_after_a_panic(|| push_tasks(&ways_in.protocol), tasks_not_told_text);
     }
 }
@@ -500,7 +509,7 @@ impl WaysIn {
         let tasks = Arc::new(Tasks::real(
             Arc::clone(&documents),
             Arc::clone(&agents),
-            Tool::ALL.map(|tool| tool.name().to_string()).to_vec(),
+            tools_of_tasks(),
         ));
         let sockets = Arc::new(UnixCoreSockets::for_root(root));
         WaysIn {
@@ -527,6 +536,16 @@ impl WaysIn {
             announced,
             disk,
         }
+    }
+}
+
+/// The names of the tools that the agents of tasks get: all of them for a change, and those that change nothing for an
+/// answer.
+fn tools_of_tasks() -> ToolsOfTasks {
+    let names = |tools: &[Tool]| tools.iter().map(|tool| tool.name().to_string()).collect();
+    ToolsOfTasks {
+        all: names(&Tool::ALL),
+        reading: names(&Tool::READING),
     }
 }
 

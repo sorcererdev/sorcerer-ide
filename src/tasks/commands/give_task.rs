@@ -3,14 +3,15 @@
 use std::sync::Arc;
 
 use crate::agents::commands::expect_no_more::expect_no_more;
-use crate::agents::commands::expect_session::expect_session;
+use crate::agents::commands::expect_session::expect_session_with_at_most;
 use crate::agents::commands::start_program::{StartProgramRequest, start_program};
 use crate::agents::commands::stop_program::stop_program;
 use crate::agents::main::{Agents, StartedProgram};
 use crate::agents::queries::session_of_ticket::session_of_ticket;
 use crate::agents::queries::sessions::sessions;
-use crate::agents::{Heard, ProgramSaid, Ticket};
+use crate::agents::{Grant, Heard, ProgramSaid, Ticket};
 use crate::documents::queries::place_in_block::{PlaceInBlockRequest, PlaceInFile, place_in_block};
+use crate::tasks::internals::domain::asked::Asked;
 use crate::tasks::internals::domain::held_tasks::ToolsAtTheEnd;
 use crate::tasks::internals::domain::instruction::{GivenAt, Instruction};
 use crate::tasks::internals::domain::refusal::TasksRefusal;
@@ -22,10 +23,21 @@ use crate::workspace::SessionNumber;
 /// What the caller asks `give_task` to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GiveTaskRequest {
-    /// The cursor or the selection that the task is about.
+    /// The cursor or the selection where the task is given.
     pub place: PlaceInBlockRequest,
     /// What the person typed. It is not told from other text: a dash or a quote in it is a letter like any other.
     pub instruction: String,
+    pub asked: Asked,
+    pub about: About,
+}
+
+/// What the agent is told of beside the instruction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum About {
+    /// The file, the lines and the definition of the place.
+    ThePlace,
+    /// These notes, and not where they are: no tool of an agent gives their file.
+    TheNotesAbove(String),
 }
 
 /// The `give_task` command: starts one agent on one instruction, and gives the task.
@@ -45,9 +57,12 @@ pub fn give_task(tasks: &Tasks, request: &GiveTaskRequest) -> Result<Task, Tasks
     } else {
         GivenAt::ASelection
     };
-    let told = instruction.with_its_place(&place, given_at);
-    let slot = Slot::taken(tasks, &instruction, place)?;
-    let program = slot.start(told)?;
+    let told = match &request.about {
+        About::ThePlace => instruction.with_its_place(request.asked, &place, given_at),
+        About::TheNotesAbove(notes) => instruction.with_the_notes(request.asked, notes),
+    };
+    let slot = Slot::taken(tasks, &instruction, request.asked, place)?;
+    let program = slot.start(told, tasks.tools.to_do(request.asked))?;
     slot.show(program)
 }
 
@@ -69,6 +84,7 @@ impl<'a> Slot<'a> {
     fn taken(
         tasks: &'a Tasks,
         instruction: &Instruction,
+        asked: Asked,
         place: PlaceInFile,
     ) -> Result<Slot<'a>, TasksRefusal> {
         let title = instruction.title();
@@ -76,6 +92,7 @@ impl<'a> Slot<'a> {
         let new = |number| Task {
             number,
             title: title.clone(),
+            asked,
             place,
             instruction: instruction.as_str().to_string(),
             given_at,
@@ -85,7 +102,9 @@ impl<'a> Slot<'a> {
             conversation: None,
         };
         let number = tasks.shared.change(|held| held.take_a_slot(new))?;
-        let ticket = expect_session(&tasks.agents, &Task::name_of(number, &title));
+        let at_most = Grant::of(tasks.tools.to_do(asked).iter().map(String::as_str));
+        let name = Task::name_of(number, &title);
+        let ticket = expect_session_with_at_most(&tasks.agents, &name, at_most);
         Ok(Slot {
             tasks,
             number,
@@ -94,11 +113,11 @@ impl<'a> Slot<'a> {
         })
     }
 
-    fn start(&self, told: String) -> Result<StartedProgram, TasksRefusal> {
+    fn start(&self, told: String, tools: &[String]) -> Result<StartedProgram, TasksRefusal> {
         let request = StartProgramRequest {
             instruction: told,
             ticket: self.ticket.clone(),
-            tools: self.tasks.tools.clone(),
+            tools: tools.to_vec(),
         };
         let started = start_program(&self.tasks.agents, request, self.heard())?;
         Ok(started)
