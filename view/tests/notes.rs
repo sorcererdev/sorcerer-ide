@@ -419,6 +419,8 @@ fn given_on_the_start_page(keys: &str) -> TwoBuffers {
 #[test]
 fn enter_on_a_done_task_of_the_start_page_goes_to_what_its_agent_brought() {
     let mut two = given_on_the_start_page("space t s h o w space i t enter");
+    // The core knows the session of a task from what its program says: without it the block would be of no task.
+    two.core.task_agents.calls(0, "add_blocks");
     let brought = two.core.agent_brings(A_PATH, FN_AT, "makes a clock");
     two.core.task_agents.is_done(0, "There it is.");
     two.press("space p");
@@ -434,6 +436,7 @@ fn enter_on_a_done_task_of_the_start_page_goes_to_what_its_agent_brought() {
     assert_eq!(two.buffers.shown(), Buffer::Code);
     let code = two.view(Buffer::Code);
     assert_eq!(code.selections()[0].head().block, brought.0);
+    assert_eq!(code.frame().status, "task 1 brought 1 block");
 }
 
 #[test]

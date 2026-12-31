@@ -281,13 +281,10 @@ fn save_of_a_file_with_nothing_unsaved_does_nothing() {
 #[test]
 fn save_of_a_file_that_is_nowhere_is_refused() {
     let (workspace, _disk) = workspace_with_version_a();
-
-    let slip = "src/mian.rs";
-    let refused = save(&workspace, Some(slip));
-    assert_eq!(refused, Err(Refusal::NoSuchFile { file: file(slip) }));
-
-    let refused = save(&workspace, Some("src"));
-    assert_eq!(refused, Err(Refusal::a_folder(&file("src"))));
+    for path in ["src/mian.rs", "src"] {
+        let refused = save(&workspace, Some(path));
+        assert_eq!(refused, Err(Refusal::NoSuchFile { file: file(path) }));
+    }
 }
 
 /// Saving looks at no text, so a file that is no text is a file with nothing to save.

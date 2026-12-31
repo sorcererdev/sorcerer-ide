@@ -10,8 +10,9 @@ use crate::workspace::internals::domain::outcome::Outcome;
 use crate::workspace::internals::domain::refusal::Refusal;
 use crate::workspace::internals::ports::files::WrittenNew;
 use crate::workspace::main::Workspace;
+use crate::workspace::queries::file_mark::file_mark;
 use crate::workspace::queries::file_now::{
-    DiskNow, FileNow, OnDisk, look_at_the_disk, refuse_another_spelling, text_on_the_disk,
+    DiskNow, FileNow, look_at_the_disk, refuse_another_spelling,
 };
 
 /// What the caller asks `save_file` to do: write `file`, or every file with unsaved edits when
@@ -79,12 +80,12 @@ fn refuse_a_name_not_its_own(
 }
 
 /// Refuses a path that is not open and has no file on the disk, such as `src/mian.rs` for `src/main.rs`: with nothing to
-/// save there, a slip would look like a save. What the bytes of a file are does not matter here.
+/// save there, a slip would look like a save. A folder or a pipe is no file either. Nothing is read, as a read of a pipe
+/// would wait, with the command lock held.
 fn refuse_what_is_no_file(workspace: &Workspace, file: &FilePath) -> Result<(), Refusal> {
-    match text_on_the_disk(workspace, file)? {
-        OnDisk::Text(_) | OnDisk::NotText => Ok(()),
-        OnDisk::Folder => Err(Refusal::a_folder(file)),
-        OnDisk::Nothing => Err(Refusal::NoSuchFile { file: file.clone() }),
+    match file_mark(workspace, file)? {
+        Some(_) => Ok(()),
+        None => Err(Refusal::NoSuchFile { file: file.clone() }),
     }
 }
 

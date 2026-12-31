@@ -7,6 +7,7 @@ mod support;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
+use std::process::Command;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
@@ -721,6 +722,26 @@ fn a_folder_is_refused_in_words() {
             file: FilePath::new("src").unwrap(),
             message: "it is a folder".to_string()
         })
+    );
+}
+
+/// A read of a pipe waits until a program writes to it, and a save would hold up every other command meanwhile. The save is
+/// on a thread of its own, so that one that waits fails this test and does not stop the others.
+#[test]
+fn save_of_a_pipe_is_refused_and_waits_for_nothing() {
+    let dir = repository();
+    let pipe = dir.path().join("src/pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    let workspace = workspace_on(&dir);
+
+    let (says, said) = channel();
+    std::thread::spawn(move || says.send(save(&workspace, Some("src/pipe"))));
+
+    let file = FilePath::new("src/pipe").unwrap();
+    assert_eq!(
+        said.recv_timeout(LONGEST_WAIT),
+        Ok(Err(Refusal::NoSuchFile { file }))
     );
 }
 
