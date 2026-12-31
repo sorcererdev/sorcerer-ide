@@ -15,6 +15,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 
 use sorcerer_ide::agents::Ticket;
 use sorcerer_ide::agents::main::Agents;
@@ -34,6 +35,14 @@ use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::commands::restore_documents::restore_documents;
 use sorcerer_ide::documents::main::Documents;
+use sorcerer_ide::history::commands::{
+    end_recording::end_recording, end_the_round::end_the_round,
+    follow_changes::follow_changes as history_follows, note_the_held_files::note_the_held_files,
+    record_the_next::record_the_next, wait_for_a_change::wait_for_a_change,
+};
+use sorcerer_ide::history::main::History;
+use sorcerer_ide::history::queries::is_it_kept::is_it_kept;
+use sorcerer_ide::history::{IsKept, TRIED_AFTER_THE_END};
 use sorcerer_ide::notes::commands::write_ends::write_ends;
 use sorcerer_ide::notes::main::Notes;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
@@ -126,6 +135,7 @@ fn serve_repository(folder: Option<&Path>, standing: &Standing) -> ExitCode {
 /// that line finds the core; a core that cannot serve prints no such line.
 /// The documents and the changes to review that the last core kept are put back between the two: a second `serve` in the same place
 /// ends before that when it finds the sockets taken, and nobody can ask this one anything yet.
+/// The history is recorded from then on, and what is in line at the end still is, for 5 seconds at most.
 fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
     let requests = listen(&ways_in.protocol).map_err(|error| link_error_text(&error))?;
     let sessions =
@@ -134,6 +144,8 @@ fn listen_and_serve(ways_in: &WaysIn) -> Result<(), String> {
     put_the_review_back(&ways_in.review);
     let _watched_until_the_end = watch_the_disk(&ways_in.disk);
     println!("serving this repository; stop with `sorcerer-ide stop`");
+    // It is dropped after the scope has waited for its threads, so after the last event was followed.
+    let _records_to_the_end = RecordsUntilDropped::started(&ways_in.history);
     std::thread::scope(|scope| {
         // The guards stand before the threads start: a thread that cannot be started is a panic, and
         // the scope would then wait for ever for the one before it.
@@ -287,13 +299,14 @@ fn pass_events_on(ways_in: &WaysIn) {
 }
 
 /// Has the documents and the windows follow `event`. A panic in that leaves some of them without the
-/// change, so then the windows start again. The review follows it after that.
+/// change, so then the windows start again. The review follows it after that, and the history last.
 fn pass_on(ways_in: &WaysIn, event: &Event) {
     let ended = going_on_after_a_panic(|| tell_of(ways_in, event), change_not_passed_on_text);
     if ended == Ended::InAPanic {
         start_the_windows_again(ways_in);
     }
     note_what_is_to_review(ways_in, event);
+    note_for_the_history(ways_in, event);
 }
 
 /// Does `work`. A panic ends that work only, as it ends only one request: `report_text` is reported,
@@ -360,15 +373,15 @@ fn settle_the_files_of(ways_in: &WaysIn, events: &[Event]) {
 }
 
 /// Has the workspace look at one file it holds, open or set aside, and sees to it
-/// that the next turn looks at another if one may wait.
+/// that the next turn looks at another if one may wait. Where none waits, the round has ended for the history too.
 ///
 /// After a panic another may wait too. The file that failed has had its turn in the round already,
 /// so the turns end. A workspace that refuses is closed, and has nothing more to look at.
 fn look_at_one_held_file(ways_in: &WaysIn) {
-    let look = || {
-        if take_in_from_disk(&ways_in.workspace) == Ok(MoreWaits::Yes) {
-            ways_in.announced.nudge();
-        }
+    let look = || match take_in_from_disk(&ways_in.workspace) {
+        Ok(MoreWaits::Yes) => ways_in.announced.nudge(),
+        Ok(MoreWaits::No) => end_the_round_for_the_history(ways_in),
+        Err(_) => {}
     };
     if going_on_after_a_panic(look, held_file_not_looked_at_text) == Ended::InAPanic {
         ways_in.announced.nudge();
@@ -390,6 +403,83 @@ fn keep_what_a_look_found_saved(ways_in: &WaysIn) {
 /// disk.
 fn keep_what_is_to_review(ways_in: &WaysIn) {
     going_on_after_a_panic(|| keep_review(&ways_in.review), review_not_kept_text);
+}
+
+/// Has the history follow `event`, which only puts it in line in memory. A panic in that loses this event for the history
+/// and nothing else.
+fn note_for_the_history(ways_in: &WaysIn, event: &Event) {
+    let follow = || history_follows(&ways_in.history, std::slice::from_ref(event));
+    going_on_after_a_panic(follow, change_not_followed_by_the_history_text);
+}
+
+/// Has what the looks found in one round be one change of the history. Every event of the round was followed by then: the
+/// events of a look come before the next look, and the last one of a round finds that no file waits.
+fn end_the_round_for_the_history(ways_in: &WaysIn) {
+    let end = || end_the_round(&ways_in.history);
+    going_on_after_a_panic(end, change_not_followed_by_the_history_text);
+}
+
+/// The thread that records the history, on its own as a write takes long. When this is dropped, once every event was
+/// followed, what is in line is still recorded, for 5 seconds at most.
+///
+/// Nobody joins the thread. One that hangs in a write then, as when another program has the record in use, ends with the
+/// program. The record is as whole as before that change.
+struct RecordsUntilDropped {
+    history: Arc<History>,
+    /// Nothing is ever sent. It is cut off when the thread ends.
+    ended: Receiver<()>,
+}
+
+impl RecordsUntilDropped {
+    fn started(history: &Arc<History>) -> RecordsUntilDropped {
+        let (ends_with_the_thread, ended) = channel();
+        let recorded = Arc::clone(history);
+        let record = move || {
+            let _ends_with_the_thread: Sender<()> = ends_with_the_thread;
+            record_the_history(&recorded);
+        };
+        let thread = std::thread::Builder::new().name("history".to_string());
+        if let Err(error) = thread.spawn(record) {
+            report(&recorder_not_started_text(&error));
+        }
+        RecordsUntilDropped {
+            history: Arc::clone(history),
+            ended,
+        }
+    }
+}
+
+impl Drop for RecordsUntilDropped {
+    fn drop(&mut self) {
+        end_recording(&self.history);
+        if self.ended.recv_timeout(TRIED_AFTER_THE_END) == Err(RecvTimeoutError::Timeout) {
+            report(&last_changes_not_recorded_text());
+        }
+    }
+}
+
+/// Records the changes one after the other until there are no more, first what the held files are at the start. The record
+/// is opened at the first change. A panic ends that try only.
+fn record_the_history(history: &History) {
+    going_on_after_a_panic(|| note_the_held_files(history), held_files_not_noted_text);
+    let mut told = IsKept::NothingYet;
+    while wait_for_a_change(history).is_some() {
+        let record = || drop(record_the_next(history));
+        going_on_after_a_panic(record, try_to_record_failed_text);
+        let now = is_it_kept(history);
+        tell_whether_it_is_kept(&told, &now);
+        told = now;
+    }
+}
+
+/// Says once that the history is not kept, and once that it is again.
+fn tell_whether_it_is_kept(told: &IsKept, now: &IsKept) {
+    match (told, now) {
+        (told, now) if told == now => {}
+        (_, IsKept::NotKept { why }) => report(&history_not_kept_text(why)),
+        (IsKept::NotKept { .. }, IsKept::Kept) => report(&history_kept_again_text()),
+        (_, IsKept::Kept | IsKept::NothingYet) => {}
+    }
 }
 
 fn change_not_passed_on_text() -> String {
@@ -472,6 +562,42 @@ fn repository_not_read_text() -> String {
         .to_string()
 }
 
+fn change_not_followed_by_the_history_text() -> String {
+    "the core failed while it noted a change for the history of this project. No edit is lost. The history goes on \
+     with the next change to that file, and may not say who made this one."
+        .to_string()
+}
+
+fn held_files_not_noted_text() -> String {
+    "the core failed while it noted for the history what the open files are now. No edit is lost, and the history goes on \
+     with the next change."
+        .to_string()
+}
+
+fn try_to_record_failed_text() -> String {
+    "the core failed while it wrote a change to the history of this project. No edit is lost, and it tries that change \
+     three times at most."
+        .to_string()
+}
+
+fn history_not_kept_text(why: &str) -> String {
+    format!("the history of this project is not kept: {why}. No edit is lost.")
+}
+
+fn history_kept_again_text() -> String {
+    "the history of this project is kept again.".to_string()
+}
+
+fn recorder_not_started_text(error: &std::io::Error) -> String {
+    history_not_kept_text(&format!("its thread cannot be started: {error}"))
+}
+
+fn last_changes_not_recorded_text() -> String {
+    "the core ended before the last changes were in the history of this project. The saved files are as you saved \
+     them."
+        .to_string()
+}
+
 /// The two ways into the core of one repository: requests from the command line, and agents'
 /// sessions. Both are built on the same workspace, agents and sockets, so an edit made through one
 /// is seen through the other, and one lock covers both.
@@ -483,6 +609,8 @@ struct WaysIn {
     documents: Arc<Documents>,
     definitions: Arc<Definitions>,
     review: Arc<Review>,
+    // It follows the same changes, and only a core that serves records them.
+    history: Arc<History>,
     // The tasks of this run, which end before the core does.
     tasks: Arc<Tasks>,
     announced: Announced,
@@ -506,6 +634,7 @@ impl WaysIn {
             Arc::clone(&documents),
             root,
         ));
+        let history = History::real(Arc::clone(&workspace), Arc::clone(&agents), root);
         let tasks = Arc::new(Tasks::real(
             Arc::clone(&documents),
             Arc::clone(&agents),
@@ -532,6 +661,7 @@ impl WaysIn {
             documents,
             definitions,
             review,
+            history: Arc::new(history),
             tasks,
             announced,
             disk,

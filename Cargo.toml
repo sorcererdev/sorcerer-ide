@@ -69,5 +69,9 @@ harness = false
 name = "folder"
 harness = false
 
+[[bench]]
+name = "history"
+harness = false
+
 [target."cfg(unix)".dependencies]
 rustix = { version = "1", default-features = false, features = ["event", "process", "std"] }

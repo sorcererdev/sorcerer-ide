@@ -32,6 +32,9 @@ use sorcerer_ide::protocol::messages::{
     WireTask, WireWhat,
 };
 use sorcerer_ide::workspace::main::Workspace;
+use support::git_folder::begin_a_repository;
+use support::kept_record::KeptRecord;
+use support::the_program::{a_shell_over_the_program, the_program};
 use support::watched_core::{summary, typed_at};
 use support::{
     A_PATH, AGREE_TEST, CLOCK_A, CLOCK_D, CLOCK_PATH, NOW_COMMENTED, SYSTEM_CLOCK,
@@ -62,19 +65,22 @@ const THE_PERSON_S_KEY: &str = "ANTHROPIC_API_KEY";
 /// that no other test or program shares the socket.
 struct Repository {
     folder: TempDir,
+    /// What the core writes beside the repository, as it watches that.
+    outside: TempDir,
 }
 
 impl Repository {
     fn with_version_a() -> Repository {
         let folder = TempDir::new().unwrap();
-        std::fs::create_dir(folder.path().join(".git")).unwrap();
+        begin_a_repository(folder.path());
         let file = folder.path().join(A_PATH);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, VERSION_A).unwrap();
         let runtime = folder.path().join("x");
         std::fs::create_dir(&runtime).unwrap();
         std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700)).unwrap();
-        Repository { folder }
+        let outside = TempDir::new().unwrap();
+        Repository { folder, outside }
     }
 
     /// A repository whose `tests/clock.rs` is the example file of the missing edits' design.
@@ -91,12 +97,17 @@ impl Repository {
     }
 
     fn command(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_sorcerer-ide"));
+        let mut command = the_program(&self.histories());
         command
             .args(arguments)
             .current_dir(self.folder.path())
             .env("XDG_RUNTIME_DIR", self.folder.path().join("x"));
         command
+    }
+
+    /// The folder of the histories, which is not there before a core records one.
+    fn histories(&self) -> PathBuf {
+        self.outside.path().join("histories")
     }
 
     fn run(&self, arguments: &[&str]) -> Ended {
@@ -127,9 +138,8 @@ impl Repository {
     }
 
     fn agent_that_runs(&self, script: &str, more: &[&str]) -> Running {
-        let mut agent = Command::new("/bin/sh");
+        let mut agent = a_shell_over_the_program(script, &self.histories());
         agent
-            .args(["-c", script, env!("CARGO_BIN_EXE_sorcerer-ide")])
             .args(more)
             .current_dir(self.folder.path())
             .env("XDG_RUNTIME_DIR", self.folder.path().join("x"));
@@ -580,8 +590,9 @@ fn serving_is_printed_once_it_is_true() {
 #[test]
 fn outside_a_repository_it_says_so_and_ends_with_2() {
     let folder = TempDir::new().unwrap();
+    let histories = TempDir::new().unwrap();
     let output = Running::start(
-        Command::new(env!("CARGO_BIN_EXE_sorcerer-ide"))
+        the_program(histories.path())
             .arg("status")
             .current_dir(folder.path()),
     )
@@ -1934,7 +1945,7 @@ fn a_git_file_that_leads_nowhere_is_said_once() {
     let dot_git = std::fs::canonicalize(repository.folder.path())
         .unwrap()
         .join(".git");
-    std::fs::remove_dir(&dot_git).unwrap();
+    std::fs::remove_dir_all(&dot_git).unwrap();
     std::fs::write(&dot_git, "gitdir: gone\n").unwrap();
 
     let core = repository.serve();
@@ -1950,5 +1961,173 @@ fn a_git_file_that_leads_nowhere_is_said_once() {
              the changes to review are not kept: {git} leads to no Git folder: `gone` is not a folder.\n",
             git = dot_git.display()
         )
+    );
+}
+
+// The history is kept
+
+/// Stands for another program that has the folder of the histories in use, until it is dropped.
+struct HistoriesInUse {
+    _locked: File,
+}
+
+impl HistoriesInUse {
+    fn of(repository: &Repository) -> HistoriesInUse {
+        let folder = repository.histories();
+        std::fs::create_dir_all(&folder).unwrap();
+        let lock = File::create(folder.join("lock")).unwrap();
+        lock.try_lock().unwrap();
+        HistoriesInUse { _locked: lock }
+    }
+}
+
+/// The person has `text` stand in place of `now` in version A, and saves it.
+fn now_saved_as(repository: &Repository, text: &str) {
+    let functions = repository.run(&["nodes", A_PATH, "--kind", "function_item"]);
+    let mut functions = functions.out.lines();
+    let now = functions.find(|line| line.contains("fn now(")).unwrap();
+    let id = now.split_whitespace().next().unwrap();
+    let replaced = repository.run_with_input(&["replace", A_PATH, id], text);
+    assert!(replaced.status.success(), "{replaced:?}");
+    let saved = repository.run(&["save", A_PATH]);
+    assert_eq!(saved.out, format!("saved {A_PATH}\n"));
+}
+
+fn versions_of_a(repository: &Repository) -> Vec<String> {
+    KeptRecord::of(&repository.histories(), repository.folder.path()).versions(A_PATH)
+}
+
+fn version_of_a(who_and_how: &str, text: &str) -> String {
+    format!("{A_PATH}: {who_and_how} {text:?}")
+}
+
+/// The save comes just before the end: the core records it after its reply to `stop`.
+#[test]
+fn a_save_is_in_the_record_after_the_core_ends() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    now_saved_as(&repository, NOW_COMMENTED);
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    core.ended_well();
+
+    let expected = [
+        version_of_a("nobody first seen", VERSION_A),
+        version_of_a("Ann saved", &version_a_commented()),
+    ];
+    assert_eq!(versions_of_a(&repository), expected);
+}
+
+#[test]
+fn an_agent_s_change_is_in_the_record_though_nobody_saved_it() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let mut bridge = repository.tools();
+    bridge.ask(&initialize());
+    bridge.call(1, "replace_node", comment_now());
+
+    assert_eq!(repository.run(&["stop", "--discard"]).out, "stopped\n");
+    closed_by_the_core(bridge);
+    core.ended_well();
+
+    let expected = [
+        version_of_a("nobody first seen", VERSION_A),
+        version_of_a("claude-code for Ann changed", &version_a_commented()),
+    ];
+    assert_eq!(versions_of_a(&repository), expected);
+    let record = KeptRecord::of(&repository.histories(), repository.folder.path());
+    let sessions = record.sessions(A_PATH);
+    let is_hex = |name: &String| name.len() == 32 && name.bytes().all(|b| b.is_ascii_hexdigit());
+    assert!(
+        sessions.len() == 1 && sessions.iter().all(is_hex),
+        "{sessions:?}"
+    );
+}
+
+/// The core is killed while the save is still in line, as another program has the histories in use. The text is on the disk
+/// and is found at the next start. Nobody knows any more who saved it.
+#[test]
+fn what_was_saved_just_before_a_kill_is_nobodys_after_the_next_start() {
+    let repository = Repository::with_version_a();
+    let first = repository.serve();
+    now_added(&repository);
+    now_saved_as(&repository, NOW_COMMENTED);
+    repository.run(&["stop"]);
+    first.ended_well();
+    let in_use = HistoriesInUse::of(&repository);
+    let killed = repository.serve();
+    now_saved_as(&repository, "fn now() {}");
+    killed.running.kill();
+    drop(in_use);
+
+    let next = repository.serve();
+    repository.run(&["stop"]);
+    next.ended_well();
+
+    let expected = [
+        version_of_a("nobody first seen", VERSION_A),
+        version_of_a("Ann saved", &version_a_commented()),
+        version_of_a("nobody on the disk", &repository.on_disk()),
+    ];
+    assert!(repository.on_disk().contains("fn now() {}"));
+    assert_eq!(versions_of_a(&repository), expected);
+}
+
+/// It waits its 5 seconds, says what was lost and ends well.
+#[test]
+fn a_core_that_cannot_write_its_record_ends_all_the_same() {
+    let repository = Repository::with_version_a();
+    let _in_use = HistoriesInUse::of(&repository);
+    let core = repository.serve();
+    now_saved_as(&repository, NOW_COMMENTED);
+
+    assert_eq!(repository.run(&["stop"]).out, "stopped\n");
+    let stopped = Instant::now();
+    let ended = core.running.ended();
+
+    assert!(ended.status.success(), "{ended:?}");
+    assert!(
+        stopped.elapsed() < Duration::from_secs(15),
+        "{:?}",
+        stopped.elapsed()
+    );
+    assert!(
+        ended.err.contains("the history of this project"),
+        "{ended:?}"
+    );
+    assert_eq!(repository.on_disk(), version_a_commented());
+}
+
+/// Only the core that serves keeps a history, and only once there is something to keep.
+#[test]
+fn a_client_opens_no_record_and_neither_does_a_core_in_which_nothing_changed() {
+    let repository = Repository::with_version_a();
+    let core = repository.serve();
+    let mut bridge = repository.tools();
+    bridge.ask(&initialize());
+    now_added(&repository);
+    repository.run(&["read", A_PATH, NOW]);
+
+    repository.run(&["stop"]);
+    closed_by_the_core(bridge);
+    core.ended_well();
+
+    assert!(!repository.histories().exists());
+}
+
+/// Whoever set the variable did not want the person's own folder.
+#[test]
+fn a_folder_of_histories_that_is_none_is_said_and_nothing_is_kept() {
+    let repository = Repository::with_version_a();
+    let mut serve = repository.command(&["serve"]);
+    let core = Core::started(serve.env("SORCERER_HISTORIES", "not/a/full/path"));
+    now_saved_as(&repository, NOW_COMMENTED);
+
+    repository.run(&["stop"]);
+
+    assert_eq!(
+        core.running.ended().err,
+        "the history of this project is not kept: SORCERER_HISTORIES is set and is not the full path of a \
+         folder. No edit is lost.\n"
     );
 }

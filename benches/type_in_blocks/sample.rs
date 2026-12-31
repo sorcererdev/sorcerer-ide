@@ -8,6 +8,11 @@ use sorcerer_ide::workspace::FilePath;
 
 use crate::rust_file;
 
+#[path = "../../tests/support/git_folder.rs"]
+mod git_folder;
+
+use git_folder::begin_a_repository;
+
 /// Version A of `fixed_clock.rs`, 1,046 bytes: a short file.
 const VERSION_A: &str = include_str!("../../tests/fixtures/fixed_clock_a.rs.txt");
 
@@ -95,7 +100,7 @@ impl Sample {
     /// A repository in a temporary folder that holds this file only.
     pub fn repository(&self) -> TempDir {
         let folder = TempDir::new().expect("a temporary folder");
-        std::fs::create_dir(folder.path().join(".git")).expect("a new folder");
+        begin_a_repository(folder.path());
         let file = folder.path().join(Sample::path().as_str());
         std::fs::write(file, &self.text).expect("the file is written");
         folder

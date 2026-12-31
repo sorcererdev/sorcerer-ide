@@ -56,6 +56,18 @@ The tools change the folder the session was started in. An agent working in a Gi
 not use them from a session of the main folder, or it changes the main folder: a worktree needs a
 core and a session of its own. (Worked out from the code, not tried.)
 
+A core that serves keeps the history of its repository for good, in a folder of your own outside the repository. Give a
+core that you start only to try something out another folder, by its full path, or its trials are in your history:
+
+    SORCERER_HISTORIES="$(mktemp -d)" sorcerer-ide serve
+
+The tests and the benchmarks do that themselves: they start the program only through `tests/support/the_program.rs`, and a
+test fails when a file goes past it.
+
+The history is Leyline's record, a Git dependency at a fixed commit. To work on both at once, name your own copy of Leyline
+in a `[patch]` of `.cargo/config.toml`, keep that file out of Git (in `.git/info/exclude`), and do not commit the
+`Cargo.lock` that comes of it.
+
 Leave Claude Code's sandbox off here. Its documents say that with the sandbox on, an Edit rule
 also binds shell commands, so `cargo fmt` and `spellbook sync` could not write either. (Not tried
 here.)
@@ -76,7 +88,7 @@ CI runs these on Linux, macOS and Windows:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --no-fail-fast
-cargo bench -p sorcerer-ide        # the time budgets of the kernel, of a key, of a search and of folders (CI only reports them)
+cargo bench -p sorcerer-ide        # the time budgets of the kernel, of a key, of a search, of folders and of the history (CI only reports them)
 cargo bench -p sorcerer-ide-view   # those of breaking long lines into rows and of the tree of files (the same)
 ```
 

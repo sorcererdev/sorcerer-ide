@@ -140,7 +140,8 @@ the time it was set to. A command that needs the time takes a `Clock`, and never
 
 `platform/` holds the few ports the whole project shares, such as the clock. Any command or query
 may depend on them. Later it will also hold the one database connection and the one way of
-reading and writing Git, which only adapters inside a feature use.
+reading and writing Git, which only adapters inside a feature use. The record of `history` is not on that connection: its
+file is Leyline's, and other programs open it too.
 
 ## The pure kernel
 
@@ -190,7 +191,8 @@ queries, only types and functions. Its design is in
                           |
                         kernel                 plain types, no I/O
 
-  Built: all of them, and nothing calls history yet. Both ways in rest on workspace, agents and definitions; neither
+  Built: all of them. No way in asks history yet: only the program's own threads call it. Both ways in rest on
+  workspace, agents and definitions; neither
   calls the other. protocol also rests on documents, for every request about a document and for the pushes, and on
   review, tasks and notes. agents rests on workspace for one type only (the session's number), and documents rests
   on workspace for the files its blocks are taken from. documents and agents do not know each other, and
@@ -992,7 +994,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 - **Passing events on.** One thread in `src/main.rs` joins the features, as none may call another
   above it. It takes the events that `workspace` announced, some at a time. For each it calls
   `follow_changes`, which follows it, finds the nodes again and keeps the documents, then `pass_told_on`, and then
-  `review`'s `follow_changes`, `tell_to_review` with the files that this gives, and `keep_review`,
+  `review`'s `follow_changes`, `tell_to_review` with the files that this gives, and `keep_review`, and last `history`'s
+  `follow_changes`, which only puts the change in line in memory,
   one event after another. (A connection's thread calls
   `pass_told_on` too, after `add_block`, `shrink_block`, `remove_block`, `delete_definition`, `undo`, `redo` and `reject`,
   and `tell_to_review` after `accept` and `reject`.) Then it calls
@@ -1000,7 +1003,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   of later changes, never the reply to a key. Last, once the disk was said to have changed, it calls
   `take_in_from_disk` once, which looks at one held file, open or set aside, and has itself woken again if
   more may wait. So what one file's look announced is passed on before the next file is looked at, and a
-  checkout of many files does not hold up the pushes of a key. After each look it calls `keep_documents` and
+  checkout of many files does not hold up the pushes of a key. Where no more waits, the round has ended for `history` too
+  (`end_the_round`). After each look it calls `keep_documents` and
   `keep_review`, also when
   the look announced nothing (see "When" above). A panic ends the work on that one
   event, or on that one file, which has had its turn in the round: the core says on standard error what it
@@ -1187,8 +1191,7 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
 
 ## What `history` is, as built
 
-Nothing calls it yet, and its one store is the double of the tests. The store that keeps it on the disk, the thread that
-records and the ways to ask for it come next.
+The core that serves records what the code was, for good. The ways to ask for it come next.
 
 - **One fold and one line.** `follow_changes` takes the events of `workspace`, in order, through the *draft*: for each file,
   what the last change in line left of it and what the person has typed since. What comes out goes in a *line* in memory, and
@@ -1213,16 +1216,29 @@ records and the ways to ask for it come next.
   that were left out are remembered (`LeftOut`). Once the rule is gone, the next change of such a path has `NotKnown` before
   it, and its deletion is dropped. So is the deletion of any file that the store does not have (`has` of `VersionStore`), as
   it would only bring in the text that went: a folder that is deleted with its own `.gitignore` leaves nothing behind.
-
 - **A change is made ready once** (`record_the_next`): its files are judged, its id is drawn and the person is asked for. All
   of that stays with it in the line, so each try hands in the same, and a store knows by the id what it has already. Where
   the store cannot say which files it has, nothing is settled yet, and the change waits as after any failed try.
-
 - **The first change is tried until it is kept or given up**, and the others wait behind it. After a try that failed the wait
   is 1 s, then twice as long each time, up to a minute. One that is refused, or that ended in a panic three times, leaves
   the line. A store that cannot be used before the next start ends the trying. Over 2,000 waiting changes the oldest is lost.
   `is_it_kept` gives the reason, which is the same for as long as nothing else is wrong, so it is said once.
-- **At the end** (`end_recording`) what is in line is still tried for 5 seconds.
+- **The thread** (`record_the_history` of `src/main.rs`) begins once "serving" is printed. It notes what the held files are,
+  waits for changes and records them. So no key, no save and no push waits for a write, which takes about 10 ms to 35 ms, and
+  5 s where another program has the record. It says once on standard error that the history is not kept and why, and once
+  that it is again.
+- **At the end** (`RecordsUntilDropped`) what is in line is still tried for 5 seconds. The guard is dropped after the scope
+  of the threads has ended, so every event was followed by then and the last save is in line. Nobody joins the thread: one
+  that hangs in a write ends with the program, and what it wrote of that change with it. The reply to `stop` does not wait.
+- **The store** is the record of the Leyline project, a Git dependency at a fixed commit (`sorcerer-leyline-record`, and no
+  other of its crates). Only the adapters of `history` name it, and `spellbook check` finds any other. The adapter
+  `LeylineVersions` turns `By` and `How` into Leyline's authors and causes. It opens the record at the first change, so a
+  project where nothing changed has none, and asking whether it has a file (`has`) begins none either. The working trees of
+  one repository have one record, and two cores may write in it.
+- **Where the records are.** In the person's own folder (`~/Library/Application Support/leyline` on macOS), outside the
+  repository, or in the folder that `SORCERER_HISTORIES` names. Each start of the program in a test or a benchmark goes
+  through `tests/support/the_program.rs`, which sets it, and `tests/program_starts.rs` fails for a start past that file. Only
+  the core that serves opens a record. The command line and the bridge for agents build the feature and record nothing.
 - **The locks.** The draft's is taken before those of `documents` and `workspace`, never after, and changes go in line while it
   is held. The line's is taken last, and nothing is called under it. Neither is held while the store writes, Git is asked or a
   file is read.
@@ -1900,7 +1916,9 @@ for the view's tests); the core never names them.
   `objc2-app-kit` (Zlib, Apache-2.0 or MIT), behind the window's `system_motion.rs`; `jiff` (Unlicense or MIT),
   behind the view's `LocalTime` and `link/time_zone.rs`; `log` (MIT
   or Apache-2.0), in `window/`; `notify` (CC0-1.0), in the core, behind the adapter `WatchedFolder`;
-  `ignore` (Unlicense or MIT), in the core, behind the adapter `DiskFiles`. The
+  `ignore` (Unlicense or MIT), in the core, behind the adapter `DiskFiles`; `sorcerer-leyline-record` (Apache-2.0, from
+  Git), in the core, behind the adapters of `history`, which brings SQLite, built from its C code; `gix` (MIT or
+  Apache-2.0), which came with it, behind the adapter `persons_ignore_file`. The
   grammars the view uses are the core's own. GPUI brings two packages under MPL-2.0, which is allowed (see
   CONTRIBUTING.md). `notify` stays at version 8 while the core is to build with Rust 1.90: version 9 asks
   for 1.91.
@@ -1909,7 +1927,7 @@ for the view's tests); the core never names them.
 ## The boundaries (planned, not built)
 
 None of these exists yet except `kernel`, `workspace`, `agents`, `documents`, `definitions`, `protocol`, `review`,
-`tasks` and `tool_server` (built, as above) and `platform` (the clock and the core's sockets).
+`tasks`, `history` and `tool_server` (built, as above) and `platform` (the clock and the core's sockets).
 They arrive one at a time, each made with the `feature` generator.
 
 - **kernel**: text, the syntax tree, node ids, versions and edits, each edit marked exact, moved
@@ -1920,7 +1938,7 @@ They arrive one at a time, each made with the `feature` generator.
 - **documents** (built, as above): the single buffer you edit, an ordered list of blocks, each a live
   reference to a node in the code. It holds no code of its own; it shows the workspace's. The window adds
   blocks from a list and takes them out.
-- **history** (its core is built, as above, and nothing calls it yet): what the code was. Saves and the changes of agents are
+- **history** (built, as above, but for the ways to ask for it): what the code was. Saves and the changes of agents are
   kept between commits, and a node can be followed back through both. Restoring an old version is to be an edit made through
   `documents`, so it can be undone like any other.
 - **agents** (built, as above): the sessions connected now, what each may call, and the program
