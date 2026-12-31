@@ -1,7 +1,8 @@
 # Notes with cards, and one sign for waiting
 
-2026-12-31. Status: **proposed.** That questions and tasks are cards, with answers that are read-only, is decided. The rest
-waits for a yes. An earlier version hid the marks in the text and is dropped: no text is to be hidden.
+2026-12-31. Status: **proposed.** Decided: questions and tasks are cards, their answers are read-only, and the cursor goes
+through an answer character by character. The rest waits for a yes. An earlier version hid the marks in the text and is
+dropped: no text is to be hidden.
 
 ## 1. Why, and what it is to be
 
@@ -26,8 +27,8 @@ More of my own notes go on here.
 
 **Goals**
 
-- No text is hidden. Where the cursor of the text can be, each cell is a character of the file.
-- The cursor changes only words that the person typed. The sign, the status and the answer are drawn around them.
+- No text is hidden. Wherever the cursor can be, each cell is a character of the text it is in.
+- A key changes only words that the person typed. The sign and the status are drawn around them, and an answer is only read.
 - A card stays with its words, whoever changes the text around it.
 - Whatever is at work looks the same everywhere, and is seen without reading.
 
@@ -43,7 +44,7 @@ notes are damaged, or the window paints while nothing is at work.
 |---|---|---|---|
 | A | one store with text items and cards in a list; `notes.md` is written from it | the place of a card is its place in the list | typing, undo and saving are made for files, so all of it is built a second time |
 | B | each card, and each stretch of text between two, is a block | the list of blocks is there | a block is a part of a file, so each stretch needs one of its own; `o` makes a file and `dd` joins two |
-| **C** | **`notes.md` has all the words, and a card is data on one of its lines** | editing is that of any file; the file stays readable; an older window shows plain notes | the answer is no text, so the cursor needs a way into it |
+| **C** | **`notes.md` has all the words, and a card is data on one of its lines** | editing is that of any file; the file stays readable; an older window shows plain notes | the answer is not in the file, so it has to be a second text among its lines |
 
 C is the pick. The words of a card are a plain line of `notes.md`, with nothing in it that marks it. What the card is stands
 beside the file, in `.sorcerer-ide/cards.json`.
@@ -79,7 +80,8 @@ code where it was asked there, and whether it is folded. Its number is never dra
 - A card that was at work when the core ended is open again, as today. So is one whose task was stopped.
 - A card that was asked in the code shows its place at the right, `src/clock.rs:35`.
 - What does not fit at the right is left out, and the words are never cut for it.
-- The answer is drawn with bullets, bold and code on a soft tint. As it is data and no text, nothing in it is hidden.
+- The answer is made from the agent's Markdown once, into plain characters (`•` for a bullet) and what is bold or code, which
+  has a soft tint. The cursor moves in those characters, so there too no text is hidden.
 
 ## 5. The keys
 
@@ -92,10 +94,10 @@ The words are one text, so most keys do what they do in any file.
 | `dd` | takes the card out. `p` puts it in again, and `u` too |
 | `yy`, `p` | copies the words, as a plain line |
 | `x`, `cc`, typing | change the words, and the card stays |
-| `v`, `V` over a card | select its words. An answer is never in a selection |
+| `v`, `V` over a card | select its words, and pass over its answer |
 | `o` | a plain line below the card, drawn below its answer |
 | `tab` | folds the answer, or shows it |
-| `/` | finds in the words, and at first not in answers |
+| `/` | finds in the words and in open answers |
 
 While typing, at the edges of a card:
 
@@ -106,10 +108,20 @@ While typing, at the edges of a card:
 
 `enter` on a card with no words says `write what you ask first`.
 
-**In an answer the cursor is a whole row**, as in the review and in the tree. `j` from the words goes into an open answer,
-and on out of it at the end. There `y` copies the row, `Y` the whole answer, and `enter` opens the code that the row names,
-or the list to choose from where it names several places. `tab` folds, and what would type does nothing. There is no `w` and no
-`v` in an answer. A cursor of characters there would need answers to be blocks of their own, which is far more work.
+**In an answer the cursor goes character by character**, as in any text, and only reads:
+
+- Every motion works there: `h j k l`, `w b e`, `f`, `0 $`, `gg G`, a count, a click. `j` and `w` go from the words into an
+  open answer, and on out of it at the end.
+- `v` and `V` select, and `y` copies, with every object (`yiw`, `yip`). `Y` copies the whole answer. What is copied is what is
+  seen, without the Markdown it was made from.
+- A selection stays in the text it began in. One that began in an answer stops at its ends. One that began in the notes
+  passes over answers, and so does an operator: `3dd` takes three lines of the notes.
+- `enter` opens the code that is named at the cursor. Where none is, it opens the one that the row names, or the list to
+  choose from where it names several.
+- What would change the text does nothing, and the status row says `an answer can be read and copied, not changed`. `space q`
+  and `space t` make a card below this one.
+- `tab` folds the answer, and the cursor goes to the words of the card. It goes there too when the answer goes away, as when
+  the card is given again.
 
 ## 6. Waiting
 
@@ -142,6 +154,10 @@ history in place of `reading…`, in the search before `reading the repository`,
   shows plain notes.
 - **The view** carries the cards through what it has typed and the core has not answered, by the rules of section 3, as it
   does with the lines to review.
+- **An answer in the view** is a text with a number of its own, so a place in it is a block and a byte, as any place is. The
+  motions, the rows of a long line and the copying are those of all texts. It is read and copied and never changed, as a
+  block is that is out of date. `DocumentText` puts it between two lines of the notes, and that part is new: today a block
+  is one stretch. The number is the window's own, and the core is never asked about it.
 - **What an agent is told** is as today: the text above the card and the answers there, 8 KiB at most. No tool of an agent
   reads the cards or the notes.
 - **Another program** sees the questions in `notes.md` as plain lines, and no answers.
@@ -151,7 +167,7 @@ the text, and what stands below a done or failed line becomes its answer. The ol
 
 **The rules in CLAUDE.md** that change: the notes ("a line is given by its mark" becomes "a card is data on a line, and giving
 it changes no text"), the view ("the view shows the core's text": the sign is two cells before a line, as a hang is, and an
-answer is rows that are no text), and what moves in the window (the star). `.sorcerer/scry.toml` and
+answer is a text of its own that is only read), and what moves in the window (the star). `.sorcerer/scry.toml` and
 `docs/architecture.md` go along.
 
 ## 8. Tests
@@ -159,7 +175,7 @@ answer is rows that are no text), and what moves in the window (the star). `.sor
 - The core: the rules of section 3 for every kind of change, by hand and by chance; the start with a file that was changed
   meanwhile; undo and redo; the conversion of old notes of every state.
 - The view: a table of the keys of section 5, a frame of each state, and any keys by chance: each card is on a line that is
-  there, and no line has two.
+  there, no line has two, no key changes an answer, and no selection has a part of both an answer and the notes.
 - The window: no timer at rest or with reduced motion, no star before 250 ms, and no frame asked for by a star.
 
 ## 9. The order
@@ -167,9 +183,10 @@ answer is rows that are no text), and what moves in the window (the star). `.sor
 The notes work after each step, and each can be merged by itself.
 
 1. **Large.** The cards in the core: the store, the rules of section 3, undo, the messages. The window still shows the marks.
-2. **Large.** The switch: the conversion, and the window draws the sign, the status and the answer as plain rows, which the
-   cursor passes over. This has the most risk: today each row of a block is a row of its text, and answers are none.
-3. **Medium.** The cursor in answers: moving, copying and folding.
+2. **Large.** The switch: the conversion, and the window draws the sign, the status and the answer, which the cursor passes
+   over. The text of a block is cut into stretches with the answers between them. This has the most risk: today the rows of a
+   block follow each other with nothing between.
+3. **Large.** The cursor in answers: every motion, selecting, copying, `/`, the mouse, folding, and the edits refused.
 4. **Medium.** Formatted answers, and `enter` on a path.
 5. **Medium.** The star, in the card, the status row and the header of a task; signs painted as shapes.
 6. **Medium.** Nothing for 250 ms, then the star, in the history, the search and the status row.
