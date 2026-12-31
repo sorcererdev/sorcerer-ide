@@ -1,4 +1,4 @@
-//! `tool_server`: `blocks` and `add_blocks`, by which an agent shows code to the person. Most tests are
+//! `tool_server`: `blocks`, `add_blocks` and `remove_blocks`, by which an agent shows code to the person. Most tests are
 //! over version A of `fixed_clock.rs`, and the person's buffer has its `at` as block 1.
 
 mod support;
@@ -10,8 +10,10 @@ use sorcerer_ide::agents::Grant;
 use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
 use sorcerer_ide::agents::main::Agents;
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
+use sorcerer_ide::documents::commands::note_cursor::note_cursor;
 use sorcerer_ide::documents::commands::open_document::open_document;
-use sorcerer_ide::documents::{DocumentName, Place};
+use sorcerer_ide::documents::commands::open_window::open_window;
+use sorcerer_ide::documents::{BlockNumber, CursorOfAWindow, DocumentName, Place};
 use sorcerer_ide::tool_server::Tool;
 use sorcerer_ide::tool_server::commands::call_tool::{CallToolRequest, ToolAnswer, call_tool};
 use sorcerer_ide::tool_server::main::ToolServer;
@@ -97,6 +99,15 @@ impl Room {
             place: Place::Bottom,
         };
         add_block(&self.core.documents, &request).unwrap();
+    }
+
+    /// The buffer has block 2, of which the agent is not to know. Block 1 is all that it is told of.
+    fn refuses_block_2_as_one_that_is_not_there(&self) {
+        let refused = self.refusal_of(Tool::RemoveBlocks, json!({"blocks": [2]}));
+        assert_eq!(
+            refused,
+            "not taken out: the document has no block 2. List the buffer with `blocks`.\nThe buffer has 1 block."
+        );
     }
 }
 
@@ -232,16 +243,17 @@ fn a_call_that_names_none_or_too_many_does_nothing() {
     let some_with_no_why: Vec<Value> = (0..25)
         .map(|at| now_because(if at < 6 { " " } else { "reads the time" }))
         .collect();
+    let numbers: Vec<u64> = (1..=21).collect();
     let too_many = "name 1 to 20 in one call. Nothing was done.";
-    for (blocks, said) in [
-        (json!([]), "`blocks` is empty: name at least one."),
-        (json!(many), too_many),
-        (json!(some_with_no_why), too_many),
+    let none = "`blocks` is empty: name at least one.";
+    for (tool, blocks, said) in [
+        (Tool::AddBlocks, json!([]), none),
+        (Tool::AddBlocks, json!(many), too_many),
+        (Tool::AddBlocks, json!(some_with_no_why), too_many),
+        (Tool::RemoveBlocks, json!([]), none),
+        (Tool::RemoveBlocks, json!(numbers), too_many),
     ] {
-        assert_eq!(
-            room.refusal_of(Tool::AddBlocks, json!({"blocks": blocks})),
-            said
-        );
+        assert_eq!(room.refusal_of(tool, json!({"blocks": blocks})), said);
     }
     assert_eq!(room.core.order(), [1]);
 }
@@ -259,22 +271,79 @@ fn arguments_of_another_shape_say_the_shape() {
         let text = room.refusal_of(Tool::AddBlocks, json!({"blocks": blocks}));
         assert!(text.contains("must be a list such as"), "{text}");
     }
-    assert_eq!(
-        room.refusal_of(Tool::AddBlocks, json!({})),
-        "`add_blocks` needs `blocks`."
-    );
+    for blocks in [json!(1), json!(["1"]), json!([-1]), json!([1.5])] {
+        let text = room.refusal_of(Tool::RemoveBlocks, json!({"blocks": blocks}));
+        assert!(text.contains("list of block numbers"), "{text}");
+    }
+    for tool in [Tool::AddBlocks, Tool::RemoveBlocks] {
+        assert_eq!(
+            room.refusal_of(tool, json!({})),
+            format!("`{}` needs `blocks`.", tool.name())
+        );
+    }
     assert_eq!(room.core.order(), [1]);
 }
 
 #[test]
-fn no_tool_takes_a_block_out() {
+fn remove_blocks_takes_out_by_number_and_says_of_unsaved_edits() {
     let room = room();
-    for name in ["remove_blocks", "remove_block", "remove_all_blocks"] {
-        assert_eq!(Tool::named(name), None);
-    }
-    room.shows(json!([now_because("reads the time")]));
-    room.text_of(Tool::Blocks, json!({}));
+    room.shows(json!([now_because("reads the time"), {"file": LIST, "why": "lists them"}]));
+    room.core.type_in(2, 0..0, "// c\n");
+    let typed = room.core.text(A_PATH);
+
+    let text = room.text_of(Tool::RemoveBlocks, json!({"blocks": [2, 9, 3, 2]}));
+
+    assert_eq!(
+        text,
+        format!(
+            "block 2  {A_PATH}: taken out. The file has unsaved edits, and they are kept\nnot taken out: the document has \
+             no block 9. List the buffer with `blocks`.\nblock 3  {LIST}: taken out\nThe buffer has 1 block."
+        )
+    );
+    assert_eq!(room.core.order(), [1]);
+    assert_eq!(room.core.text(A_PATH), typed);
+    room.refusal_of(Tool::RemoveBlocks, json!({"blocks": [9]}));
+}
+
+#[test]
+fn one_undo_shows_again_what_an_agent_took_out() {
+    let room = room();
+    room.core.add(LIST, "file");
+    room.text_of(Tool::RemoveBlocks, json!({"blocks": [1]}));
+    room.text_of(Tool::RemoveBlocks, json!({"blocks": [2]}));
+    assert!(room.core.order().is_empty());
+
+    room.core.undo();
+
     assert_eq!(room.core.order(), [1, 2]);
+}
+
+/// While a window has not told where its cursor is, it may be in any of the blocks.
+#[test]
+fn the_block_of_a_person_s_cursor_stays_and_the_agent_goes_on() {
+    let room = room();
+    room.core.add(LIST, "file");
+    let main = DocumentName::main();
+    let window = open_window(&room.core.documents, &main);
+
+    let text = room.refusal_of(Tool::RemoveBlocks, json!({"blocks": [1]}));
+    assert_eq!(
+        text,
+        "not taken out: a person's cursor may be in block 1: a window has not told where it is. It stays: go on without \
+         that.\nThe buffer has 2 blocks."
+    );
+
+    let cursor = CursorOfAWindow::In(BlockNumber(1));
+    note_cursor(&room.core.documents, &main, window, cursor).unwrap();
+    let text = room.text_of(Tool::RemoveBlocks, json!({"blocks": [1, 2]}));
+    assert_eq!(
+        text,
+        format!(
+            "not taken out: a person's cursor is in block 1. It stays: go on without that.\nblock 2  {LIST}: taken out\n\
+             The buffer has 1 block."
+        )
+    );
+    assert_eq!(room.core.order(), [1]);
 }
 
 #[test]
@@ -287,12 +356,23 @@ fn a_session_without_the_tool_may_not_call_it() {
 }
 
 #[test]
-fn an_agent_with_the_tools_of_a_question_changes_no_file() {
+fn an_agent_of_a_question_takes_no_block_out() {
     let room = room_granting(&Tool::READING.map(Tool::name));
+    let text = room.refusal_of(Tool::RemoveBlocks, json!({"blocks": [1]}));
+    assert_eq!(text, "this session may not call `remove_blocks`.");
+    assert_eq!(room.core.order(), [1]);
+}
+
+#[test]
+fn an_agent_with_these_three_and_the_reading_tools_changes_no_file() {
+    let mut tools = Tool::READING.map(Tool::name).to_vec();
+    tools.push("remove_blocks");
+    let room = room_granting(&tools);
     room.core.announced.take();
 
     room.shows(json!([now_because("reads the time")]));
     room.text_of(Tool::Blocks, json!({}));
+    room.text_of(Tool::RemoveBlocks, json!({"blocks": [1, 2]}));
     let change = json!({"file": A_PATH, "node": NOW_ID, "text": NOW_COMMENTED});
     room.refusal_of(Tool::ReplaceNode, change);
 
@@ -309,6 +389,11 @@ fn the_document_of_the_notes_is_out_of_reach() {
 
     assert!(!room.text_of(Tool::Blocks, json!({})).contains("notes"));
     room.refusal_of(Tool::Blocks, json!({"document": "notes"}));
+    room.refusal_of(
+        Tool::RemoveBlocks,
+        json!({"document": "notes", "blocks": [1]}),
+    );
+    room.text_of(Tool::RemoveBlocks, json!({"blocks": [1]}));
 
     let kept = open_document(&room.core.documents, &notes).unwrap();
     assert_eq!(kept.blocks.len(), 1);
@@ -316,12 +401,13 @@ fn the_document_of_the_notes_is_out_of_reach() {
 
 /// A person may have their notes among the code too. That block is not the agent's to see either.
 #[test]
-fn a_block_of_the_notes_in_the_buffer_is_neither_told_nor_counted() {
+fn a_block_of_the_notes_in_the_buffer_is_neither_told_nor_taken_out() {
     let room = room();
     room.has_the_notes_in(DocumentName::main());
 
     let listed = room.text_of(Tool::Blocks, json!({}));
     assert_eq!(listed.lines().count(), 1, "{listed}");
+    room.refuses_block_2_as_one_that_is_not_there();
     let text = room.shows(json!([now_because("reads the time")]));
     assert!(text.ends_with("The buffer has 2 blocks."), "{text}");
     let blocks = json!([{"file": NOTES, "why": "has the thought"}]);
@@ -332,7 +418,7 @@ fn a_block_of_the_notes_in_the_buffer_is_neither_told_nor_counted() {
 /// The person may look at such a file, and an agent is given none of it. The rules are those of the path, so a new file
 /// that nobody saved counts too.
 #[test]
-fn a_block_of_a_file_that_git_ignores_is_neither_told_nor_counted() {
+fn a_block_of_a_file_that_git_ignores_is_neither_told_nor_taken_out() {
     let room = room();
     room.core.disk.write(".env", "a secret\n");
     room.core.disk.ignore(".env");
@@ -341,15 +427,35 @@ fn a_block_of_a_file_that_git_ignores_is_neither_told_nor_counted() {
     let listed = room.text_of(Tool::Blocks, json!({}));
     assert_eq!(listed.lines().count(), 1, "{listed}");
     assert!(!listed.contains("secret") && !listed.contains(".env"));
+    room.refuses_block_2_as_one_that_is_not_there();
     let text = room.shows(json!([now_because("reads the time")]));
     assert!(text.ends_with("The buffer has 2 blocks."), "{text}");
     assert_eq!(room.core.order(), [1, 2, 3]);
 }
 
+/// Nor does the answer say so where the person is in that block, or where nobody knows where they are.
 #[test]
-fn where_the_rules_of_git_cannot_be_told_no_block_is_told() {
+fn no_refusal_tells_that_the_person_is_in_a_block_that_git_ignores() {
+    let room = room();
+    room.core.disk.write(".env", "a secret\n");
+    room.core.disk.ignore(".env");
+    room.core.add(".env", "file");
+    let main = DocumentName::main();
+    let window = open_window(&room.core.documents, &main);
+    room.refuses_block_2_as_one_that_is_not_there();
+
+    let cursor = CursorOfAWindow::In(BlockNumber(2));
+    note_cursor(&room.core.documents, &main, window, cursor).unwrap();
+
+    room.refuses_block_2_as_one_that_is_not_there();
+}
+
+#[test]
+fn where_the_rules_of_git_cannot_be_told_no_block_is_told_or_taken_out() {
     let room = room();
     room.core.disk.lose_the_rules_of_git();
     let listed = room.text_of(Tool::Blocks, json!({}));
     assert_eq!(listed, "the buffer is empty.");
+    room.refusal_of(Tool::RemoveBlocks, json!({"blocks": [1]}));
+    assert_eq!(room.core.order(), [1]);
 }

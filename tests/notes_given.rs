@@ -25,7 +25,7 @@ const QUESTION: &str = "The clock is read twice.\n\n- [?] who reads it?\n  and w
 /// What the session of `program` may call, had it every tool before it showed its ticket.
 fn may_the_agent_call(core: &NotesCore, program: usize, tool: &str) -> Permission {
     let agents = &core.tasks.agents;
-    let may_call = Grant::of(["nodes", "replace_node", "save_file"]);
+    let may_call = Grant::of(["nodes", "replace_node", "save_file", "remove_blocks"]);
     let session = open_session(agents, &OpenSessionRequest { may_call });
     let ticket = core.tasks.ticket_of(program);
     let claimed = claim_session(agents, &ClaimSessionRequest { session, ticket });
@@ -55,15 +55,22 @@ fn a_question_is_given_with_the_reading_tools_only() {
 }
 
 #[test]
-fn a_question_may_show_code() {
+fn a_question_may_show_code_and_not_take_any_away() {
     let may = Tool::READING;
     assert!(may.contains(&Tool::Blocks) && may.contains(&Tool::AddBlocks));
 
     let core = NotesCore::with(QUESTION);
     core.gives("who reads it");
-    let told = &core.tasks.programs.started()[0].input;
-    assert!(told.contains("Show the code that your answer speaks of with `add_blocks`."));
-    assert!(!told.contains("remove_blocks"), "{told}");
+    let started = core.tasks.programs.started();
+    assert!(
+        started[0]
+            .input
+            .contains("Show the code that your answer speaks of with `add_blocks`.")
+    );
+    assert!(!started[0].input.contains("remove_blocks"));
+    assert!(!started[0].arguments.join(" ").contains("remove_blocks"));
+    let of_the_question = may_the_agent_call(&core, 0, "remove_blocks");
+    assert_eq!(of_the_question, Permission::Refused);
 }
 
 #[test]

@@ -58,7 +58,7 @@
 #   reason is the same.
 # - How an agent changes a list (scry's `an-agent-s-block-is-told-and-taken-back`): that its add has no block go away,
 #   that its group forgets no redo, that a tool of the buffer names no document but `main` and gives no file that Git
-#   ignores, that no tool takes a block out, and that `src/main.rs` passes on what it told.
+#   ignores, that no refusal tells of a block of one, and that `src/main.rs` passes on what it told.
 # - Who reviews (scry's `only-a-person-reviews`): that no undo and no change of the disk takes an agent's line
 #   out of a hunk, that the review's lock is taken before `documents`' and `workspace`'s and its store's before that,
 #   that only a core that serves calls `restore_review`, and that no kept hunk is dropped without saying so.

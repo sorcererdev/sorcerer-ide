@@ -20,11 +20,12 @@ pub enum Tool {
     UnsavedFiles,
     Blocks,
     AddBlocks,
+    RemoveBlocks,
 }
 
 impl Tool {
     /// Every tool, in the order an agent is told of them.
-    pub const ALL: [Tool; 14] = [
+    pub const ALL: [Tool; 15] = [
         Tool::Find,
         Tool::Search,
         Tool::Nodes,
@@ -39,6 +40,7 @@ impl Tool {
         Tool::UnsavedFiles,
         Tool::Blocks,
         Tool::AddBlocks,
+        Tool::RemoveBlocks,
     ];
 
     /// Those that change nothing, for an agent that is only asked a question.
@@ -72,6 +74,7 @@ impl Tool {
             Tool::UnsavedFiles => "unsaved_files",
             Tool::Blocks => "blocks",
             Tool::AddBlocks => "add_blocks",
+            Tool::RemoveBlocks => "remove_blocks",
         }
     }
 
@@ -95,7 +98,7 @@ impl Tool {
             Tool::CreateFile => &["file", "text"],
             Tool::RenameFile => &["file", "to"],
             Tool::SaveFile => &["file"],
-            Tool::AddBlocks => &["blocks"],
+            Tool::AddBlocks | Tool::RemoveBlocks => &["blocks"],
             Tool::UnsavedFiles | Tool::Blocks => &[],
         }
     }
@@ -112,7 +115,7 @@ impl Tool {
             Tool::ReplaceNode => &["file", "node", "text"],
             Tool::InsertNode | Tool::CreateFile => &["file", "text"],
             Tool::RenameFile => &["file", "to"],
-            Tool::AddBlocks => &["blocks"],
+            Tool::AddBlocks | Tool::RemoveBlocks => &["blocks"],
             Tool::UnsavedFiles | Tool::Blocks => &[],
         }
     }
@@ -193,6 +196,10 @@ impl Tool {
                  it out for the whole file), and `why`: a few words for the person, at most 120 characters, that say \
                  why they should read it. It changes no file. Code that is shown already is not added again."
             }
+            Tool::RemoveBlocks => {
+                "Take blocks out of the person's buffer, by the numbers that `blocks` and `add_blocks` give. It changes \
+                 no file, and the person can undo it. A block that the person's cursor is in stays."
+            }
         }
     }
 
@@ -240,7 +247,8 @@ impl Tool {
                 "A few letters of the name, such as `now`. A space begins another word, which may also be of the path: \
                  `now clock`."
             }
-            (_, "blocks") => "The code to show, 1 to 20 definitions or files.",
+            (Tool::AddBlocks, "blocks") => "The code to show, 1 to 20 definitions or files.",
+            (_, "blocks") => "The numbers of the blocks, 1 to 20 of them, such as [3, 7].",
             (_, "why") => "Why the person should read it, in a few words.",
             _ => "",
         }

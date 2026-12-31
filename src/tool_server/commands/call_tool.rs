@@ -9,6 +9,7 @@ use crate::agents::queries::may_call::{MayCallRequest, may_call};
 use crate::definitions::commands::wait_for_a_new_reading::wait_for_a_new_reading;
 use crate::definitions::queries::find::{FindRequest, find};
 use crate::definitions::{IgnoredFiles, What};
+use crate::documents::BlockNumber;
 use crate::tool_server::Tool;
 use crate::tool_server::commands::call_buffer_tool::{
     AskedOfTheBuffer, CallBufferToolRequest, CodeToShow, call_buffer_tool,
@@ -133,7 +134,7 @@ enum Call {
         author: Author,
     },
     UnsavedFiles,
-    /// What the two tools of the person's buffer ask for.
+    /// What the three tools of the person's buffer ask for.
     Buffer(CallBufferToolRequest),
 }
 
@@ -211,6 +212,7 @@ fn checked_call(request: &CallToolRequest) -> Result<Call, ToolOutcome> {
         Tool::UnsavedFiles => Call::UnsavedFiles,
         Tool::Blocks => of_the_buffer(AskedOfTheBuffer::List),
         Tool::AddBlocks => of_the_buffer(AskedOfTheBuffer::Show(given.code_to_show()?)),
+        Tool::RemoveBlocks => of_the_buffer(AskedOfTheBuffer::TakeOut(given.block_numbers()?)),
     })
 }
 
@@ -342,6 +344,16 @@ impl Given<'_> {
         items
             .iter()
             .map(|item| code_to_show(item).ok_or_else(not_that))
+            .collect()
+    }
+
+    /// The numbers of the blocks that `remove_blocks` is to take out.
+    fn block_numbers(&self) -> Result<Vec<BlockNumber>, ToolOutcome> {
+        let not_that = || ToolOutcome::Faulty(ArgumentFault::NotBlockNumbers);
+        let items = self.list("blocks")?.ok_or_else(not_that)?;
+        items
+            .iter()
+            .map(|item| whole_number(item).map(BlockNumber).ok_or_else(not_that))
             .collect()
     }
 

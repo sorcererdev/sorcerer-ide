@@ -50,8 +50,8 @@ pub enum RemovedOrNot {
 /// that shows the document has not told where its cursor is, each block is refused as `CursorNotKnown`: as far as is
 /// known, the cursor may be there. Only a person takes such a block out.
 ///
-/// No tool calls this yet. The word of a cursor can be behind: it may have come into block 2 a moment ago, and the core
-/// does not know it yet. The block would go then, and the keys that the person presses next go into other code.
+/// The word of a cursor can be behind: it may have come into block 2 a moment ago, and the core does not know it yet.
+/// Block 2 goes then. The window keeps it on the screen while the cursor is in it, so that no key goes into other code.
 pub fn remove_blocks(
     documents: &Documents,
     request: &RemoveBlocksRequest,
@@ -129,7 +129,9 @@ impl Changed<Vec<RemovedOrNot>> {
     }
 }
 
-fn each_once(named: &[BlockNumber]) -> Vec<BlockNumber> {
+/// The numbers that were named, in order, each the first time only: 3 and 7 for 3, 7 and 3. `remove_blocks` gives one answer
+/// for each of these.
+pub fn each_once(named: &[BlockNumber]) -> Vec<BlockNumber> {
     let mut seen = BTreeSet::new();
     let first_time = named.iter().filter(|block| seen.insert(**block));
     first_time.copied().collect()

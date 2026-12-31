@@ -1,14 +1,16 @@
-//! The `buffer_text` query of the tool server feature: what the tools `blocks` and `add_blocks` answer,
+//! The `buffer_text` query of the tool server feature: what the tools `blocks`, `add_blocks` and `remove_blocks` answer,
 //! in words for an agent.
 
-use crate::documents::{BlockNow, BlockState, Brought, DocumentsRefusal, WasCut, Why};
+use crate::documents::{
+    BlockNow, BlockState, Brought, DocumentsRefusal, RemovedOrNot, WasCut, Why,
+};
 use crate::tool_server::queries::tool_text::{each_on_a_line, refusal_text, shown};
 use crate::workspace::Refusal;
 
 /// The most blocks that `blocks` lists.
 const MOST_BLOCKS_LISTED: usize = 200;
 
-/// What became of a call to one of the two tools, before it is put in words.
+/// What became of a call to one of the three tools, before it is put in words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BufferAnswer {
     /// The blocks of the person's buffer, top first.
@@ -16,6 +18,11 @@ pub enum BufferAnswer {
     /// What became of each that `add_blocks` named, and how many blocks the buffer has then.
     Shown {
         rows: Vec<ShownRow>,
+        in_the_buffer: usize,
+    },
+    /// The same for `remove_blocks`.
+    TakenOut {
+        rows: Vec<RemovedOrNot>,
         in_the_buffer: usize,
     },
     /// The whole call was refused, as for more than 20 at once.
@@ -69,6 +76,9 @@ impl BufferAnswer {
         match self {
             BufferAnswer::Listed(_) => false,
             BufferAnswer::Shown { rows, .. } => rows.iter().all(|row| row.became.is_err()),
+            BufferAnswer::TakenOut { rows, .. } => rows
+                .iter()
+                .all(|row| matches!(row, RemovedOrNot::Refused(_))),
             BufferAnswer::Refused(_) => true,
         }
     }
@@ -91,6 +101,10 @@ pub fn buffer_text(answer: &BufferAnswer) -> String {
             rows,
             in_the_buffer,
         } => with_the_count(rows.iter().map(shown_row_text), *in_the_buffer),
+        BufferAnswer::TakenOut {
+            rows,
+            in_the_buffer,
+        } => with_the_count(rows.iter().map(taken_out_text), *in_the_buffer),
         BufferAnswer::Refused(refusal) => with_what_to_do(refusal),
     }
 }
@@ -193,6 +207,27 @@ fn why_not_text(why_not: &WhyNotShown) -> String {
     }
 }
 
+// --- remove_blocks ---
+
+/// `block 3  src/a.rs: taken out`, or why it was not.
+fn taken_out_text(row: &RemovedOrNot) -> String {
+    match row {
+        RemovedOrNot::Removed {
+            block,
+            file,
+            unsaved,
+        } => {
+            let kept = if *unsaved {
+                ". The file has unsaved edits, and they are kept"
+            } else {
+                ""
+            };
+            format!("block {block}  {}: taken out{kept}", shown(file.as_str()))
+        }
+        RemovedOrNot::Refused(refusal) => format!("not taken out: {}", with_what_to_do(refusal)),
+    }
+}
+
 // --- refusals ---
 
 /// The refusal in the words that an agent needs: what happened, and what to do next where something can be done.
@@ -223,9 +258,14 @@ fn with_what_to_do(refusal: &DocumentsRefusal) -> String {
             format!("name 1 to {most} in one call. Nothing was done.")
         }
         DocumentsRefusal::NoBlocksNamed => "`blocks` is empty: name at least one.".to_string(),
+        DocumentsRefusal::NoSuchBlock { .. } => {
+            format!("{} List the buffer with `blocks`.", refusal.text())
+        }
+        DocumentsRefusal::PersonIsIn { .. } | DocumentsRefusal::CursorNotKnown { .. } => {
+            format!("{} It stays: go on without that.", refusal.text())
+        }
         DocumentsRefusal::BadName { .. }
         | DocumentsRefusal::NoSuchDocument { .. }
-        | DocumentsRefusal::NoSuchBlock { .. }
         | DocumentsRefusal::BlockNotShown { .. }
         | DocumentsRefusal::OutsideTheBlock { .. }
         | DocumentsRefusal::NotReadYet { .. }
@@ -234,8 +274,6 @@ fn with_what_to_do(refusal: &DocumentsRefusal) -> String {
         | DocumentsRefusal::NothingToUndo
         | DocumentsRefusal::NothingToRedo
         | DocumentsRefusal::NothingToGoBackTo { .. }
-        | DocumentsRefusal::PersonIsIn { .. }
-        | DocumentsRefusal::CursorNotKnown { .. }
         | DocumentsRefusal::NotShownThere { .. } => refusal.text(),
     }
 }

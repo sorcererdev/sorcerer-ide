@@ -1,4 +1,4 @@
-//! The `call_buffer_tool` command of the tool server feature: calls one of the two tools that list and add to what the
+//! The `call_buffer_tool` command of the tool server feature: calls one of the three tools that list and change what the
 //! person's buffer shows. The buffer is the document `main`.
 
 use std::collections::BTreeSet;
@@ -7,8 +7,12 @@ use crate::agents::queries::name_of_session::name_of_session;
 use crate::documents::commands::add_blocks::{
     AddBlocksRequest, AddedOrNot, BlockToAdd, add_blocks, refuse_none_and_too_many,
 };
+use crate::documents::commands::remove_blocks::{RemoveBlocksRequest, each_once, remove_blocks};
 use crate::documents::queries::document_text::document_text;
-use crate::documents::{AgentNamed, BlockNow, DocumentName, DocumentsRefusal, Place, WasCut, Why};
+use crate::documents::{
+    AgentNamed, BlockNow, BlockNumber, DocumentName, DocumentsRefusal, Place, RemovedOrNot, WasCut,
+    Why,
+};
 use crate::tool_server::main::ToolServer;
 use crate::tool_server::queries::buffer_text::{BufferAnswer, Shown, ShownRow, WhyNotShown};
 use crate::workspace::queries::by_the_rules_of_git::by_the_rules_of_git;
@@ -28,6 +32,8 @@ pub enum AskedOfTheBuffer {
     List,
     /// The tool `add_blocks`.
     Show(Vec<CodeToShow>),
+    /// The tool `remove_blocks`.
+    TakeOut(Vec<BlockNumber>),
 }
 
 /// One definition or whole file as an agent named it. Nothing of it is checked yet, so that one which is wrong is
@@ -40,11 +46,11 @@ pub struct CodeToShow {
     pub why: String,
 }
 
-/// The `call_buffer_tool` command: lists the person's buffer, or shows code in it. No file is changed,
+/// The `call_buffer_tool` command: lists the person's buffer, shows code in it, or takes blocks out. No file is changed,
 /// and no window is told by this thread: `wait_for_told` of the documents says so to the one that tells them.
 ///
-/// It never leads out of the document `main`. A block there of a file that is no agent's to read is neither listed nor
-/// counted, and no such file is shown: one of the editor's own, which is the person's, or one that Git ignores, which may
+/// It never leads out of the document `main`. A block there of a file that is no agent's to read is neither listed, counted
+/// nor taken out, and no such file is shown: one of the editor's own, which is the person's, or one that Git ignores, which may
 /// hold a secret. So is each file where Git's rules cannot be told.
 ///
 /// Session 3, which said no name, shows `now` with the reason `reads the time`. The new block is the last one, and
@@ -54,6 +60,7 @@ pub fn call_buffer_tool(tool_server: &ToolServer, request: &CallBufferToolReques
     let answered = match &request.asked {
         AskedOfTheBuffer::List => blocks_for_an_agent(tool_server).map(BufferAnswer::Listed),
         AskedOfTheBuffer::Show(named) => show(tool_server, agent, named),
+        AskedOfTheBuffer::TakeOut(blocks) => take_out(tool_server, agent, blocks),
     };
     answered.unwrap_or_else(BufferAnswer::Refused)
 }
@@ -174,4 +181,55 @@ fn rows_in_the_order_named(
             became,
         })
         .collect()
+}
+
+/// Takes out those that an agent is told of. Any other is refused as one that is not there, so that nothing says that the
+/// person has a block of, say, `.env`.
+fn take_out(
+    tool_server: &ToolServer,
+    agent: AgentNamed,
+    named: &[BlockNumber],
+) -> Result<BufferAnswer, DocumentsRefusal> {
+    refuse_none_and_too_many(named.len())?;
+    let told_of: BTreeSet<BlockNumber> = blocks_for_an_agent(tool_server)?
+        .iter()
+        .map(|block| block.number)
+        .collect();
+    let named = each_once(named);
+    let blocks: Vec<BlockNumber> = named
+        .iter()
+        .copied()
+        .filter(|block| told_of.contains(block))
+        .collect();
+    let taken_out = if blocks.is_empty() {
+        Vec::new()
+    } else {
+        let request = RemoveBlocksRequest {
+            document: DocumentName::main(),
+            agent,
+            blocks,
+        };
+        remove_blocks(&tool_server.documents, &request)?
+    };
+    Ok(BufferAnswer::TakenOut {
+        rows: answers_in_the_order_named(&named, &told_of, taken_out),
+        in_the_buffer: blocks_for_an_agent(tool_server)?.len(),
+    })
+}
+
+/// An answer for each of `named`. `taken_out` has those for the blocks that are `told_of`, in the same order.
+fn answers_in_the_order_named(
+    named: &[BlockNumber],
+    told_of: &BTreeSet<BlockNumber>,
+    taken_out: Vec<RemovedOrNot>,
+) -> Vec<RemovedOrNot> {
+    let mut taken_out = taken_out.into_iter();
+    let answer = |block: &BlockNumber| {
+        let of_the_command = told_of.contains(block).then(|| taken_out.next()).flatten();
+        let block = *block;
+        of_the_command.unwrap_or(RemovedOrNot::Refused(DocumentsRefusal::NoSuchBlock {
+            block,
+        }))
+    };
+    named.iter().map(answer).collect()
 }
