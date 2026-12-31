@@ -759,7 +759,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     person's whole file, and turns the next one. So does a redo. With no other left it is refused, and the groups stay.
   - Such a group forgets no group that was undone, and a person goes on typing in their own group below it. One that has
     a block of others away ends that group: the undo of what was typed there waits behind the one that shows the block.
-  - The document is `main`, as the tools name no other. The files are opened with no lock held, as for `add_block`.
+  - The document is `main`, as the tools name no other. The files are opened and measured before the documents' lock is
+    taken, and under it only one that changed since is measured again. A file that nobody has open is still parsed under
+    the command lock, so a key waits for one such file, and has its turn before the next.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
   changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
   what is to be told in one line, while it holds the documents' lock, and the line has the order in which

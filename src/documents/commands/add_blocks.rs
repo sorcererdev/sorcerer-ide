@@ -10,6 +10,8 @@ use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::held_documents::Changed;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
+use crate::workspace::commands::open_lines::LinesOpened;
+use crate::workspace::queries::changes_after::{ChangesAfterRequest, changes_after};
 use crate::workspace::{FilePath, HeldNode, Refusal};
 
 /// How many blocks an agent may name in one call.
@@ -47,9 +49,11 @@ pub enum AddedOrNot {
 /// The `add_blocks` command: shows code to a person, as an agent asks. It changes no file. It gives one answer for each
 /// block that was named, in that order: one that cannot be shown keeps none of the others away.
 ///
-/// 1. Open the file of each and find its lines, with no lock held, as that may read and parse it.
+/// 1. Open the file of each and find its lines, before the documents' lock is taken, as that may read and parse it. A key
+///    that waits meanwhile has its turn between two files.
 /// 2. Under the documents' lock, add one after the other, each as `add_block` adds one, but that it never has a shown
-///    block go away: where one shows a part of the lines they are refused as `BlockOverlaps`.
+///    block go away: where one shows a part of the lines they are refused as `BlockOverlaps`. A key waits for that lock,
+///    so only a file that changed since step 1 is measured once more here.
 /// 3. Put one `BlocksChanged` with every new block in line, and note them as one step of the agent (see
 ///    `Groups::changed_by_an_agent`). The next `undo` takes them out.
 ///
@@ -63,13 +67,12 @@ pub fn add_blocks(
     request: &AddBlocksRequest,
 ) -> Result<Vec<AddedOrNot>, DocumentsRefusal> {
     refuse_none_and_too_many(request.blocks.len())?;
-    let opened: Vec<Result<(), Refusal>> = request
-        .blocks
-        .iter()
-        .map(|asked| opened(documents, asked))
+    let named = request.blocks.iter();
+    let opened: Vec<Result<LinesOpened, Refusal>> = named
+        .map(|asked| opened_after_a_key(documents, asked))
         .collect();
     let answers = documents.held.change(&request.document, |held| {
-        Ok(with_all_that_can_be(documents, held, request, &opened))
+        Ok(with_all_that_can_be(documents, held, request, opened))
     })?;
     keep_documents(documents);
     Ok(answers)
@@ -87,9 +90,12 @@ pub fn refuse_none_and_too_many(named: usize) -> Result<(), DocumentsRefusal> {
     }
 }
 
-/// Has the workspace open the file, so that nothing is read or parsed later under the documents' lock.
-fn opened(documents: &Documents, asked: &BlockToAdd) -> Result<(), Refusal> {
-    lines_to_add(&documents.workspace, &asked.file, asked.node.as_ref()).map(drop)
+/// Opens the file that `asked` names and measures its lines, once a key that waits had its turn.
+fn opened_after_a_key(documents: &Documents, asked: &BlockToAdd) -> Result<LinesOpened, Refusal> {
+    // A file that nobody has open is parsed under the workspace's command lock, which a key takes too. Without this the
+    // thread takes that lock again at once for the next file, and a key waits for all 20.
+    std::thread::yield_now();
+    lines_to_add(&documents.workspace, &asked.file, asked.node.as_ref())
 }
 
 /// The document with each block that can be shown, what is told of that, and the answers. One whose file could not be
@@ -98,7 +104,7 @@ fn with_all_that_can_be(
     documents: &Documents,
     held: &Document,
     request: &AddBlocksRequest,
-    opened: &[Result<(), Refusal>],
+    opened: Vec<Result<LinesOpened, Refusal>>,
 ) -> Changed<Vec<AddedOrNot>> {
     let start = Adding {
         document: held.clone(),
@@ -106,11 +112,32 @@ fn with_all_that_can_be(
         answers: Vec::new(),
     };
     let named = request.blocks.iter().zip(opened);
-    let added = named.fold(start, |adding, (asked, opened)| match opened {
-        Ok(()) => adding.and(documents, &request.agent, asked),
-        Err(refusal) => adding.but_not(refusal.clone().into()),
+    let added = named.fold(start, |adding, (asked, opened)| {
+        match opened.and_then(|opened| as_the_file_is_now(documents, asked, opened)) {
+            Ok(opened) => adding.and(documents, &request.agent, asked, &opened),
+            Err(refusal) => adding.but_not(refusal.into()),
+        }
     });
     added.in_one_step(request)
+}
+
+/// The lines `opened`, where no change of their file came since they were measured. Else they are measured again, in the
+/// text that the file has now: that change may have been told of already, and the new block would never follow it.
+fn as_the_file_is_now(
+    documents: &Documents,
+    asked: &BlockToAdd,
+    opened: LinesOpened,
+) -> Result<LinesOpened, Refusal> {
+    let since = ChangesAfterRequest {
+        file: asked.file.clone(),
+        after: opened.lines.last_change,
+    };
+    let now = changes_after(&documents.workspace, &since)?;
+    if now.version == opened.text.version && now.last_change == opened.lines.last_change {
+        Ok(opened)
+    } else {
+        lines_to_add(&documents.workspace, &asked.file, asked.node.as_ref())
+    }
 }
 
 /// A document on the way through the blocks that were named.
@@ -122,8 +149,14 @@ struct Adding {
 }
 
 impl Adding {
-    fn and(self, documents: &Documents, agent: &AgentNamed, asked: &BlockToAdd) -> Adding {
-        match with_one(documents, &self.document, agent, asked, self.place) {
+    fn and(
+        self,
+        documents: &Documents,
+        agent: &AgentNamed,
+        asked: &BlockToAdd,
+        opened: &LinesOpened,
+    ) -> Adding {
+        match with_one(documents, &self.document, agent, asked, opened, self.place) {
             Ok((document, answer)) => {
                 let place = match &answer {
                     AddedOrNot::Added(new) => Place::Below(new.number),
@@ -187,14 +220,14 @@ fn with_one(
     document: &Document,
     agent: &AgentNamed,
     asked: &BlockToAdd,
+    opened: &LinesOpened,
     place: Place,
 ) -> Result<(Document, AddedOrNot), DocumentsRefusal> {
     let file = &asked.file;
-    let opened = lines_to_add(&documents.workspace, file, asked.node.as_ref())?;
     let followed = followed_to(documents, document, file, opened.lines.last_change)?;
     let placed = followed.with_block(
         file.clone(),
-        opened.lines,
+        opened.lines.clone(),
         &opened.text,
         place,
         BlocksInside::AreInTheWay,

@@ -11,6 +11,7 @@ use sorcerer_ide::documents::{
     BlockNow, BlockNumber, DocumentEvent, DocumentsRefusal, GroupNumber, InGroup, WasCut, Why,
 };
 use sorcerer_ide::workspace::Refusal;
+use sorcerer_ide::workspace::commands::open_whole_file::open_whole_file;
 use support::document_core::{
     Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, block_numbers, block_to_add, file, first_agent,
     second_agent,
@@ -186,6 +187,35 @@ fn one_item_that_changed_is_refused_and_the_others_come() {
     assert!(matches!(changed, Refusal::NodeChanged { .. }));
     assert!(matches!(gone, Refusal::NoSuchFile { .. }));
     assert_eq!((notes.number, &*notes.text), (BlockNumber(2), "one\n"));
+}
+
+/// A key waits while the documents' lock is held, so a file is looked at before that and not once more under it.
+#[test]
+fn a_file_is_looked_at_as_often_as_one_opening_does_it() {
+    let core = with_at();
+    open_whole_file(&core.workspace, &file(TIMES)).unwrap();
+
+    let named = vec![block_to_add(NOTES, None, "says one")];
+    core.try_to_add_as(&first_agent(), named).unwrap();
+
+    assert_eq!(core.disk.reads_of(NOTES), core.disk.reads_of(TIMES));
+}
+
+/// The file is written on the disk once the first item was measured in it. The second one takes that change in, before
+/// anything is put in the list.
+#[test]
+fn an_item_whose_file_changed_since_it_was_measured_is_shown_as_the_file_is_now() {
+    let core = with_at();
+    core.disk
+        .is_written_after_the_next_read(NOTES, "one\nand more\n");
+
+    let twice = vec![block_to_add(NOTES, None, "says one"); 2];
+    let answers = core.try_to_add_as(&first_agent(), twice).unwrap();
+
+    assert_eq!(added(&answers[0]).text, "one\nand more\n");
+    assert!(matches!(&answers[1], AddedOrNot::ShownAlready(shown) if shown.number.0 == 2));
+    core.follow();
+    assert_eq!(core.block(2).text, core.text(NOTES));
 }
 
 #[test]
