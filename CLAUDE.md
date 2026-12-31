@@ -68,8 +68,11 @@ short form.
 - **An agent's block says who brought it and why, and one undo takes it back.** The tool `add_blocks` changes what the
   document `main` shows and no file. The block keeps the agent's name and one line of why (`Brought`), on the wire and in
   the store. An agent's add never has a shown block go away: where one shows a part of the lines, they are refused. No tool
-  takes a block out, and only tests call the command `remove_blocks`: the core does not know where the cursor is, and the
-  keys of a person whose block went would go into other code. All that one agent does to a list is one group of the
+  takes a block out, and only tests call the command `remove_blocks`. The window tells the core which block its cursor is in
+  (`cursor_in`), before an edit typed after the move, and no key waits for the answer. The core uses that for one thing: no
+  agent takes that block out, nor any while a window that shows the document has not told. What it was told can be behind,
+  and the keys of a person whose block went would go into other code, so there is no tool yet. All that one agent does to a
+  list is one group of the
   history (`Step::ByAnAgent`) until the person adds, takes out, types, saves, undoes or redoes. It forgets no group that was
   undone, and a person goes on typing in their own group below it, but where it has a block of others away. An undo and a
   redo pass over a group that turns nothing. No agent is told of a block whose file Git ignores, or whose rules cannot be
@@ -168,9 +171,12 @@ The rules above are the core's. The two other crates have their own, short:
   block is drawn without the indentation its lines share, and only `view/src/actions/in_the_file.rs` turns
   an edit of the drawn text into one of the file. A
   change of the list of blocks is taken as the core pushes it, with no reading of the document; only a
-  push that is missing has it read again. A block whose text is not its file's now (`lost`, `unreadable`)
+  push that is missing has it read again. A list that is taken leaves the line of the cursor on its row of the
+  window, or with the cursor out of sight the first row seen of a block that is left, and nothing slides. A block
+  whose text is not its file's now (`lost`, `unreadable`)
   keeps the last text shown, to read and copy and not to change; only `view/src/out_of_date.rs` names
-  these states. One request is in flight at a time on each of the two links (the code's and the notes'); what is
+  these states. One request is in flight at a time on each of the two links (the code's and the notes'), beside a
+  `cursor_in`, which nobody waits for; what is
   pressed meanwhile waits in line. The window
   reads each link on one thread and writes it on another, and its own thread waits for the core for 4 ms at
   most. A third thread works out the colors of long blocks, and the window's own thread never waits for
