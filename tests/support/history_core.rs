@@ -284,6 +284,7 @@ pub fn said(ready: &ReadyChange) -> String {
     let how = match ready.change.how {
         How::Saved => "saved",
         How::BuiltOn => "was built on",
+        How::BroughtBack(_) => "brought back",
         How::ByAnAgent => "changed",
         How::OnTheDisk => "on the disk",
     };

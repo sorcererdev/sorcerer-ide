@@ -44,6 +44,7 @@ impl View {
             | PanelAction::Reject
             | PanelAction::GoToCode
             | PanelAction::StopTask => self.keys.review_panel().is_some(),
+            PanelAction::BringBack => self.has_the_history_open(),
             PanelAction::GoIn
             | PanelAction::GoOut
             | PanelAction::TakeRow

@@ -29,8 +29,8 @@ pub(crate) struct LineKept {
     file: String,
     /// Counted from 1.
     line: usize,
-    /// How many bytes into the line the cursor is.
-    bytes_in: usize,
+    /// How many bytes into the line the cursor is. With `None` it goes to the first character that is not blank.
+    bytes_in: Option<usize>,
     /// How many rows the cursor is below the top row of the window. `None` where it is not in the window.
     rows_above: Option<usize>,
 }
@@ -84,8 +84,18 @@ impl LineKept {
         LineKept {
             file: block.file.clone(),
             line: block.lines.0 + above.matches('\n').count(),
-            bytes_in: above.len() - line_start,
+            bytes_in: Some(above.len() - line_start),
             rows_above,
+        }
+    }
+
+    /// The beginning of line `line` of `file`, for the cursor to go to from anywhere.
+    pub(crate) fn beginning_of(file: &str, line: usize) -> LineKept {
+        LineKept {
+            file: file.to_string(),
+            line,
+            bytes_in: None,
+            rows_above: None,
         }
     }
 
@@ -104,9 +114,10 @@ impl LineKept {
             .map(str::len)
             .sum();
         let line = lines.next().unwrap_or_default().trim_end_matches('\n');
+        let blanks = line.len() - line.trim_start_matches([' ', '\t']).len();
         Some(Position {
             block: block.number,
-            byte: above + line.floor_char_boundary(self.bytes_in),
+            byte: above + line.floor_char_boundary(self.bytes_in.unwrap_or(blanks)),
         })
     }
 

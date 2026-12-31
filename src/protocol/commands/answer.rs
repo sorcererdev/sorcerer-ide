@@ -41,7 +41,9 @@ use crate::notes::NotesRefusal;
 use crate::notes::commands::give_at_code::give_at_code;
 use crate::notes::commands::give_line::{GiveLineRequest, give_line};
 use crate::notes::commands::open_notes::open_notes;
-use crate::protocol::commands::answer_history::{lines_of_a_version, versions_of};
+use crate::protocol::commands::answer_history::{
+    bring_a_version_back, lines_of_a_version, versions_of,
+};
 use crate::protocol::commands::pass_told_on::pass_told_on;
 use crate::protocol::commands::push_tasks::{push_tasks, wire_task};
 use crate::protocol::commands::tell_to_review::tell_to_review;
@@ -287,6 +289,20 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             versions_of(protocol, HistoryPlace::OnALine { file, line }, most)
         }
         Request::VersionLines { version } => lines_of_a_version(protocol, &version),
+        Request::BringBack {
+            document,
+            block,
+            version,
+            last_change,
+            finding,
+            byte,
+            seen,
+            id,
+        } => {
+            let read_at = (last_change, finding);
+            let place = place_given(&document, block, &version, read_at, (byte, byte))?;
+            bring_a_version_back(protocol, place, &seen, &id)
+        }
         Request::TypeInBlocks {
             document,
             edits,
@@ -1203,7 +1219,7 @@ pub(super) fn wire_block_change(change: BlockChange) -> WireBlockChange {
     }
 }
 
-fn wire_block_changes(changes: Vec<BlockChange>) -> Vec<WireBlockChange> {
+pub(super) fn wire_block_changes(changes: Vec<BlockChange>) -> Vec<WireBlockChange> {
     changes.into_iter().map(wire_block_change).collect()
 }
 

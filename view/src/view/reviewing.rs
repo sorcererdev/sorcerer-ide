@@ -50,6 +50,7 @@ impl View {
             PanelAction::Review
             | PanelAction::Tree
             | PanelAction::History
+            | PanelAction::BringBack
             | PanelAction::GoIn
             | PanelAction::GoOut
             | PanelAction::TakeRow

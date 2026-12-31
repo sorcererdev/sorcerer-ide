@@ -7,6 +7,7 @@ use crate::agents::WhoItIs;
 use crate::kernel::text::Text;
 use crate::workspace::FilePath;
 
+use super::kept_version::VersionId;
 use super::left_out::LeftOut;
 
 /// The longest text that is kept, in bytes. A longer one is most often written by a program.
@@ -43,8 +44,11 @@ pub enum By {
 pub enum How {
     /// The person had it written to the disk.
     Saved,
-    /// The person had not saved it, and then an agent changed the file, deleted it or renamed it.
+    /// The person had not saved it, and then an agent changed the file, deleted it or renamed it, or the person had an old
+    /// version brought back.
     BuiltOn,
+    /// The person had the text of this version brought back.
+    BroughtBack(VersionId),
     ByAnAgent,
     /// It was found on the disk. A change by nobody always is.
     OnTheDisk,

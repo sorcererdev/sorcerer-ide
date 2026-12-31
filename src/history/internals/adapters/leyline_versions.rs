@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sorcerer_leyline_record::{
     Author, Before, Cause, Change, ChangeId, HandedIn, Known, LocalRecord, Person, RecordError,
-    RecordId, Records,
+    RecordId, Records, StepId,
 };
 
 use crate::history::internals::adapters::histories_folder::HistoriesFolder;
@@ -176,6 +176,7 @@ fn author_and_cause(by: &By, how: How, person: Option<&PersonNamed>) -> (Author,
         (By::ThePerson, Some(person)) => {
             let cause = match how {
                 How::BuiltOn => Cause::PointedAt,
+                How::BroughtBack(version) => Cause::BroughtBack(StepId(version.bytes())),
                 How::Saved | How::ByAnAgent | How::OnTheDisk => Cause::Saved,
             };
             (Author::Person(named(person)), cause)

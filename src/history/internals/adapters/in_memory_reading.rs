@@ -167,6 +167,7 @@ fn said_of(ready: &ReadyChange) -> Said {
     let came = match ready.change.how {
         How::Saved => CameToBe::Saved,
         How::BuiltOn => CameToBe::BuiltOn,
+        How::BroughtBack(_) => CameToBe::BroughtBack,
         How::ByAnAgent => CameToBe::ByAnAgent,
         How::OnTheDisk => CameToBe::FoundOnTheDisk,
     };

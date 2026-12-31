@@ -1274,8 +1274,8 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
 
 ## What `history` is, as built
 
-The core that serves records what the code was, for good, and a person asks for the versions of what is at the cursor. To
-bring one back is not built yet.
+The core that serves records what the code was, for good. A person asks for the versions of what is at the cursor, and brings
+one of them back.
 
 - **One fold and one line.** `follow_changes` takes the events of `workspace`, in order, through the *draft*: for each file,
   what the last change in line left of it and what the person has typed since. What comes out goes in a *line* in memory, and
@@ -1339,8 +1339,12 @@ bring one back is not built yet.
   one folder ([the steps](../CONTRIBUTING.md#deleting-a-history)). The next change begins a new record under another id. A
   core that still serves would write the last text of a file again, as what was there before its next change.
 - **The locks.** The draft's is taken before those of `documents` and `workspace`, never after, and changes go in line while it
-  is held. The line's is taken last, and nothing is called under it. Neither is held while the store writes, Git is asked or a
-  file is read.
+  is held. `bring_back` holds it from its edit until the draft knows of that, so nobody follows the edit before. The line's
+  is taken last, and nothing is called under it. Neither is held while the store writes or is read, Git is asked or a file
+  is read.
+
+What can go wrong with it, how it is read, and how a version comes back:
+
 - **What can be lost or wrong.** A crash loses the line. The next change of the file has the text before it, so the store
   finds the gap and names nobody for it. Typed text that is not saved and that no agent went on from is in no version, also
   where another program happened to write the same: the look that finds that tells nobody, and a later change of the disk goes
@@ -1379,9 +1383,20 @@ bring one back is not built yet.
   left out for texts of over 1,000 lines, and for the oldest versions once 20,000 lines were read. Rare cases take longer, and
   an edit that is typed right after waits for them too: 150 ms for 1,000 versions, 160 ms for 100 versions of one line of
   1.9 MB, 185 ms for a file of 48,000 lines that is not saved, and 75 ms where the person has 300 other histories.
-- **Who may ask.** The window (`History` and `VersionLines` of the protocol) and the command line (`history <file>:<line>`). No
-  tool of an agent gives any of it.
-
+- **One command brings a version back** (`bring_back`). It puts the whole text of a version in the place of the definition,
+  as an edit by the person through `type_in_files` of `documents`: one group, so one undo takes it back, and nothing is
+  saved. Only the lines that are other are typed, with the line ends of the file. The indentation comes as it was then.
+- **It is refused where the person decided on another text.** `versions_at` gives `seen`, the hash of the definition as it
+  was read, and the command finds the definition again by its place and compares. So a definition that somebody changed,
+  renamed or took out since is refused as `ChangedSinceRead`, and no other one is ever typed over. An edit elsewhere in the
+  file does no harm. A version at which the definition was deleted has no text to bring back, and a file that Git ignores
+  now is refused as in the queries. For a whole file it is the file's text. A version from when the definition was in another
+  file or had another name comes to where the definition is now.
+- **A version that came back names the one it came from** (`How::BroughtBack`). The draft knows by the number of the change
+  that it was one (`was_brought_back`). What was typed before it goes in line first, as a change of its own, though it was
+  not saved. Then the text that came back is one change at once, and the save after it adds none.
+- **Who may ask.** The window (`History`, `VersionLines` and `BringBack` of the protocol) and, to read, the command line
+  (`history <file>:<line>`). No tool of an agent gives any of it, and no command of the command line brings a version back.
 
 ## What `definitions` is, as built
 
@@ -1827,7 +1842,16 @@ for the view's tests); the core never names them.
   is cut to the columns of the window (`columns.rs`). `today` is the day on which the list was read, and the days are those
   of the person's zone. A refusal stands in the title, or below the open row, also that of an older core, which does not know
   the request; what was read stays there when the connection closes. While it is read again after an answer with no version
-  the title says `reading…`, as the old reason may not hold any more. Nothing here changes code.
+  the title says `reading…`, as the old reason may not hold any more.
+
+  `bring_back` is the one action in it that changes code. It pauses its row, so what is pressed behind it waits in line and
+  is for the code. Where the panel still reads, it waits for that first and is then for the row that the cursor has got to
+  (`versions_awaited` of the exchange). The question has the place and the `seen` that the rows were read with. The panel
+  closes only once the core has done it, and the cursor goes to the first line of the definition (`LineKept::beginning_of`).
+  In every other case, a refusal, another answer or a closed connection, the panel stays and its title says why, and the
+  keys in line are let go: so none of them is ever a command in code that the person did not mean. On the newest version,
+  where the text of now is that, there is nothing to ask and the panel closes. Once the block has changed since the rows were
+  read the core is asked there too, as only it can tell.
 
   **The tree of the files is a panel beside the document** (`tree.rs`, `tree_rows.rs`, `view/browsing.rs`). `tree` opens
   it. The frame then has a `Side`, and no cursor in the text: the keys are for the tree until `close_panel` takes it off
@@ -2153,8 +2177,8 @@ They arrive one at a time, each made with the `feature` generator.
   reference to a node in the code. It holds no code of its own; it shows the workspace's. The window adds
   blocks from a list and takes them out.
 - **history** (built, as above): what the code was. Saves and the changes of agents are
-  kept between commits, and a node can be followed back through both. Restoring an old version is to be an edit made through
-  `documents`, so it can be undone like any other.
+  kept between commits, and a node can be followed back through both. An old version is brought back by an edit made
+  through `documents`, so it is undone like any other.
 - **agents** (built, as above): the sessions connected now, what each may call, and the program
   behind a session that the core started. Which model or provider is
   behind a session is to be known only to this feature's adapters, so other providers can be

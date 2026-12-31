@@ -189,6 +189,9 @@ pub enum PanelAction {
     GoToCode,
     /// Shows what is to review now, or has what is open in the tree read again, or the versions of the definition.
     ReadAgain,
+    /// In the history, closes the panel and puts the text of the version at the cursor in the place of the definition's. On
+    /// what is in the code now it only closes the panel, and no more of its row of actions runs.
+    BringBack,
     /// Has the core stop the agent of the task at the cursor. What it changed stays. Elsewhere it does nothing.
     StopTask,
     /// In the tree, opens the folder or the file with the cursor. Where that is open it goes to the first row in it.
@@ -431,6 +434,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("reject", Action::Panel(PanelAction::Reject)),
     ("go_to_code", Action::Panel(PanelAction::GoToCode)),
     ("read_again", Action::Panel(PanelAction::ReadAgain)),
+    ("bring_back", Action::Panel(PanelAction::BringBack)),
     ("stop_task", Action::Panel(PanelAction::StopTask)),
     ("go_in", Action::Panel(PanelAction::GoIn)),
     ("go_out", Action::Panel(PanelAction::GoOut)),

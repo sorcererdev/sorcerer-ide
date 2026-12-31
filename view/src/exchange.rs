@@ -68,6 +68,8 @@ pub(crate) enum Asked {
     Review(ReviewStep),
     /// The whole file of a block, or the blocks that it took the place of.
     WholeFile(WholeFileStep),
+    /// An old version of a definition, to be in the code again.
+    BroughtBack,
 }
 
 /// What the action that paused a row wants of the core.
@@ -124,6 +126,8 @@ enum Wanted {
     Review(ReviewStep),
     /// The whole file of a block, or the blocks that it took the place of.
     WholeFile(WholeFileStep),
+    /// An old version of a definition in the code again, with this request.
+    BringBack(Request),
 }
 
 /// The way a change is turned: taken back, or made again.
@@ -195,6 +199,8 @@ pub(crate) struct Exchange {
     paused: Option<Row>,
     /// The rows of the tree that the paused row waits for.
     rows_awaited: Option<RowsAwaited>,
+    /// Whether the paused row waits for the versions that the panel of the history has asked for.
+    versions_awaited: bool,
     /// The oldest first.
     in_line: VecDeque<(InLine, KeyTarget)>,
 }
@@ -367,6 +373,7 @@ impl Exchange {
             }
             Some(Wanted::Review(step)) => Some((step.request(document), Asked::Review(step))),
             Some(Wanted::WholeFile(step)) => Some((step.request(document), Asked::WholeFile(step))),
+            Some(Wanted::BringBack(request)) => Some((request, Asked::BroughtBack)),
             None => None,
         }
     }
@@ -376,6 +383,7 @@ impl Exchange {
         self.awaited.is_none()
             && self.wanted.is_none()
             && self.rows_awaited.is_none()
+            && !self.versions_awaited
             && self.look == Look::NotWanted
             && self.reading != Reading::Needed
     }
@@ -408,6 +416,7 @@ impl Exchange {
         let mut in_line = self.in_line.iter();
         is_awaited
             || is_wanted
+            || self.is_bringing_back()
             || !is_for_the_tree
                 && in_line
                     .any(|(next, _)| !matches!(next, InLine::Pointed(_) | InLine::CompositionBegun))
@@ -576,6 +585,17 @@ impl Exchange {
         self.wanted = Some(Wanted::WholeFile(step));
     }
 
+    /// Has `request` sent, which brings an old version of a definition back.
+    pub(crate) fn ask_to_bring_back(&mut self, request: Request) {
+        self.wanted = Some(Wanted::BringBack(request));
+    }
+
+    /// Whether that is to be sent, or its answer is awaited.
+    pub(crate) fn is_bringing_back(&self) -> bool {
+        matches!(self.wanted, Some(Wanted::BringBack(_)))
+            || matches!(self.awaited, Some(Asked::BroughtBack))
+    }
+
     /// The block that this was asked for in, until the core has answered.
     pub(crate) fn block_of_the_whole_file_step(&self) -> Option<u64> {
         match (&self.wanted, &self.awaited) {
@@ -680,6 +700,7 @@ impl Exchange {
                 | Wanted::AboutATask { .. }
                 | Wanted::Review(_)
                 | Wanted::WholeFile(_)
+                | Wanted::BringBack(_)
                 | Wanted::Delete { .. },
             )
             | None => false,
@@ -726,6 +747,7 @@ impl Exchange {
     pub(crate) fn end_the_row(&mut self) -> Option<Row> {
         self.wanted = None;
         self.rows_awaited = None;
+        self.versions_awaited = false;
         self.lists.clear();
         self.paused.take()
     }
@@ -749,6 +771,21 @@ impl Exchange {
     /// The core has said all that there is to wait for, so the row goes on.
     pub(crate) fn no_rows_are_awaited(&mut self) {
         self.rows_awaited = None;
+    }
+
+    /// Has the row that is to be paused wait until the panel of the history has all that it has asked for.
+    pub(crate) fn wait_for_the_versions(&mut self) {
+        self.versions_awaited = true;
+    }
+
+    /// Whether the paused row waits for that panel.
+    pub(crate) fn waits_for_the_versions(&self) -> bool {
+        self.versions_awaited
+    }
+
+    /// The panel has all of it, so the row goes on.
+    pub(crate) fn no_versions_are_awaited(&mut self) {
+        self.versions_awaited = false;
     }
 
     /// Puts `next` behind all that is in line.

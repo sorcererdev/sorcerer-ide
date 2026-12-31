@@ -2,6 +2,7 @@
 //! takes the feature and a request, and returns its outcome.
 
 // spellbook:region files-of-a-folder (from src/history/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod bring_back;
 pub mod end_recording;
 pub mod end_the_round;
 pub mod follow_changes;

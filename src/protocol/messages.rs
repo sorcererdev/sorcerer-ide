@@ -170,6 +170,24 @@ pub enum Request {
     /// The whole text of one version, by the `id` that `History` gave, with what it changed. Read as JSON:
     /// `{"ask":"version_lines","version":"9f…"}`, with its 64 digits.
     VersionLines { version: String },
+    /// Puts the text of the version `id` in place of the definition, as one step of the history of `document` that is not
+    /// saved. The place is the one that `History` was asked with, and `seen` is what came with its answer: where the
+    /// definition has another text by now it is refused as `changed_since_read`, and nothing is typed. Read as JSON:
+    /// `{"ask":"bring_back","document":"main","block":1,"version":"f5742195","last_change":0,"byte":44,"seen":"3c…",
+    /// "id":"9f…"}`, on one line.
+    ///
+    /// Only a window asks for this: the command line and the agents' tools have no way to.
+    BringBack {
+        document: String,
+        block: u64,
+        version: String,
+        last_change: u64,
+        #[serde(default)]
+        finding: u64,
+        byte: usize,
+        seen: String,
+        id: String,
+    },
     /// All that agents changed and no person has reviewed, by the agents that did it.
     ToReview,
     /// The rows are reviewed from now on, as the person has read them and agrees. No text changes.
@@ -653,6 +671,10 @@ pub struct WireHistory {
     pub name: String,
     /// What it is, such as `function`. It is empty where nobody knows.
     pub kind: String,
+    /// Says which text the definition had as this was read, for `BringBack`: 32 hex digits. It is empty from a core that
+    /// brings nothing back.
+    #[serde(default)]
+    pub seen: String,
     /// The core's clock at the request, in whole seconds since the start of 1970, UTC, so that `today` can be told.
     pub asked_at: u64,
     /// There when the text of now is in no version.
@@ -1031,6 +1053,16 @@ pub enum Answer {
     VersionLines {
         lines: Vec<WireVersionLine>,
         more: usize,
+    },
+    /// The text of a version is in the code again, not saved.
+    BroughtBack {
+        file: String,
+        /// The first line of the definition as it is now, counted from 1.
+        line: usize,
+        /// The group that it was typed in, and `None` where the code had that text already.
+        group: Option<u64>,
+        /// The changes that this brought to the blocks of the document, as for `Typed`.
+        changes: Vec<WireBlockChange>,
     },
     Stopped,
 }

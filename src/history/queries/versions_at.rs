@@ -18,6 +18,8 @@ use crate::history::queries::is_it_kept::is_it_kept;
 use crate::history::queries::is_never_kept::is_never_kept;
 use crate::history::queries::place_now::{HistoryPlace, PlaceNow, place_now};
 use crate::history::queries::that_may_be_shown::that_may_be_shown;
+use crate::kernel::hash::Hash;
+
 use crate::workspace::FilePath;
 
 /// How many versions are given at most, however many are asked for.
@@ -40,6 +42,8 @@ pub struct VersionsAtRequest {
 pub struct VersionsFound {
     /// The definition as it is called in the text of now.
     pub of: DefinitionNamed,
+    /// The hash of the text that it has now, by which `bring_back` knows that a person who chooses a version has read it.
+    pub seen: Hash,
     /// What it is in plain words, such as `function`. Empty for a file of a language that is not known here.
     pub kind: String,
     /// When this was asked, by which a person reads the times.
@@ -242,6 +246,7 @@ impl Asked {
     fn without_versions(&self, now: Option<TextNow>, why: String) -> VersionsFound {
         VersionsFound {
             of: self.of.clone(),
+            seen: Hash::of(&[self.text().as_bytes()]),
             kind: self.part.kind.clone(),
             asked_at: self.at,
             now,
@@ -273,6 +278,7 @@ impl Asked {
         });
         VersionsFound {
             of: self.of.clone(),
+            seen: Hash::of(&[self.text().as_bytes()]),
             kind: self.part.kind.clone(),
             asked_at: self.at,
             now,

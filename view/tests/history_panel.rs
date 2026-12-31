@@ -7,68 +7,28 @@ use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireHistory, WireLineIs, WireTextNow, WireVersion,
     WireVersionLine, WireWas,
 };
-use sorcerer_ide_view::frame::{Panel, PanelRowIs};
+use sorcerer_ide_view::frame::PanelRowIs;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::built_in::built_in;
 use sorcerer_ide_view::local_time::LocalTime;
 use sorcerer_ide_view::view::View;
 use support::by_hand::{answered, change, pushed, refused_by_an_older_core, typed};
+use support::versions::{NOW, has_the_panel, history_of, panel, says, version};
 use support::{Chance, Desk, block, press, view_of_blocks_with_mapping};
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 const ONE: &str = "fn one() {\n    1;\n}\n";
 
-/// 14:05:00 on 2026-12-29, in UTC.
-const NOW: u64 = 1_798_553_100;
 const DAY: u64 = 24 * 60 * 60;
 
 fn view_of_one() -> View {
     view_of_blocks_with_mapping(BUILT_IN, vec![block(1, ONE)])
 }
 
-fn panel(view: &View) -> Panel {
-    view.frame().panel.expect("a panel is open")
-}
-
-fn has_the_panel(view: &View) -> bool {
-    view.context("panel") == Some("history")
-}
-
 /// The rows of the panel, without the blanks before them.
 fn rows(view: &View) -> Vec<String> {
     let rows = panel(view).rows.into_iter();
     rows.map(|row| row.text.trim_start().to_string()).collect()
-}
-
-fn version(number: usize) -> WireVersion {
-    WireVersion {
-        id: format!("v{number}"),
-        at: NOW,
-        by: Some("Ann".to_string()),
-        how: "saved".to_string(),
-        changed: Some((number, 1)),
-        was: None,
-        guess: false,
-        gone: false,
-    }
-}
-
-/// `fn one` with these versions, the newest first.
-fn history_of(versions: Vec<WireVersion>) -> WireHistory {
-    WireHistory {
-        file: "src/a.rs".to_string(),
-        name: "one".to_string(),
-        kind: "function".to_string(),
-        asked_at: NOW,
-        now: None,
-        versions,
-        more: false,
-        why: None,
-    }
-}
-
-fn says(history: WireHistory) -> Input {
-    answered(Answer::History(Box::new(history)))
 }
 
 fn line(is: WireLineIs, text: &str) -> WireVersionLine {
@@ -234,7 +194,7 @@ fn no_key_of_the_code_does_anything_while_it_is_open() {
     let mut view = view_with_versions(2);
     let before = (view.selections().to_vec(), view.blocks().to_vec());
 
-    press(&mut view, "x d d i a p o u l w enter > >");
+    press(&mut view, "x d d i a p o u l w > >");
     view.take(Input::Click(Pointer { row: 2, column: 3 }));
     view.take(Input::Drag(Pointer { row: 3, column: 1 }));
 

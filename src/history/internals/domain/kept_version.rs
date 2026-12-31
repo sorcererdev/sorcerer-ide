@@ -31,7 +31,7 @@ pub enum MadeBy {
 pub enum CameToBe {
     /// The person saved it.
     Saved,
-    /// The person typed it and had not saved it, and an agent went on from it.
+    /// The person typed it and had not saved it, and an agent went on from it or an old version was brought back.
     BuiltOn,
     ByAnAgent,
     FoundOnTheDisk,

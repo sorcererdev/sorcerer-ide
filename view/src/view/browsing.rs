@@ -65,6 +65,7 @@ impl View {
             PanelAction::Review
             | PanelAction::Tree
             | PanelAction::History
+            | PanelAction::BringBack
             | PanelAction::Accept
             | PanelAction::Reject
             | PanelAction::GoToCode

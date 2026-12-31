@@ -29,7 +29,8 @@ use crate::view::the_view::LastTyped;
 
 /// Shown when the core answers an edit, an undo or a redo with something else than what it changed,
 /// which it never does.
-const NO_ANSWER_ABOUT_THE_TEXT: &str = "the core did not say whether the text was changed";
+pub(super) const NO_ANSWER_ABOUT_THE_TEXT: &str =
+    "the core did not say whether the text was changed";
 
 /// Shown when the core answers a save with something else than what was saved, which it never does.
 const NO_ANSWER_TO_SAVING: &str = "the core did not say what was saved";
@@ -43,7 +44,7 @@ const NO_ANSWER_TO_REMOVING: &str = "the core did not say whether the block was 
 
 /// Shown after an undo or a redo of a block that cannot be shown again: its text went from the file, or a larger
 /// block shows it. And after one that changed a text of a shown block's file which no shown block has.
-const NOT_ALL_IS_SHOWN: &str = "some of what came back is not shown";
+pub(super) const NOT_ALL_IS_SHOWN: &str = "some of what came back is not shown";
 
 /// Shown where the block with the cursor went, and an operator waited there for its motion.
 const OPERATOR_WAS_LET_GO: &str = "the block is gone, and so is what waited for a motion";
@@ -230,6 +231,7 @@ impl View {
             (Some(Asked::Deleted), reply) => self.take_what_became_of_the_deletion(reply),
             (Some(Asked::Inside), reply) => self.show_what_is_inside(reply),
             (Some(Asked::History { opening }), reply) => self.show_the_history(opening, reply),
+            (Some(Asked::BroughtBack), reply) => self.take_what_came_back(reply),
             (Some(Asked::WholeFile(step)), reply) => {
                 self.take_the_answer_about_the_whole_file(step, reply);
             }
@@ -254,7 +256,9 @@ impl View {
             return false;
         };
         let (changes, shown): (&[WireBlockChange], &[u64]) = match answer {
-            Answer::Typed { changes, .. } | Answer::Rejected { changes, .. } => (changes, &[]),
+            Answer::Typed { changes, .. }
+            | Answer::Rejected { changes, .. }
+            | Answer::BroughtBack { changes, .. } => (changes, &[]),
             _ => match Turned::of(answer) {
                 Some(turned) => (turned.changes, turned.shown),
                 None => return false,

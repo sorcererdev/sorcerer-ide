@@ -5,6 +5,7 @@ mod support;
 use std::sync::Arc;
 
 use sorcerer_ide::cli::queries::reply_text::reply_text;
+use sorcerer_ide::kernel::hash::Hash;
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{
@@ -73,8 +74,9 @@ fn the_versions_are_given_with_their_times_and_who_and_how() {
 
     let line = serde_json::to_string(&history).unwrap();
     let id = |number: u8| format!("{number:064x}");
+    let seen = Hash::of(&["fn one() {\n    100;\n}".as_bytes()]);
     let expected = format!(
-        r#"{{"file":"src/a.rs","name":"one","kind":"function","asked_at":1185,"now":{{"unsaved":true,"changed":[1,1]}},"versions":[{{"id":"{}","at":1000,"by":"Ann","how":"saved","changed":[1,1],"guess":false,"gone":false}},{{"id":"{}","at":1000,"how":"there when the history began","guess":false,"gone":false}}],"more":false}}"#,
+        r#"{{"file":"src/a.rs","name":"one","kind":"function","seen":"{seen}","asked_at":1185,"now":{{"unsaved":true,"changed":[1,1]}},"versions":[{{"id":"{}","at":1000,"by":"Ann","how":"saved","changed":[1,1],"guess":false,"gone":false}},{{"id":"{}","at":1000,"how":"there when the history began","guess":false,"gone":false}}],"more":false}}"#,
         id(4),
         id(2)
     );
@@ -120,6 +122,71 @@ fn a_place_that_is_not_there_is_refused() {
     assert_eq!(reason_of(asked(&protocol, no_block)), "no_such_block");
 }
 
+/// The whole file is shown in block 1. Gives the JSON that asks for `id` at `fn one`, by a person who read `seen`.
+fn bringing_back(protocol: &Protocol, seen: &str, id: &str) -> String {
+    let add = r#"{"ask":"add_block","document":"main","file":"src/a.rs","place":"top"}"#;
+    asked(protocol, add);
+    let Reply::Ok(Answer::Document(document)) =
+        asked(protocol, r#"{"ask":"document_text","document":"main"}"#)
+    else {
+        panic!("expected the document");
+    };
+    let block = &document.blocks[0];
+    format!(
+        r#"{{"ask":"bring_back","document":"main","block":{},"version":"{}","last_change":{},"byte":4,"seen":"{seen}","id":"{id}"}}"#,
+        block.number, block.version, block.last_change
+    )
+}
+
+#[test]
+fn a_version_is_brought_back_and_the_reply_says_where_it_is() {
+    let core = with_a_save_and_a_key();
+    let protocol = protocol_over(&core);
+    let history = history_of(&protocol);
+    let ask = bringing_back(&protocol, &history.seen, &history.versions[1].id);
+
+    let reply = asked(&protocol, &ask);
+
+    let Reply::Ok(Answer::BroughtBack {
+        file,
+        line,
+        group,
+        changes,
+    }) = &reply
+    else {
+        panic!("expected the text back, got {reply:?}");
+    };
+    assert_eq!((file.as_str(), *line, *group), (A, 1, Some(1)));
+    assert_eq!(changes.len(), 1);
+    assert_eq!(core.text(A), ONE);
+    assert_eq!(reply_text(&reply).text, "brought back at src/a.rs:1");
+    let again = serde_json::to_string(&reply).unwrap();
+    assert_eq!(serde_json::from_str::<Reply>(&again).unwrap(), reply);
+}
+
+#[test]
+fn what_cannot_be_brought_back_is_refused_with_its_reason() {
+    let core = with_a_save_and_a_key();
+    let protocol = protocol_over(&core);
+    let history = history_of(&protocol);
+    let (seen, id) = (history.seen.as_str(), history.versions[1].id.as_str());
+    let typed = core.text(A);
+
+    for (seen, id, reason) in [
+        ("9f".repeat(16).as_str(), id, "changed_since_read"),
+        ("", id, "changed_since_read"),
+        (seen, "9f", "no_such_version"),
+        (seen, "9f".repeat(32).as_str(), "no_such_version"),
+    ] {
+        let ask = bringing_back(&protocol, seen, id);
+        assert_eq!(reason_of(asked(&protocol, &ask)), reason);
+    }
+    let ask = bringing_back(&protocol, seen, id);
+    core.disk.ignore(A);
+    assert_eq!(reason_of(asked(&protocol, &ask)), "never_kept");
+    assert_eq!(core.text(A), typed);
+}
+
 #[test]
 fn a_core_without_a_history_says_so() {
     let core = with_a_save_and_a_key();
@@ -160,6 +227,7 @@ fn the_command_line_says_what_is_not_as_usual() {
         file: A.to_string(),
         name: String::new(),
         kind: String::new(),
+        seen: String::new(),
         asked_at: 1_000 + 86_400,
         now: None,
         versions: vec![version],

@@ -20,6 +20,7 @@ pub mod recording_link;
 pub mod task_agents;
 pub mod tree;
 pub mod two_buffers;
+pub mod versions;
 pub mod wrapped;
 
 pub use chance::Chance;

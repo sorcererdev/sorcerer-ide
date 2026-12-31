@@ -2,6 +2,8 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::documents::queries::place_in_block::PlaceInBlockRequest;
+use crate::history::commands::bring_back::{BringBackRequest, bring_back};
 use crate::history::main::History;
 use crate::history::queries::place_now::HistoryPlace;
 use crate::history::queries::version_lines::{VersionLine, version_lines};
@@ -10,7 +12,11 @@ use crate::history::queries::versions_at::{
 };
 use crate::history::{CameToBe, HistoryRefusal, LinesCounted, MadeBy, VersionId};
 use crate::kernel::compared_lines::LineIs;
-use crate::protocol::commands::answer::{Refused, documents_refusal, refusal_of};
+use crate::kernel::hash::Hash;
+use crate::protocol::commands::answer::{
+    Refused, documents_refusal, refusal_of, wire_block_changes,
+};
+use crate::protocol::commands::pass_told_on::pass_told_on;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
     Answer, WireHistory, WireLineIs, WireTextNow, WireVersion, WireVersionLine, WireWas,
@@ -29,13 +35,45 @@ pub(super) fn versions_of(
 
 /// `VersionLines`: the text of one version. An id that is no such number is that of no version.
 pub(super) fn lines_of_a_version(protocol: &Protocol, version: &str) -> Result<Answer, Refused> {
-    let no_such_version = || refusal_of("no_such_version", "there is no such version".to_string());
-    let id = VersionId::read(version).ok_or_else(no_such_version)?;
-    let found = version_lines(history_of(protocol)?, id).map_err(history_refusal)?;
+    let found = version_lines(history_of(protocol)?, version_id(version)?);
+    let found = found.map_err(history_refusal)?;
     Ok(Answer::VersionLines {
         lines: found.lines.into_iter().map(wire_version_line).collect(),
         more: found.more,
     })
+}
+
+/// `BringBack`: the text of the version `id` typed in place of the definition. The connections that watch are told of it,
+/// also when it was refused: the document may have caught up with other changes by then.
+pub(super) fn bring_a_version_back(
+    protocol: &Protocol,
+    place: PlaceInBlockRequest,
+    seen: &str,
+    id: &str,
+) -> Result<Answer, Refused> {
+    let nothing_read = || history_refusal(HistoryRefusal::ChangedSinceRead);
+    let request = BringBackRequest {
+        place,
+        seen: Hash::from_digits(seen).ok_or_else(nothing_read)?,
+        version: version_id(id)?,
+    };
+    let brought = bring_back(history_of(protocol)?, &request);
+    pass_told_on(protocol);
+    let brought = brought.map_err(history_refusal)?;
+    let (group, changes) = brought.typed.map_or((None, Vec::new()), |typed| {
+        (Some(typed.group.0), typed.changes)
+    });
+    Ok(Answer::BroughtBack {
+        file: brought.file.to_string(),
+        line: brought.line,
+        group,
+        changes: wire_block_changes(changes),
+    })
+}
+
+fn version_id(digits: &str) -> Result<VersionId, Refused> {
+    let no_such_version = || refusal_of("no_such_version", "there is no such version".to_string());
+    VersionId::read(digits).ok_or_else(no_such_version)
 }
 
 fn history_of(protocol: &Protocol) -> Result<&History, Refused> {
@@ -45,6 +83,7 @@ fn history_of(protocol: &Protocol) -> Result<&History, Refused> {
 
 fn wire_history(found: VersionsFound) -> WireHistory {
     WireHistory {
+        seen: found.seen.to_string(),
         file: found.of.file.to_string(),
         name: found.of.name,
         kind: found.kind,
@@ -103,7 +142,7 @@ fn wire_version_line(line: VersionLine) -> WireVersionLine {
 fn how_text(came: CameToBe) -> &'static str {
     match came {
         CameToBe::Saved => "saved",
-        CameToBe::BuiltOn => "typed, and an agent went on from it",
+        CameToBe::BuiltOn => "typed, and not saved",
         CameToBe::ByAnAgent => "by an agent",
         CameToBe::FoundOnTheDisk => "found on the disk",
         CameToBe::InACommit => "in a commit",
@@ -126,6 +165,9 @@ fn history_refusal(refusal: HistoryRefusal) -> Refused {
         HistoryRefusal::NoSuchLine { .. } => "no_such_line",
         HistoryRefusal::NoSuchVersion { .. } => "no_such_version",
         HistoryRefusal::TextNotThere => "text_not_there",
+        HistoryRefusal::IsTheEnd => "is_the_end",
+        HistoryRefusal::ChangedSinceRead => "changed_since_read",
+        HistoryRefusal::NeverKept { .. } => "never_kept",
         HistoryRefusal::CannotBeRead { .. } => "history_not_read",
     };
     refusal_of(reason, refusal.text())

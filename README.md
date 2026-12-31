@@ -52,8 +52,8 @@ each ending with something you can run:
    [the core's half](docs/reports/2026-12-29-window-4-core.md) and
    [the window's](docs/reports/2026-12-29-window-4-view.md).
 6. History. The core that serves keeps what each file was, at each save and after each change of an agent, for good and
-   outside the repository. `space h` shows the versions of the definition at the cursor, and what each changed. To bring one
-   back is not built yet. CONTRIBUTING.md says
+   outside the repository. `space h` shows the versions of the definition at the cursor, and what each changed. `enter`
+   brings one back into the code, not saved, and one `u` takes that back. CONTRIBUTING.md says
    [where it is and how to delete it](CONTRIBUTING.md#deleting-a-history).
    Tasks dispatched to agents from the IDE are built: `space t` gives one, `space q` asks a question that changes
    nothing, and `space r` lists them with what

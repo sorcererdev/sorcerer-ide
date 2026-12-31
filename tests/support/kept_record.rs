@@ -79,6 +79,7 @@ impl KeptRecord {
             Cause::Saved => "saved",
             Cause::ByAnAgent => "changed",
             Cause::PointedAt => "was built on",
+            Cause::BroughtBack(_) => "brought back",
             Cause::FromTheDisk => "on the disk",
             Cause::FirstSeen => "first seen",
             ref other => panic!("{other:?}"),

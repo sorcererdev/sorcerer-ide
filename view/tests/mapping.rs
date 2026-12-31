@@ -538,6 +538,7 @@ fn each_panel_has_its_own_keys() {
         "row down",
         "row up",
         "open_row",
+        "bring_back set mode normal collapse head",
         "row first",
         "row last",
         "read_again",

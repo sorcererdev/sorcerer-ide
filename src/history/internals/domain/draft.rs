@@ -11,6 +11,8 @@ use crate::workspace::{Author, ChangeNumber, Event, FilePath, LastChange, Sessio
 
 use super::change_to_keep::{By, ChangeInLine, FileOfAChange, How, WasThere};
 
+use super::kept_version::VersionId;
+
 /// For each file, what the last change in line left of it, and what the person has typed since.
 ///
 /// What a person types is one change, which stays open until something closes it: a save, the saved text itself, as after a
@@ -28,6 +30,8 @@ pub struct Draft {
     found: Option<Found>,
     /// What came out of the event at hand.
     closed: Vec<ChangeInLine>,
+    /// Which version each change brought back that is still to be told of, by the file and its number.
+    brought_back: BTreeMap<(FilePath, ChangeNumber), VersionId>,
 }
 
 #[derive(Debug)]
@@ -94,6 +98,11 @@ impl Draft {
         mem::take(&mut self.closed)
     }
 
+    /// The change `number` of the file, which this draft was not told of yet, had `version` brought back.
+    pub fn was_brought_back(&mut self, file: FilePath, number: ChangeNumber, version: VersionId) {
+        self.brought_back.insert((file, number), version);
+    }
+
     fn follow(&mut self, event: &Event, told: &Told) {
         match event {
             Event::FileChanged {
@@ -104,9 +113,14 @@ impl Draft {
                 author,
                 ..
             } => {
-                if !self.was_told_with_the_file(file, *number) {
-                    self.goes_on_from(file, before, *author);
-                    self.is_now(file, text, *author, told);
+                let brought_back = self.brought_back.remove(&(file.clone(), *number));
+                if self.was_told_with_the_file(file, *number) {
+                    return;
+                }
+                self.goes_on_from(file, before, *author);
+                match brought_back {
+                    Some(version) => self.comes_back(file, text, version, told),
+                    None => self.is_now(file, text, *author, told),
                 }
             }
             Event::FileCreated {
@@ -244,6 +258,18 @@ impl Draft {
         };
         if let Some(typed) = draft.typed.take() {
             let one = draft.goes_to(file, Some(typed));
+            self.close(ChangeInLine::of(vec![one], By::ThePerson, how, told.at));
+        }
+    }
+
+    /// The person had `version` brought back, which made `text` of the file. It is a change of its own at once, and what
+    /// they had typed before goes in line first: else the change would say that they brought that back too. The save after
+    /// it has nothing more to say.
+    fn comes_back(&mut self, file: &FilePath, text: &Text, version: VersionId, told: &Told) {
+        self.close_what_was_typed(file, How::BuiltOn, told);
+        if let Some(draft) = self.files.get_mut(file) {
+            let one = draft.goes_to(file, Some(text.clone()));
+            let how = How::BroughtBack(version);
             self.close(ChangeInLine::of(vec![one], By::ThePerson, how, told.at));
         }
     }

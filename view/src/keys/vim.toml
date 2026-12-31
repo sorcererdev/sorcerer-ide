@@ -412,12 +412,14 @@ keys.":" = { do = ["close_panel", "ask_action"], name = "close, and ask for an a
 click = { do = ["row_at_pointer", "take_row"], name = "put the row in the buffer, or open it" }
 wheel = "scroll_with_wheel"
 
-# The versions of a definition, over the code. It changes nothing.
+# The versions of a definition, over the code. Only `enter` changes the code. It leaves a visual mode, as the `u` that takes
+# that back is a key of the normal one.
 [[layer]]
 when = "panel == history"
 keys."j" = { do = "row down", name = "next version" }
 keys."k" = { do = "row up", name = "version before" }
 keys."tab" = { do = "open_row", name = "show or hide its text" }
+keys."enter" = { do = ["bring_back", "set mode normal", "collapse head"], name = "bring it back into the code" }
 keys."g g" = { do = "row first", name = "newest version" }
 keys."G" = { do = "row last", name = "last row" }
 keys."g r" = { do = "read_again", name = "read the versions again" }

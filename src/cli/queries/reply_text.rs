@@ -144,6 +144,7 @@ fn answer_text(answer: &Answer) -> String {
         Answer::VersionLines { lines, more } => version_lines_text(lines, *more),
         Answer::Accepted { done, .. } => format!("accepted {}", rows_text(done.len())),
         Answer::Rejected { done, .. } => format!("rejected {}", rows_text(done.len())),
+        Answer::BroughtBack { file, line, .. } => format!("brought back at {file}:{line}"),
         Answer::TaskGiven { task } => format!("task {}: {}", task.number, task.title),
         Answer::TaskStopping => "the task is stopping".to_string(),
         Answer::TaskForgotten => "the task is forgotten".to_string(),

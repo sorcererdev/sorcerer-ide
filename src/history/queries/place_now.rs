@@ -5,9 +5,10 @@ use crate::documents::queries::bytes_in_file::bytes_in_file;
 use crate::documents::queries::place_in_block::PlaceInBlockRequest;
 use crate::history::internals::domain::history_refusal::HistoryRefusal;
 use crate::history::main::History;
+use crate::kernel::hash::Version;
 use crate::kernel::text::Text;
-use crate::workspace::FilePath;
 use crate::workspace::queries::file_text::file_text;
+use crate::workspace::{FilePath, LastChange};
 
 /// How often the place is looked for while other authors change the file.
 const TRIES: usize = 3;
@@ -27,6 +28,9 @@ pub(in crate::history) struct PlaceNow {
     pub file: FilePath,
     pub text: String,
     pub is_unsaved: bool,
+    /// The version of `text`, and the last change that it holds.
+    pub version: Version,
+    pub last_change: LastChange,
     pub byte: usize,
 }
 
@@ -57,6 +61,8 @@ fn in_a_block(
                 file: bytes.file,
                 text: now.text,
                 is_unsaved: now.unsaved,
+                version: now.version,
+                last_change: now.last_change,
                 byte: bytes.range.start,
             });
         }
@@ -76,5 +82,7 @@ fn on_a_line(history: &History, file: &FilePath, line: usize) -> Result<PlaceNow
         file: file.clone(),
         text: now.text,
         is_unsaved: now.unsaved,
+        version: now.version,
+        last_change: now.last_change,
     })
 }

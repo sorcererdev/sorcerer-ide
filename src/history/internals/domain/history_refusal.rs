@@ -20,6 +20,14 @@ pub enum HistoryRefusal {
     },
     /// The version is there and its text is not.
     TextNotThere,
+    /// The version is the end of its definition, so it has no text to bring back.
+    IsTheEnd,
+    /// The definition has not the text now that the person had read as they chose a version to bring back.
+    ChangedSinceRead,
+    /// The file has no history, as `why` says: Git ignores it, or it is the editor's own.
+    NeverKept {
+        why: &'static str,
+    },
     /// `why` is such as `another program has it in use`.
     CannotBeRead {
         why: String,
@@ -34,6 +42,13 @@ impl HistoryRefusal {
             HistoryRefusal::NoSuchLine { file, line } => format!("{file} has no line {line}"),
             HistoryRefusal::NoSuchVersion { .. } => "there is no such version".to_string(),
             HistoryRefusal::TextNotThere => "the text of this version is gone".to_string(),
+            HistoryRefusal::IsTheEnd => {
+                "it was gone in this version, so there is no text to bring back".to_string()
+            }
+            HistoryRefusal::ChangedSinceRead => {
+                "the code has changed since this list was read".to_string()
+            }
+            HistoryRefusal::NeverKept { why } => why.to_string(),
             HistoryRefusal::CannotBeRead { why } => cannot_be_read_text(why),
         }
     }

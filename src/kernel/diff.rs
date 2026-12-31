@@ -59,6 +59,21 @@ pub fn diff_within(old: &Text, range: Range<usize>, with: &str) -> Result<Change
     Ok(guessed_change(&old.to_string(), range, with))
 }
 
+/// Which lines of `old` go and what comes in their place, to make `new` of it: each stretch of whole lines by its bytes in
+/// `old`, down the text. Lines that only come have an empty range. Nothing is said of what is the same.
+///
+/// ```
+/// use sorcerer_ide::kernel::diff::lines_replaced;
+///
+/// let replaced = lines_replaced("one\ntwo\n", "one\n2\n");
+/// assert_eq!(replaced, [(4..8, "2\n".to_string())]);
+/// ```
+pub fn lines_replaced(old: &str, new: &str) -> Vec<(Range<usize>, String)> {
+    let pieces = compare(old, new, Granularity::Lines);
+    let replacements = pieces.iter().map(|piece| piece.as_replacement(new));
+    replacements.map(|one| (one.range, one.text)).collect()
+}
+
 fn guessed_change(old: &str, range: Range<usize>, with: &str) -> Change {
     let replacements = line_replacements(&old[range.clone()], with);
     Change {

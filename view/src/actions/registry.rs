@@ -340,6 +340,11 @@ static REGISTRY: &[Entry] = &[
         "Closes the panel and goes to the change in the document.",
     ),
     entry(
+        "bring_back",
+        "",
+        "Closes the versions and puts the text of the one at the cursor back in the code, not saved.",
+    ),
+    entry(
         "read_again",
         "",
         "Shows what is to review now, or reads again what is open in the tree.",

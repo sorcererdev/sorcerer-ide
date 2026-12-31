@@ -238,6 +238,12 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
   closes the one before. On the last row `j` asks for older ones. The list stays as it was read until you press `g r`. `q`,
   `escape` or `space h` closes it, and you are where you were. Where there is no history the first row says why. A core that
   was started before you installed this window does not know the question: start it again.
+- `enter` on a version puts its text back in the place of the definition and closes the list. Nothing is saved, and one `u`
+  takes all of it back. On the version that is in the code now it only closes the list. Where the definition has changed
+  since the list was read nothing comes back, and the first row says so: `g r` reads the list again.
+
+The list of what agents changed, and your notes, have keys of their own:
+
 - `space r` opens the list of what agents changed and nobody has reviewed. `j` and `k` go over it, and `tab` shows or
   hides the lines of a change. `a` accepts it. `x` rejects it, which puts the old lines back. On the line that names an
   agent both are for all its changes, and ask first; so does `x` on a new file, which deletes it. `enter` goes to the

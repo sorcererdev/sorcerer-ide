@@ -275,6 +275,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
             | PanelAction::Reject
             | PanelAction::GoToCode
             | PanelAction::ReadAgain
+            | PanelAction::BringBack
             | PanelAction::StopTask
             | PanelAction::TakeRow => true,
             PanelAction::Row(_)

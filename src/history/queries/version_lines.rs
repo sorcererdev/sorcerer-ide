@@ -42,11 +42,7 @@ pub struct VersionLines {
 /// A query changes nothing and never calls a command, so it can run while a command is running and while a change is
 /// written.
 pub fn version_lines(history: &History, id: VersionId) -> Result<VersionLines, HistoryRefusal> {
-    let kept = history.kept.version(id).map_err(cannot_be_read)?;
-    let shown = that_may_be_shown(history, kept.into_iter().collect());
-    let Some(version) = shown.into_iter().next() else {
-        return Err(HistoryRefusal::NoSuchVersion { version: id });
-    };
+    let version = version_shown(history, id)?;
     let text = match text_of(history, version.id)? {
         TextOfAVersion::Text(text) => text,
         TextOfAVersion::Gone => String::new(),
@@ -75,7 +71,10 @@ fn text_before(history: &History, version: &KeptVersion) -> Result<Option<String
     })
 }
 
-fn text_of(history: &History, id: VersionId) -> Result<TextOfAVersion, HistoryRefusal> {
+pub(in crate::history) fn text_of(
+    history: &History,
+    id: VersionId,
+) -> Result<TextOfAVersion, HistoryRefusal> {
     history.kept.text_of(id).map_err(cannot_be_read)
 }
 
@@ -83,6 +82,17 @@ fn cannot_be_read(not_read: NotKept) -> HistoryRefusal {
     HistoryRefusal::CannotBeRead {
         why: not_read.why(),
     }
+}
+
+/// The version `id`, if it may be shown: one of a file that Git ignores now is refused like one that is not there.
+pub(in crate::history) fn version_shown(
+    history: &History,
+    id: VersionId,
+) -> Result<KeptVersion, HistoryRefusal> {
+    let kept = history.kept.version(id).map_err(cannot_be_read)?;
+    let shown = that_may_be_shown(history, kept.into_iter().collect());
+    let version = shown.into_iter().next();
+    version.ok_or(HistoryRefusal::NoSuchVersion { version: id })
 }
 
 fn can_be_compared(before: &str, text: &str) -> bool {

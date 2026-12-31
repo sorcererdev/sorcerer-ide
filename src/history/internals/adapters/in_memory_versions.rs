@@ -145,7 +145,7 @@ fn refuse_in_trouble(trouble: Trouble) -> Result<(), NotKept> {
 fn refuse_what_does_not_fit(ready: &ReadyChange) -> Result<(), NotKept> {
     let change = &ready.change;
     let fits = match change.by {
-        By::ThePerson => matches!(change.how, How::Saved | How::BuiltOn),
+        By::ThePerson => !matches!(change.how, How::ByAnAgent | How::OnTheDisk),
         By::Agent(_) => change.how == How::ByAnAgent,
         By::Nobody => change.how == How::OnTheDisk,
     };
