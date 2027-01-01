@@ -360,7 +360,12 @@ fn space_q_on_an_answer_goes_on_from_its_conversation() {
     ];
     assert_eq!(two.listed_in_the_notes(), listed);
     let started = two.core.task_agents.programs.started();
-    assert!(started[1].arguments.contains(&"--resume".to_string()));
+    let behind = |program: usize, flag: &str| {
+        let arguments = &started[program].arguments;
+        let at = arguments.iter().position(|argument| argument == flag);
+        arguments[at.unwrap() + 1].clone()
+    };
+    assert_eq!(behind(1, "--resume"), behind(0, "--session-id"));
 }
 
 const TASK: &str = "- [ ] name it at_time\n";

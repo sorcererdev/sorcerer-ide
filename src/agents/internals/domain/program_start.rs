@@ -41,6 +41,7 @@ impl ConversationId {
         ];
         ConversationId(parts.join("-"))
     }
+
     /// The name that is written as `text`, or `None` when that is no UUID in small letters. It becomes an argument of a program,
     /// so nothing else may pass for one.
     ///

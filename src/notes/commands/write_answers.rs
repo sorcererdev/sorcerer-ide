@@ -6,7 +6,8 @@ use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_bloc
 use crate::documents::commands::set_role::{SetRoleRequest, set_role};
 use crate::documents::queries::every_block::every_block;
 use crate::documents::{
-    Asking, AskingState, BlockListed, BlockNumber, Place, Role, RoleKind, ShownOrAway,
+    Asking, AskingState, BlockListed, BlockNumber, DocumentsRefusal, Place, Role, RoleKind,
+    ShownOrAway,
 };
 use crate::notes::commands::give_block::give_anew;
 use crate::notes::commands::open_blocks::{list_now, make_file};
@@ -14,11 +15,11 @@ use crate::notes::internals::domain::places::notes_document;
 use crate::notes::internals::domain::refusal::NotesRefusal;
 use crate::notes::internals::domain::told::text_of_a_block;
 use crate::notes::main::Notes;
-use crate::tasks::commands::forget_task::forget_task;
 use crate::tasks::commands::take_the_end::take_the_end;
 use crate::tasks::queries::tasks_now::tasks_now;
-use crate::tasks::{Noted, State, Task, Why};
+use crate::tasks::{Noted, State, Task, TasksRefusal, Why};
 use crate::workspace::Author;
+use std::time::SystemTime;
 
 /// The `write_answers` command: for each task that a block of the notes asks for and that is over, what the block is now,
 /// and below it what the agent said last. It is called after each piece of news of the tasks, and after an undo or a redo in
@@ -40,7 +41,8 @@ pub fn write_answers(notes: &Notes) {
 }
 
 /// Asked with no lock held, so that an undo does not wait while an agent is started. What is at work on a block that was
-/// given just now is told of again once it ends.
+/// given just now is told of again once it ends. One undo in many waits all the same, for as long as a program takes to start:
+/// where the conversation of a follow-up is gone, and its block is given again just then.
 fn is_something_to_write(notes: &Notes) -> bool {
     let tasks = tasks_now(&notes.tasks);
     let is_due = |task: &Task| matches!(task.noted, Noted::In(_)) && task.state.is_over();
@@ -100,16 +102,23 @@ fn write_the_end(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), 
 /// The conversation that `task` was to go on from is gone, and nothing was done. So its block is given again as one that
 /// begins anew, which cannot fail for this. The person hears of it only where that is refused.
 fn begin_anew(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), NotesRefusal> {
-    // It is over, so it can be forgotten.
-    drop(forget_task(&notes.tasks, task.number));
-    let Err(refusal) = give_anew(notes, block.number) else {
-        return Ok(());
-    };
-    let failed = AskingState::Failed {
-        at: task.ended_at,
-        why: refusal.text(),
-    };
-    set_state(notes, block, failed)
+    match give_anew(notes, block.number, task) {
+        Ok(_) => Ok(()),
+        Err(refusal) => set_state(notes, block, not_given_again(&refusal, task.ended_at)),
+    }
+}
+
+/// What a block is that was to be given again and could not be. Where the core ends, or the block was taken out just now,
+/// nothing is wrong with it: it is open, as any other that nobody works on.
+fn not_given_again(refusal: &NotesRefusal, at: Option<SystemTime>) -> AskingState {
+    match refusal {
+        NotesRefusal::Tasks(TasksRefusal::Closing)
+        | NotesRefusal::Documents(DocumentsRefusal::NoSuchBlock { .. }) => AskingState::Open,
+        _ => AskingState::Failed {
+            at,
+            why: refusal.text(),
+        },
+    }
 }
 
 /// An agent that said nothing has no answer.

@@ -2,14 +2,16 @@
 
 mod support;
 
+use sorcerer_ide::documents::commands::fold_block::{FoldBlockRequest, fold_block};
 use sorcerer_ide::documents::commands::move_block::{MoveBlockRequest, move_block};
 use sorcerer_ide::documents::main::TestStore;
-use sorcerer_ide::documents::{AskingState, BlockNumber, Direction, RoleKind};
+use sorcerer_ide::documents::{AskingState, BlockNumber, Direction, Fold, RoleKind};
 use sorcerer_ide::notes::ToMake::{self, ANote, AQuestion, ATask};
 use sorcerer_ide::notes::commands::ask_from_code::ask_from_code;
 use sorcerer_ide::notes::commands::give_block::give_block;
 use sorcerer_ide::notes::commands::make_here::{MakeHereRequest, make_here};
 use sorcerer_ide::notes::commands::write_answers::write_answers;
+use sorcerer_ide::tasks::commands::stop_every_task::stop_every_task;
 use support::blocks_core::{BlocksCore, OLD_NOTES, notes_document};
 use support::task_core::{answers, in_now};
 
@@ -250,6 +252,22 @@ fn after_a_restart_it_still_goes_on() {
     assert_eq!(goes_on_from(&next, 0), own(&first, 0));
 }
 
+#[test]
+fn with_the_answer_folded_away_it_goes_on_and_is_told_the_answer() {
+    let core = with_an_answer();
+    let request = FoldBlockRequest {
+        document: notes_document(),
+        block: BlockNumber(2),
+        fold: Fold::Folded,
+    };
+    fold_block(core.documents(), &request).unwrap();
+
+    asks_on(&core, 2, "second?");
+
+    assert_eq!(goes_on_from(&core, 1), own(&core, 0));
+    assert!(told(&core, 1).contains("answer:\nIt is fixed.\n"));
+}
+
 // --- What begins anew ---
 
 #[test]
@@ -274,6 +292,20 @@ fn moved_in_under_another_block_it_begins_anew() {
     gives(&core, made);
 
     assert_begins_anew_with_all_above(&core, 1);
+}
+
+/// As deep as it stands the question under the first note, which is about another thing.
+#[test]
+fn it_goes_on_from_nothing_under_another_note() {
+    let core = with_an_answer();
+    asks_on(&core, 1, "under the first note?");
+    is_answered(&core, 1, "Yes.");
+    let note = makes(&core, ANote, 3, "another thing");
+    let open = makes(&core, AQuestion, note, "not sent");
+
+    asks_on(&core, open, "why?");
+
+    assert_begins_anew_with_all_above(&core, 2);
 }
 
 #[test]
@@ -382,4 +414,46 @@ fn one_that_was_taken_out_is_given_again_once_it_is_back() {
     write_answers(&core.notes);
     assert_eq!(programs_started(&core), 3);
     assert!(is_at_work(&core, second));
+}
+
+/// The window shows it at work until it is told of the next one, so a stop can come in between.
+#[test]
+fn one_that_is_stopped_once_it_was_refused_is_not_given_again() {
+    let core = with_an_answer();
+    let second = asks_on(&core, 3, "second?");
+    is_refused(&core, 1);
+
+    core.tasks.stops(2).unwrap();
+    write_answers(&core.notes);
+
+    assert_eq!(state(&core, second), AskingState::Open);
+    assert_eq!(programs_started(&core), 2);
+}
+
+/// What was typed since is for the next time.
+#[test]
+fn it_is_given_again_as_it_was_sent() {
+    let core = with_an_answer();
+    let second = asks_on(&core, 3, "second?");
+    core.types(second, "half typed ");
+    is_refused(&core, 1);
+
+    write_answers(&core.notes);
+
+    let told = told(&core, 2);
+    assert!(told.ends_with("The question:\nsecond?\n"), "{told}");
+}
+
+/// The core ends, and nothing is wrong with the question.
+#[test]
+fn one_that_is_refused_as_the_core_ends_is_open() {
+    let core = with_an_answer();
+    let second = asks_on(&core, 3, "second?");
+    is_refused(&core, 1);
+    stop_every_task(&core.tasks.tasks);
+
+    write_answers(&core.notes);
+
+    assert_eq!(state(&core, second), AskingState::Open);
+    assert_eq!(programs_started(&core), 2);
 }

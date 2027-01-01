@@ -107,6 +107,8 @@ impl ClaudeOutput {
             self.fault = Some(kind_of(fault));
             return Vec::new();
         }
+        // An agent that speaks or calls a tool has begun, whatever line came first.
+        self.if_it_ends_now = None;
         let blocks = message["message"]["content"].as_array();
         blocks.into_iter().flatten().filter_map(said_in).collect()
     }

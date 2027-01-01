@@ -193,9 +193,11 @@ impl JsonPlace {
     }
 }
 
-/// It becomes an argument of a program, so what is no conversation is a fault of the store.
+/// It becomes an argument of a program, so what is no conversation is a fault of the store. What stands there is not said, as
+/// no conversation is in a log.
 fn kept_conversation(name: String) -> Result<ConversationId, String> {
-    ConversationId::read(&name).ok_or_else(|| format!("`{name}` is not a conversation"))
+    let fault = || "the name of a conversation is none".to_string();
+    ConversationId::read(&name).ok_or_else(fault)
 }
 
 /// 0 for a time before 1970, which a clock that is wrong can give.

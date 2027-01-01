@@ -36,7 +36,8 @@ pub fn give_block(notes: &Notes, number: BlockNumber) -> Result<Task, NotesRefus
     let list = list_now(notes)?;
     let given = Given::of(&list, number)?;
     given.may_be_given(notes)?;
-    let task = given.start(notes, given.about(notes, &list))?;
+    let instruction = file_text(&notes.workspace, &given.file)?.text;
+    let task = given.start(notes, instruction, given.about(notes, &list))?;
     write_each_answer(notes);
     // One that cannot be saved stays unsaved, and the person is told of that as for any other file.
     drop(save(notes, &given.file, Author::Person));
@@ -45,11 +46,17 @@ pub fn give_block(notes: &Notes, number: BlockNumber) -> Result<Task, NotesRefus
 }
 
 /// Gives the block `number` once more, whose agent did not take up the conversation that it was to go on from: now in a new
-/// one, with all that stands above it. The block says all along that an agent is at work.
-pub(super) fn give_anew(notes: &Notes, number: BlockNumber) -> Result<Task, NotesRefusal> {
+/// one, with all that stands above it. What is asked is what was sent with `refused`, and not what was typed in the block since.
+/// The block says all along that an agent is at work.
+pub(super) fn give_anew(
+    notes: &Notes,
+    number: BlockNumber,
+    refused: &Task,
+) -> Result<Task, NotesRefusal> {
     let list = list_now(notes)?;
     let given = Given::of(&list, number)?;
-    given.start(notes, given.about_all_above(notes, &list))
+    let instruction = refused.instruction.clone();
+    given.start(notes, instruction, given.about_all_above(notes, &list))
 }
 
 /// A block that may be given.
@@ -93,10 +100,15 @@ impl Given {
     }
 
     /// Starts its agent, and has the block say so.
-    fn start(&self, notes: &Notes, about: About) -> Result<Task, NotesRefusal> {
+    fn start(
+        &self,
+        notes: &Notes,
+        instruction: String,
+        about: About,
+    ) -> Result<Task, NotesRefusal> {
         let request = GiveTaskRequest {
             place: None,
-            instruction: file_text(&notes.workspace, &self.file)?.text,
+            instruction,
             asked: self.asked,
             about,
         };

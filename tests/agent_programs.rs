@@ -215,6 +215,9 @@ fn a_conversation_that_is_gone_is_not_taken_up() {
     assert_eq!(heard_of_one_that_goes_on(&begun), of_the_service);
     let no_answer = [failed(WhyFailed::NoAnswer)];
     assert_eq!(heard_of_one_that_goes_on(FIRST_MESSAGE), no_answer);
+    let at_work = [says("I look."), refused.clone()].concat();
+    let heard = heard_of_one_that_goes_on(&at_work);
+    assert_eq!(heard.last(), of_the_service.last(), "it had begun");
     let limit = line(&json!({"type": "assistant", "error": "rate_limit"}));
     let limit = [limit, refused.clone()].concat();
     let reached = [failed(WhyFailed::LimitReached)];

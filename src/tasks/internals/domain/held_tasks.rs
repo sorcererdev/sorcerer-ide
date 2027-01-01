@@ -191,10 +191,14 @@ impl<Program: Clone> HeldTasks<Program> {
         self.drop_the_oldest();
     }
 
-    /// The person stops the task. One that is over stays as it is.
+    /// The person stops the task. One that is over stays as it is, but for one whose block would be given again: it is stopped,
+    /// so no other comes in its place.
     pub fn stop(&mut self, number: TaskNumber) -> Result<Option<ToStop<Program>>, TasksRefusal> {
         let held = self.tasks.get_mut(&number);
         let held = held.ok_or(TasksRefusal::NoSuchTask { task: number })?;
+        if held.is_to_begin_anew() {
+            held.task.state = State::Stopped;
+        }
         Ok(held.stop(StopHow::EndTheTurn, State::Stopped))
     }
 
@@ -230,7 +234,7 @@ impl<Program: Clone> HeldTasks<Program> {
     }
 
     /// The task, if it is over and its end is still to be written in its block. That is so once: whoever gets it here writes
-    /// it.
+    /// it. One whose conversation is gone is in no list from then on, as another comes in its place.
     pub fn take_the_end(&mut self, number: TaskNumber) -> Option<Task> {
         let held = self.tasks.get_mut(&number)?;
         let Noted::In(block) = held.task.noted else {
@@ -238,6 +242,9 @@ impl<Program: Clone> HeldTasks<Program> {
         };
         if !held.task.state.is_over() {
             return None;
+        }
+        if held.is_to_begin_anew() {
+            return self.tasks.remove(&number).map(|held| held.task);
         }
         held.task.noted = Noted::Written(block);
         Some(held.task.clone())
@@ -298,6 +305,12 @@ impl<Program: Clone> Held<Program> {
         let how = if was_at_once { StopHow::AtOnce } else { how };
         self.stop = Some(Stop { how, then });
         self.program.clone().map(|program| (program, how))
+    }
+
+    /// Whether another task is to come in its place, as its conversation is gone and its block was not told yet.
+    fn is_to_begin_anew(&self) -> bool {
+        let refused = State::Failed(Why::TheProgram(WhyFailed::NotTakenUp));
+        self.task.state == refused && matches!(self.task.noted, Noted::In(_))
     }
 }
 
