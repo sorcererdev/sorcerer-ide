@@ -118,6 +118,17 @@ fn empty_old_notes_become_no_note() {
     assert!(core.shows().is_empty());
 }
 
+/// Without the `.gitignore` the next commit could take them in.
+#[test]
+fn old_notes_that_are_no_text_are_ignored_by_git_too() {
+    let core = BlocksCore::new();
+    core.tasks.core.disk.write_bytes(OLD_NOTES, b"f\xff\xfe\n");
+
+    assert!(core.try_to_open().is_err());
+
+    assert_eq!(core.on_disk(".gitignore").as_deref(), Some("*\n"));
+}
+
 /// The core ended after the blocks were laid out, and before the old notes had their new name.
 #[test]
 fn old_notes_that_are_there_still_become_blocks_above_the_others() {

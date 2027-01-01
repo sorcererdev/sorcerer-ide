@@ -102,7 +102,7 @@ impl Opening {
         }
     }
 
-    /// The core is to have the document show the notes, and to make the first one where there is none.
+    /// The core is to have the document show the notes that there are.
     pub(crate) fn of_the_notes() -> Opening {
         Opening::ToSend {
             request: Request::OpenNoteBlocks,
@@ -129,6 +129,18 @@ impl Opening {
     /// Whether the next reply is the document of a connection that has just opened.
     pub(crate) fn awaits_the_document(&self) -> bool {
         matches!(self, Opening::Awaiting(Awaited::Document { .. }))
+    }
+
+    /// Whether `reply` is a refusal where the blocks were to come, so that nobody knows which there are. A file that cannot be
+    /// added is no such thing: the document has come by then.
+    pub(crate) fn is_refused_the_blocks(&self, reply: &Reply) -> bool {
+        let awaits_the_blocks = matches!(
+            self,
+            Opening::Awaiting(
+                Awaited::Document { .. } | Awaited::NotesOpen | Awaited::DocumentAgain
+            )
+        );
+        awaits_the_blocks && matches!(reply, Reply::Refused(_))
     }
 
     /// The request to send now, if there is one. Taking it means it is sent: its reply is awaited

@@ -2,14 +2,19 @@
 
 mod support;
 
+use sorcerer_ide::protocol::messages::{Answer, Request};
 use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
+use sorcerer_ide_view::keys::mapping::Mapping;
+use sorcerer_ide_view::keys::mapping_at_start::mapping_at_start;
+use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::start_page::{StartPage, StartPart};
 use sorcerer_ide_view::view::View;
-use support::document;
+use support::by_hand::{answered, refused};
 use support::two_buffers::{FIRST_NOTE, TwoBuffers};
+use support::{document, press};
 
 /// The page beside the code.
 const PICTURE: [&str; 8] = [
@@ -131,4 +136,60 @@ fn what_is_asked_in_the_code_takes_the_page_away() {
 
     assert_eq!(two.listed_in_the_notes(), ["0 question at_work: why"]);
     assert_eq!(page_of(&two, Buffer::Notes), None);
+}
+
+/// The view of the notes by hand, which has asked the core to open them.
+fn that_asked_for_the_notes(mapping: Mapping) -> View {
+    let mut notes = View::opening_the_notes(Box::new(NoColors), mapping);
+    notes.take(Input::Resize { rows: 20 });
+    notes.take(document(vec![]));
+    assert_eq!(notes.next_request(), Some(Request::OpenNoteBlocks));
+    notes
+}
+
+/// There can be notes that the core could not open, so nothing says that there are none.
+#[test]
+fn refused_notes_show_no_page_and_begin_no_note() {
+    let mut notes = that_asked_for_the_notes(default_mapping());
+
+    notes.take(refused("not_utf8"));
+
+    assert_eq!(notes.frame().start_page, None);
+    assert_eq!(notes.status(), "no.");
+    press(&mut notes, "i");
+    assert_eq!(notes.next_request(), None);
+}
+
+/// Both clicks come before the core has made the note.
+#[test]
+fn a_click_away_and_back_loses_nothing_of_what_was_typed() {
+    let mut two = on_the_empty_notes();
+    two.press_at_once("i h e");
+    let to_make = two.buffers.next_request(Buffer::Notes).unwrap();
+    two.link(Buffer::Notes).ask(&to_make).unwrap();
+
+    two.buffers.go_by_a_click(Buffer::Code);
+    two.buffers.go_by_a_click(Buffer::Notes);
+    two.settle();
+
+    assert_eq!(two.listed_in_the_notes(), ["0 note: he"]);
+}
+
+/// `space a` goes over too, and then does more than that.
+#[test]
+fn an_action_without_a_key_of_its_own_is_named_as_it_is_typed() {
+    let own = "name = \"test\"\nparent = \"vim\"\n[[layer]]\nkeys.\"space p\" = false\n";
+    let (mapping, _) = mapping_at_start(Some(own));
+    let mut notes = that_asked_for_the_notes(mapping);
+    notes.take(answered(Answer::NoteBlocksOpen));
+    assert!(notes.next_request().is_some());
+    notes.take(document(vec![]));
+
+    let page = notes.frame().start_page.expect("the page is shown");
+
+    let lines = texts(&page);
+    assert!(
+        lines.contains(&":other_buffer   to the code".to_string()),
+        "{lines:?}"
+    );
 }

@@ -68,10 +68,10 @@ impl View {
         }
     }
 
-    /// Has the core make the notes, or show them again, where nothing of them is shown: it refused before, or was asked for
-    /// nothing yet.
+    /// Has the core open the notes once more where it refused that before. What is typed meanwhile may be on its way, so
+    /// notes without a block are not asked for again.
     pub(crate) fn ask_for_missing_notes(&mut self) {
-        if self.has_opened() && self.blocks().is_empty() {
+        if self.has_opened() && !self.knows_its_blocks {
             self.opening = Opening::of_the_notes();
         }
     }

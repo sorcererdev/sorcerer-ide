@@ -114,8 +114,9 @@ pub struct View {
     listed_lines: Option<Choices>,
     /// The lines of the start page's keys. They follow from the mapping, and from whether the other pane is beside this one.
     pub(super) start_keys: Vec<StartKey>,
-    /// Whether the document has come once, and the notes in it where they are to. Until then nobody knows that it is empty.
-    pub(super) has_opened_once: bool,
+    /// Whether the core has said which blocks there are, those of the notes too where it is their view. It has not before they
+    /// came, nor where it refused them: then no block is shown, and there can be some.
+    pub(super) knows_its_blocks: bool,
     /// How often the stars have moved on.
     pub(super) star_step: u32,
     /// What is waited for of the core, and which of it has lasted long.
@@ -197,7 +198,7 @@ impl View {
             last_typed: LastTyped::HasAnAnswer,
             colors,
             start_keys: start_keys(&mapping, to_show.buffer(), Neighbor::None),
-            has_opened_once: false,
+            knows_its_blocks: false,
             star_step: 0,
             waits: Waits::default(),
             keys: KeyState::at_the_start(mapping).in_the_buffer(to_show.buffer()),

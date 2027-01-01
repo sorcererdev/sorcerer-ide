@@ -9,8 +9,8 @@ use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::star::Star;
 use sorcerer_ide_view::start_page::{StartPage, StartPart, StartRun};
 use sorcerer_ide_view::view::View;
-use support::by_hand::list_changed;
-use support::{A_PATH, Desk, block, lost_block, press, view_of_blocks_with_mapping};
+use support::by_hand::{list_changed, refused};
+use support::{A_PATH, Desk, block, document, lost_block, press, view_of_blocks_with_mapping};
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 
@@ -154,6 +154,21 @@ fn there_is_no_page_before_the_document_is_read() {
 
     assert!(!view.shows_the_start_page());
     assert_eq!(view.frame().start_page, None);
+}
+
+/// The document itself has come, and has no block.
+#[test]
+fn a_file_that_cannot_be_opened_leaves_the_page() {
+    let file = Some("src/gone.rs".to_string());
+    let mut view = View::opening(file, Box::new(NoColors), default_mapping());
+    view.take(Input::Resize { rows: 20 });
+    view.take(document(vec![]));
+    assert!(view.next_request().is_some());
+
+    view.take(refused("no_such_file"));
+
+    assert!(view.frame().start_page.is_some());
+    assert_eq!(view.frame().status, "no.");
 }
 
 #[test]

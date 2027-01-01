@@ -90,8 +90,8 @@ pub struct Buffers {
     wanted: Wanted,
     /// Those of the whole window. `None` until it has told.
     columns: Option<usize>,
-    /// Whether the notes were shown once. Until then nothing is asked for them, so that no file is made for a person who
-    /// never looks at them.
+    /// Whether the notes were asked for, as they are when a window opens with both. Until then nothing is, as a view opened with
+    /// the code alone.
     notes_are_wanted: bool,
 }
 

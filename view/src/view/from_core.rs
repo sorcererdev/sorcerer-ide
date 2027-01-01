@@ -551,9 +551,12 @@ impl View {
             self.notice = edits_that_went.or(self.notice.take());
         }
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
+        let is_refused_the_blocks = opening.is_refused_the_blocks(reply);
         self.opening = opening.after(reply, self.document.copy());
         if self.has_opened() {
-            self.has_opened_once = true;
+            if !had_opened {
+                self.knows_its_blocks = !is_refused_the_blocks;
+            }
             self.show_the_notice_from_before_the_close();
         }
         if opens_for_the_first_time {

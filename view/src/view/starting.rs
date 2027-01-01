@@ -11,10 +11,15 @@ use crate::view::View;
 
 impl View {
     /// Whether the start page is what the pane shows: the document has come, the notes too where it is theirs, it has no block
-    /// and no panel is
-    /// over it. It stays while the core is gone, and beside the tree.
+    /// and no panel is over it. Notes that the core refused to open show none, as nobody knows what
+    /// is there. It stays while the core is gone, and beside the tree.
     pub fn shows_the_start_page(&self) -> bool {
-        self.has_opened_once && self.blocks().is_empty() && !self.has_a_panel_over_the_text()
+        self.is_known_to_be_empty() && !self.has_a_panel_over_the_text()
+    }
+
+    /// Whether the core has said that there is no block.
+    pub(crate) fn is_known_to_be_empty(&self) -> bool {
+        self.knows_its_blocks && self.blocks().is_empty()
     }
 
     /// The start page, while it shows.
@@ -79,15 +84,19 @@ pub(super) fn start_keys(mapping: &Mapping, buffer: Buffer, beside: Neighbor) ->
 }
 
 /// The key bound to the one `action` when nothing has been pressed yet: `u` for `undo`. An action that no key has is given
-/// as it is typed at the prompt: `:undo`.
+/// as it is typed at the prompt: `:undo`. A key that does the action and then changes the mode counts too, as the `i` that
+/// makes the first note and has the person type in it, but no key that does more than that.
 pub(super) fn key_at_the_start(mapping: &Mapping, buffer: Buffer, action: &str) -> String {
     let context = Context::at_the_start(mapping).with_the_buffer(buffer);
     let bound = key_list(&active_layers(mapping, &context), &|_| true);
     let is_it_alone = |hint: &&KeyHint| hint.actions == action;
-    let begins_with_it = |hint: &&KeyHint| hint.actions.split(", ").next() == Some(action);
+    let types_behind_it = |hint: &&KeyHint| {
+        let behind_it = hint.actions.strip_prefix(action);
+        behind_it.is_some_and(|rest| rest.starts_with(", set mode ") && !rest[2..].contains(", "))
+    };
     let hint = bound
         .iter()
         .find(is_it_alone)
-        .or_else(|| bound.iter().find(begins_with_it));
+        .or_else(|| bound.iter().find(types_behind_it));
     hint.map_or_else(|| format!(":{action}"), |hint| hint.keys.clone())
 }

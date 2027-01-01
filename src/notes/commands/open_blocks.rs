@@ -63,8 +63,11 @@ fn open_them(notes: &Notes) -> Result<(), NotesRefusal> {
     }
 }
 
+/// Old notes that are no text count too, though no block can be made of them.
 fn has_files_of_notes(notes: &Notes) -> Result<bool, NotesRefusal> {
-    Ok(has_old_notes(notes)? || !files_that_no_list_names(notes)?.is_empty())
+    let old_notes = file_text(&notes.workspace, &notes_file()?);
+    let has_old_ones = !matches!(old_notes, Err(Refusal::NoSuchFile { .. }));
+    Ok(has_old_ones || !files_that_no_list_names(notes)?.is_empty())
 }
 
 /// Opens the notes where no window has done that yet, for a command that is to put a block there. It has nothing to do for
