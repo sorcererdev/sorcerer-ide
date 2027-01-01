@@ -30,7 +30,8 @@ pub struct SetRoleRequest {
 ///
 /// What is told, one `BlocksChanged` with the block in full, is put in line under the documents' lock. It waits there for
 /// `tell`, which the caller calls next. The role that the block has already changes nothing and tells nothing. A number that
-/// the document does not have is refused as `NoSuchBlock`.
+/// the document does not have is refused as `NoSuchBlock`. So is an away block that a save forgot, as no undo can show it
+/// any more: a caller that tells of an agent's end has nothing to tell there.
 pub fn set_role(documents: &Documents, request: &SetRoleRequest) -> Result<(), DocumentsRefusal> {
     documents.held.change(&request.document, |held| {
         with_the_role(documents, held, request)

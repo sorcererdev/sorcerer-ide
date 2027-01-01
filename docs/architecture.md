@@ -794,8 +794,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   - **`set_role`** gives a block another role and changes no text. It is no step, as a state is a fact: no undo has an agent go
     on that has ended. It tells of the block in full. A block that is away gets its role too, and nobody is told: the undo
     shows a question that was answered meanwhile as answered.
-  - A block that takes the place of others by `add_block` has the role of the first of them, and each part of a divided
-    block has the role of the whole.
+  - A block that takes the place of others by `add_block` has the role of the first of them that has one, and each part of a
+    divided block has the role of the whole.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
   changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
   what is to be told in one line, while it holds the documents' lock, and the line has the order in which
