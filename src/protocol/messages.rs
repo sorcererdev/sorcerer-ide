@@ -523,6 +523,9 @@ pub struct WireBlock {
     /// Left out for a block that no agent brought.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brought: Option<Box<WireBrought>>,
+    /// Left out for a block of the code buffer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<Box<WireRole>>,
 }
 
 /// Who brought a block and why, where that was an agent:
@@ -536,6 +539,39 @@ pub struct WireBrought {
     pub task: Option<u64>,
     /// In the agent's words: one line of at most 120 characters.
     pub why: String,
+}
+
+/// What a block is in a document for work with agents. A note is `{"kind":"note","depth":0}`, and a question below it that an
+/// agent could not answer is
+/// `{"kind":"question","depth":1,"state":"failed","at":1798571100,"why":"claude ended with no answer","place":{"file":"src/a.rs","lines":[35,37]}}`.
+///
+/// The kind and the state are words, as the `state` of a block is, so a window reads a list that has one from a newer core.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireRole {
+    /// `note`, `question`, `task`, `answer` or `code`.
+    pub kind: String,
+    /// How deep the block is below others: 0 for one that is below none.
+    pub depth: usize,
+    /// `open`, `at_work`, `done` or `failed`, for a question and a task only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    /// When that state began, in whole seconds since the start of 1970, UTC. Not for `open`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
+    /// What went wrong, for a person to read. For `failed` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// Left out where it was asked at no code, and for a kind that is not asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<WirePlaceAsked>,
+}
+
+/// Where in the code something was asked, as the file was then: `{"file":"src/a.rs","lines":[35,37]}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WirePlaceAsked {
+    pub file: String,
+    /// The first and the last line, counted from 1.
+    pub lines: (usize, usize),
 }
 
 /// A document: its name and its blocks, top first.

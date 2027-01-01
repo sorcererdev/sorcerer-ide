@@ -151,6 +151,18 @@ is a finding. One thread in `src/main.rs` tells the windows (`wait_for_told`, th
 change of the list that moves the cursor to other text, takes a key or opens anything is a finding."""
 
 [[rule]]
+id = "a-role-is-a-fact-on-the-block"
+text = """
+What a block is in a document for work with agents (`Role`: a note, a question, a task, an answer or code), its depth, and
+how far a question or a task is, are facts on the block. Code that reads one of them from a text or a file's name, writes one
+into a text, or keeps one in a second place is a finding. So is a command that asks for the name of the document where it
+means the role of a block. Nesting is the order of the list and the depth: a block that names the one it is under is a finding.
+`make_block` makes a block with a role as a step (`Step::Made`), which one undo takes back. `set_role` is no step: code of it
+that begins, closes or forgets a group of the history is a finding, and so is one by which an undo or a redo gives a block
+another role. It reaches a block that is away too, and tells nobody of that one. What was at work when the core ended is open
+in the next one (`after_a_restart`), as no program of an agent outlives its core."""
+
+[[rule]]
 id = "only-a-person-reviews"
 text = """
 `review` keeps for each file its hunks: runs of lines that agents wrote and no person typed in or accepted, with the

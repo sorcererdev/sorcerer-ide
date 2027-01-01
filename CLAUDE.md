@@ -80,6 +80,12 @@ short form.
   redo pass over a group that turns nothing. No agent is told of a block whose file Git ignores, or whose rules cannot be
   told. One thread in `src/main.rs` tells the windows (`wait_for_told`, then `pass_told_on`), as no window asked for the
   change. There it moves no cursor and takes no key: the header says who and why, and the status row says it once.
+- **A role is a fact on the block.** What a block is in a document for work with agents (a note, a question, a task, an answer,
+  code), its depth and how far a question is (`Role`) are on the block and in the store and the messages, in no text and in no
+  second place. A command asks the block for it, and never the name of the document. A block of the code buffer has none.
+  `make_block` makes a block with a role, and that is a step that one undo takes back. `set_role` gives it another: that is no
+  step, so no undo has an agent go on that has ended. It reaches a block that is away too, and tells nobody of that one. What
+  was at work when the core ended is open in the next one (`after_a_restart`).
 - **Only a person reviews.** `review` keeps for each file its hunks: the lines that agents wrote and no person typed in
   or accepted, with the reviewed lines they stand for. Each change goes through them once, in order
   (`follow_changes`), by the rule of its author. An undo and the disk review nothing. The review's lock is taken before

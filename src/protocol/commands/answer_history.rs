@@ -154,7 +154,7 @@ fn how_text(came: CameToBe) -> &'static str {
 }
 
 /// A time before 1970 counts as the start of it.
-fn in_seconds(at: SystemTime) -> u64 {
+pub(super) fn in_seconds(at: SystemTime) -> u64 {
     at.duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
 }

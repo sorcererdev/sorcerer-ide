@@ -1005,6 +1005,12 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   `blocks_changed` that came of an agent's call has the agent's name in `by`. The reply to an undo or a redo of an agent's
   step names in `went` the blocks that it hid. Each of the three is left out where there is nothing to say, so an older
   window reads on, and a newer one takes its absence for nothing.
+- **A role on the wire.** A block with a role has `role`, in each list and in each reading. A note is
+  `{"kind":"note","depth":0}`, and a question that was answered is `{"kind":"question","depth":1,"state":"done",
+  "at":1798571100,"place":{"file":"src/a.rs","lines":[35,37]}}`, with `why` where it failed. Times are in whole seconds since
+  1970. What there is nothing to say of is left out, and the whole `role` of a block of the code buffer. The kinds and the
+  states are words, so a window reads on where a newer core has one more. No request makes a block with a role or gives it
+  another yet.
 - **Deleting on the wire.** `definition_at` names a byte of a block as a typed edit does, and its reply has the
   definition around it or `null`:
   `{"file":…,"node":{…},"name":"now","word":"fn","lines":[35,37],"lines_hash":"…"}`. When the file

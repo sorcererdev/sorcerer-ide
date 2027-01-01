@@ -6,15 +6,18 @@ use std::time::{Duration, Instant};
 
 use sorcerer_ide::agents::main::{Agents, TestPrograms};
 use sorcerer_ide::definitions::main::Definitions;
+use sorcerer_ide::documents::commands::add_block::AddBlockRequest;
 use sorcerer_ide::documents::commands::add_blocks::{AddBlocksRequest, AddedOrNot, add_blocks};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::make_block::{MakeBlockRequest, make_block};
 use sorcerer_ide::documents::commands::remove_blocks::{
     RemoveBlocksRequest, RemovedOrNot, remove_blocks,
 };
+use sorcerer_ide::documents::commands::set_role::{SetRoleRequest, set_role};
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::{
     AgentNamed, BlockChange, BlockEdit, BlockNumber, DocumentEvent, DocumentName, DocumentsRefusal,
-    FindingNumber, Place,
+    FindingNumber, Place, Role,
 };
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
@@ -36,7 +39,7 @@ use sorcerer_ide::review::commands::follow_changes::follow_changes as review_the
 use sorcerer_ide::review::main::Review;
 use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
-use sorcerer_ide::workspace::{Author, ChangeNumber, Event};
+use sorcerer_ide::workspace::{Author, ChangeNumber, Event, FilePath};
 
 use super::definitions_over::definitions_over;
 use super::document_core::{block_to_add, first_agent};
@@ -180,6 +183,28 @@ impl WatchedCore {
             at: None,
             place: WirePlace::Bottom,
         }
+    }
+
+    /// Makes the whole file of version A a block of `main` with `role`. No request on the wire does that yet.
+    pub fn make_version_a(&self, role: Role) {
+        let add = AddBlockRequest {
+            document: DocumentName::main(),
+            file: FilePath::new(A_PATH).unwrap(),
+            node: None,
+            at: None,
+            place: Place::Bottom,
+        };
+        make_block(&self.documents, &MakeBlockRequest { add, role }).unwrap();
+    }
+
+    /// Gives a block of `main` another role. The caller passes on what is told.
+    pub fn set_role(&self, block: u64, role: Role) {
+        let request = SetRoleRequest {
+            document: DocumentName::main(),
+            block: BlockNumber(block),
+            role,
+        };
+        set_role(&self.documents, &request).unwrap();
     }
 
     /// An agent shows the whole of `file` at the bottom of `main`, as its tool does. Nothing passes that on yet.

@@ -29,9 +29,9 @@ use crate::documents::queries::document_text::document_text;
 use crate::documents::queries::nodes_to_add::{NodeToAdd, nodes_to_add};
 use crate::documents::queries::place_in_block::PlaceInBlockRequest;
 use crate::documents::{
-    BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought, ByteInFile,
-    CursorOfAWindow, DocumentName, DocumentNow, DocumentsRefusal, FindingNumber, GroupNumber,
-    InGroup, Place, WindowNumber,
+    AskingState, BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought,
+    ByteInFile, CursorOfAWindow, DocumentName, DocumentNow, DocumentsRefusal, FindingNumber,
+    GroupNumber, InGroup, Place, Role, RoleKind, WindowNumber,
 };
 use crate::history::queries::place_now::HistoryPlace;
 use crate::kernel::hash::Hash;
@@ -42,7 +42,7 @@ use crate::notes::commands::give_at_code::give_at_code;
 use crate::notes::commands::give_line::{GiveLineRequest, give_line};
 use crate::notes::commands::open_notes::open_notes;
 use crate::protocol::commands::answer_history::{
-    bring_a_version_back, lines_of_a_version, versions_of,
+    bring_a_version_back, in_seconds, lines_of_a_version, versions_of,
 };
 use crate::protocol::commands::pass_told_on::pass_told_on;
 use crate::protocol::commands::push_tasks::{push_tasks, wire_task};
@@ -52,9 +52,9 @@ use crate::protocol::messages::{
     Answer, Reply, Request, WireAgent, WireAsked, WireBeside, WireBlock, WireBlockChange,
     WireBlockEdit, WireBrought, WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument,
     WireEdit, WireEntry, WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk,
-    WireMade, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WireRefusal,
-    WireReviewGroup, WireReviewRow, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile,
-    WireSession, WireUnsaved, WireWhat,
+    WireMade, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WirePlaceAsked,
+    WireRefusal, WireReviewGroup, WireReviewRow, WireRole, WireRowIs, WireRowRefused, WireRowSeen,
+    WireSavedFile, WireSession, WireUnsaved, WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -1256,6 +1256,7 @@ pub(super) fn wire_block(protocol: &Protocol, block: BlockNow) -> WireBlock {
         brought: block
             .brought
             .map(|brought| Box::new(wire_brought(protocol, &brought))),
+        role: block.role.map(|role| Box::new(wire_role(role))),
     }
 }
 
@@ -1270,6 +1271,40 @@ fn wire_brought(protocol: &Protocol, brought: &Brought) -> WireBrought {
             .map(|task| task.number.0),
         why: brought.why.as_str().to_string(),
     }
+}
+
+fn wire_role(role: Role) -> WireRole {
+    let (kind, asking) = match role.kind {
+        RoleKind::Note => ("note", None),
+        RoleKind::Question(asking) => ("question", Some(asking)),
+        RoleKind::Task(asking) => ("task", Some(asking)),
+        RoleKind::Answer => ("answer", None),
+        RoleKind::Code => ("code", None),
+    };
+    let (state, place) = asking.map(|it| (it.state, it.place)).unzip();
+    let (state, at, why) = state.map_or((None, None, None), wire_asking_state);
+    WireRole {
+        kind: kind.to_string(),
+        depth: role.depth,
+        state,
+        at,
+        why,
+        place: place.flatten().map(|place| WirePlaceAsked {
+            file: place.file.to_string(),
+            lines: place.lines,
+        }),
+    }
+}
+
+/// The state's name on the wire, when it began, and for a failed one what went wrong.
+fn wire_asking_state(state: AskingState) -> (Option<String>, Option<u64>, Option<String>) {
+    let (name, at, why) = match state {
+        AskingState::Open => ("open", None, None),
+        AskingState::AtWork { since } => ("at_work", Some(since), None),
+        AskingState::Done { at } => ("done", Some(at), None),
+        AskingState::Failed { at, why } => ("failed", Some(at), Some(why)),
+    };
+    (Some(name.to_string()), at.map(in_seconds), why)
 }
 
 /// The state's name on the wire, and for an unreadable block the refusal's text.

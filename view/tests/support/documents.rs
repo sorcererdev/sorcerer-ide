@@ -58,6 +58,7 @@ pub fn block(number: u64, text: &str) -> WireBlock {
         to_review: vec![],
         taken_out: vec![],
         brought: None,
+        role: None,
     }
 }
 

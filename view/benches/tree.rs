@@ -104,6 +104,7 @@ fn document() -> WireDocument {
         to_review: vec![],
         taken_out: vec![],
         brought: None,
+        role: None,
     };
     WireDocument {
         name: "main".to_string(),

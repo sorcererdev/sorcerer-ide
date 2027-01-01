@@ -49,6 +49,7 @@ fn block(file: &str, text: &str) -> WireBlock {
         to_review: vec![],
         taken_out: vec![],
         brought: None,
+        role: None,
     }
 }
 

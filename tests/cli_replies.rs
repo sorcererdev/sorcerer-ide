@@ -560,6 +560,7 @@ fn block(number: u64, state: &str) -> WireBlock {
         to_review: vec![],
         taken_out: vec![],
         brought: None,
+        role: None,
     }
 }
 

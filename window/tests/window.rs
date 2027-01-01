@@ -236,6 +236,7 @@ fn two_blocks() -> Input {
         to_review: vec![],
         taken_out: vec![],
         brought: None,
+        role: None,
     };
     let document = WireDocument {
         name: "main".to_string(),
