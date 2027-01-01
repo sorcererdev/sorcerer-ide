@@ -1,5 +1,6 @@
 //! Why the notes feature refused a request.
 
+use crate::documents::DocumentsRefusal;
 use crate::tasks::TasksRefusal;
 use crate::workspace::Refusal;
 
@@ -8,6 +9,8 @@ use crate::workspace::Refusal;
 pub enum NotesRefusal {
     /// The files of the notes could not be made, read or written, for this reason.
     Workspace(Refusal),
+    /// The document of the notes could not be changed, for this reason.
+    Documents(DocumentsRefusal),
     /// No task was given, for this reason.
     Tasks(TasksRefusal),
     /// The line is not in the notes.
@@ -25,6 +28,7 @@ impl NotesRefusal {
     pub fn text(&self) -> String {
         match self {
             NotesRefusal::Workspace(refusal) => refusal.text(),
+            NotesRefusal::Documents(refusal) => refusal.text(),
             NotesRefusal::Tasks(refusal) => refusal.text(),
             NotesRefusal::NotTheNotes => "only a line of the notes can be given".to_string(),
             NotesRefusal::PlainLine => "this line is a note, and no question or task".to_string(),
@@ -45,5 +49,11 @@ impl From<Refusal> for NotesRefusal {
 impl From<TasksRefusal> for NotesRefusal {
     fn from(refusal: TasksRefusal) -> NotesRefusal {
         NotesRefusal::Tasks(refusal)
+    }
+}
+
+impl From<DocumentsRefusal> for NotesRefusal {
+    fn from(refusal: DocumentsRefusal) -> NotesRefusal {
+        NotesRefusal::Documents(refusal)
     }
 }

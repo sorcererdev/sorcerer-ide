@@ -1114,6 +1114,7 @@ fn tasks_refusal(refusal: TasksRefusal) -> Refused {
 fn notes_refusal(refusal: NotesRefusal) -> Refused {
     let reason = match refusal {
         NotesRefusal::Workspace(refusal) => return wire_refusal(refusal),
+        NotesRefusal::Documents(refusal) => return documents_refusal(refusal),
         NotesRefusal::Tasks(refusal) => return tasks_refusal(refusal),
         NotesRefusal::NotTheNotes => "not_the_notes",
         NotesRefusal::PlainLine => "plain_line",

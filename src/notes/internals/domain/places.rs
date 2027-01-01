@@ -2,7 +2,13 @@
 
 use crate::kernel::note_line::NOTES_FILE;
 
+use crate::documents::{DocumentName, DocumentsRefusal};
 use crate::workspace::{FilePath, Refusal};
+
+/// The document that shows the notes.
+pub fn notes_document() -> Result<DocumentName, DocumentsRefusal> {
+    DocumentName::new("notes")
+}
 
 /// The file of the notes, from the root of the repository.
 pub fn notes_file() -> Result<FilePath, Refusal> {

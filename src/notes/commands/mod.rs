@@ -4,6 +4,7 @@
 // spellbook:region files-of-a-folder (from src/notes/commands/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod give_at_code;
 pub mod give_line;
+pub mod open_blocks;
 pub mod open_notes;
 pub mod write_ends;
 // spellbook:end files-of-a-folder
