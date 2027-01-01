@@ -33,6 +33,7 @@ pub mod register;
 pub mod review_panel;
 pub mod review_rows;
 pub mod review_step;
+pub mod role_header;
 pub mod scroll;
 pub mod searching;
 pub mod shown_document;

@@ -219,7 +219,11 @@ impl View {
 
     /// The view with the times in it as `local_time` has them. Without this they are UTC.
     pub fn with_local_time(self, local_time: LocalTime) -> View {
-        View { local_time, ..self }
+        View {
+            local_time,
+            document: self.document.with_local_time(local_time),
+            ..self
+        }
     }
 
     /// Takes one input. A reply from the core changes the copy and the status, and moves the

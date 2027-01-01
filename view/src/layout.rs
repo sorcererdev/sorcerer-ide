@@ -15,7 +15,9 @@ use crate::color::colors::{Color, Colors, Span};
 use crate::effect::ColorsOwed;
 use crate::frame::{Row, Run};
 use crate::input::Colored;
+use crate::local_time::LocalTime;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
+use crate::role_header::role_text;
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
 use crate::selections::position::Position;
@@ -51,6 +53,8 @@ pub struct DocumentLayout {
     /// The columns of the window that the lines are broken for. `None` until it has told them: each line then has one
     /// row.
     columns: Option<usize>,
+    /// By which a header tells when something was asked or answered.
+    time: LocalTime,
 }
 
 impl DocumentLayout {
@@ -69,23 +73,30 @@ impl DocumentLayout {
             .iter()
             .map(|block| previous.still_in_force(block, blocks, arrival))
             .collect();
-        let (sought, columns) = (previous.sought, previous.columns);
+        let (sought, columns, time) = (previous.sought, previous.columns, previous.time);
         let mut previous: Vec<Option<BlockLayout>> =
             previous.blocks.into_iter().map(Some).collect();
         let laid_out = blocks.iter().zip(still_in_force).map(|(block, still)| {
             let first_line = first_line_of(block, blocks);
-            match take_the_layout_of(&mut previous, block) {
-                Some(old) if old.still_fits(block, first_line) => old.with_the_header_of(block),
+            let layout = match take_the_layout_of(&mut previous, block) {
+                Some(old) if old.still_fits(block, first_line) => old,
                 old => BlockLayout::of(block, first_line, old, still, colors)
                     .in_columns(columns, block)
                     .with_the_matches_of(sought.as_ref(), block),
-            }
+            };
+            layout.with_the_header_of(block, time)
         });
         DocumentLayout {
             blocks: laid_out.collect(),
             sought,
             columns,
+            time,
         }
+    }
+
+    /// This with the times in the headers as `time` has them, from the next text on. Without it they are UTC.
+    pub(crate) fn with_local_time(self, time: LocalTime) -> DocumentLayout {
+        DocumentLayout { time, ..self }
     }
 
     /// This with the matches of `sought` found in the text of `blocks`, the copy it was made from. Where it is
@@ -101,6 +112,7 @@ impl DocumentLayout {
                 .collect(),
             sought,
             columns: self.columns,
+            time: self.time,
         }
     }
 
@@ -114,6 +126,7 @@ impl DocumentLayout {
                 .collect(),
             sought: self.sought,
             columns: Some(columns),
+            time: self.time,
         }
     }
 
@@ -315,7 +328,7 @@ impl BlockLayout {
         if !is_up_to_date(block) {
             return BlockLayout {
                 from: LaidOutFrom::of(block),
-                header: header_text(block),
+                header: String::new(),
                 line_starts: LineStarts::default(),
                 level: level_before.unwrap_or_else(|| Level::of("", &hidden, &block.file)),
                 hidden,
@@ -329,7 +342,7 @@ impl BlockLayout {
             .unwrap_or_else(|| HiddenIndent::of(&block.text, first_line, hidden_before));
         BlockLayout {
             from: LaidOutFrom::of(block),
-            header: header_text(block),
+            header: String::new(),
             line_starts: LineStarts::of(&block.text),
             level: still
                 .level
@@ -360,9 +373,9 @@ impl BlockLayout {
     }
 
     /// This under the header of `block`, whose text this still lays out.
-    fn with_the_header_of(self, block: &WireBlock) -> BlockLayout {
+    fn with_the_header_of(self, block: &WireBlock, time: LocalTime) -> BlockLayout {
         BlockLayout {
-            header: header_text(block),
+            header: header_text(block, time),
             ..self
         }
     }
@@ -583,16 +596,18 @@ fn fit(spans: &[Span], text: &str) -> bool {
 }
 
 /// `src/platform/adapters/fixed_clock.rs  lines 1-38`, then `  unsaved` when it is, and why the text is not
-/// that of the file, such as `  lost` or `  unreadable: <reason>`, when it is not. After that comes its label.
-fn header_text(block: &WireBlock) -> String {
+/// that of the file, such as `  lost` or `  unreadable: <reason>`, when it is not. After that comes its label. A block with a
+/// role has that in place of its file and lines (see `role_text`).
+fn header_text(block: &WireBlock, time: LocalTime) -> String {
     let unsaved = if block.unsaved { "  unsaved" } else { "" };
     let out_of_date = why_out_of_date(block).map_or_else(String::new, |why| {
         format!("  {}{}", why.header_text(), label_text(block))
     });
-    format!(
-        "{}  lines {}-{}{unsaved}{out_of_date}",
-        block.file, block.lines.0, block.lines.1
-    )
+    let what = match &block.role {
+        Some(role) => role_text(role, time),
+        None => format!("{}  lines {}-{}", block.file, block.lines.0, block.lines.1),
+    };
+    format!("{what}{unsaved}{out_of_date}")
 }
 
 /// What a header tells a block by that may have no text to tell it by: two spaces, its kind and its first line,

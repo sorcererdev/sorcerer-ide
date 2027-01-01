@@ -21,7 +21,8 @@ pub enum Row {
     Gap,
     /// The row above a block: `src/platform/adapters/fixed_clock.rs  lines 1-38`, with `  unsaved`
     /// and then `  lost` or `  unreadable: <reason>` added when they hold. After either of those comes what
-    /// the block is, such as `  function_item fn now(&self) -> SystemTime {`, unless it is a whole file.
+    /// the block is, such as `  function_item fn now(&self) -> SystemTime {`, unless it is a whole file. A block with a role,
+    /// as in the notes, begins with that in place of its file: `● question  answered 12-31 15:31`.
     Header {
         text: String,
         /// Which agent brought the block and why, to stand two blanks behind the text: `task 1: reads the time`. It ends

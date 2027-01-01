@@ -12,6 +12,7 @@ use crate::frame::{Cursor, CursorShape, Row};
 use crate::input::{Colored, Pointer};
 use crate::kept_blocks::KeptBlocks;
 use crate::layout::{Arrival, DocumentLayout};
+use crate::local_time::LocalTime;
 use crate::scroll::Scroll;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
@@ -56,6 +57,14 @@ pub(crate) struct RowSeen {
 }
 
 impl ShownDocument {
+    /// This with the times in the headers as `time` has them. It is said before any text comes.
+    pub(crate) fn with_local_time(self, time: LocalTime) -> ShownDocument {
+        ShownDocument {
+            layout: self.layout.with_local_time(time),
+            ..self
+        }
+    }
+
     /// Changes the text as `reply` says, lays out again what is not as it was, and pulls the window
     /// back to where the rows now allow.
     pub(crate) fn take_reply(&mut self, reply: &Reply, kept: &KeptBlocks, colors: &dyn Colors) {

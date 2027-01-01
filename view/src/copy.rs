@@ -606,6 +606,7 @@ fn text_kept(held: &WireBlock, given: &WireBlock) -> WireBlock {
         state: given.state.clone(),
         reason: given.reason.clone(),
         unsaved: given.unsaved,
+        role: given.role.clone(),
         ..held.clone()
     }
 }
@@ -615,6 +616,7 @@ fn labeled_as(held: &WireBlock, given: &WireBlock) -> WireBlock {
     WireBlock {
         kind: given.kind.clone(),
         first_line: given.first_line.clone(),
+        role: given.role.clone(),
         ..held.clone()
     }
 }
