@@ -408,7 +408,7 @@ Only the first line of a new text is indented for you: give every later line the
 Delete a node with `delete_node`, by the id you read. `delete_file` and `rename_file` act on the disk at once.
 When a call is refused, do what the refusal says.
 A change, or a new file, is not on the disk until `save_file`. Save before you run anything that reads the file, and before you change it with another tool.
-The person reads code in a buffer of blocks. `blocks` lists it, `add_blocks` shows them code there with a few words that say why, and `remove_blocks` takes blocks out: do that only when you are asked to. None of the three changes a file.
+The person reads code in a buffer of blocks, and `blocks` lists it. `add_blocks` shows them code there with a few words that say why, and `remove_blocks` takes blocks out. They are at work there: do either only when you are asked to. None of the three changes a file.
 Paths are given from the repository's root.";
     let descriptions = [
         "Find definitions or files anywhere in the repository by a few letters of their name. Gives the node id of each definition, for `read_node`.",
