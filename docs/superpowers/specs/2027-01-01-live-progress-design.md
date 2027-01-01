@@ -1,6 +1,6 @@
 # Live progress
 
-2027-01-01. Status: **a draft, to be approved**. The look was chosen from a moving picture of three: the header that glows.
+2027-01-01. Status: **approved on 2027-01-01**. The look was chosen from a moving picture of three: the header that glows.
 It is built after `2027-01-01-flat-notes-design.md`.
 
 ## 1. Why

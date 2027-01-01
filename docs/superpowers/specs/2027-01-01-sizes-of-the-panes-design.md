@@ -1,6 +1,6 @@
 # Sizes of the panes
 
-2027-01-01. Status: **a draft, to be approved**. It rests on neither of the two other designs of this day.
+2027-01-01. Status: **approved on 2027-01-01**. It rests on neither of the two other designs of this day.
 
 ## 1. Why
 
