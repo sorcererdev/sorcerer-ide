@@ -24,14 +24,16 @@
 #   vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `SessionNumber`;
 #   `documents`' names its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`,
 #   `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `SessionNumber`, `TextEdit`, `TimeOfTheVersion` and
-#   `WholeLines`; `definitions`' names its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal`, `TextAndDefinitions` and
+#   `WholeLines`, and `agents`' `ConversationId`; `definitions`' names its `FileMark`, `FilePath`, `ListedDefinition`,
+#   `Refusal`, `TextAndDefinitions` and
 #   `ToGit`;
 #   `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
 #   `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 #   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
 #   `BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names `documents`'
-#   `Asking`, `AskingState`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`, `PlaceAsked`,
-#   `Role`, `RoleKind` and `ShownOrAway`, `workspace`'s `FilePath`, `FolderPath` and `Refusal`, and `tasks`' `TasksRefusal`;
+#   `Asking`, `AskingState`, `Begins`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`, `PlaceAsked`,
+#   `Role`, `RoleKind` and `ShownOrAway`, `agents`' `ConversationId`, `workspace`'s `FilePath`, `FolderPath` and `Refusal`, and
+#   `tasks`' `TasksRefusal`;
 #   `history`'s names
 #   `workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange`, `Refusal` and `SessionNumber`, `documents`'
 #   `DocumentsRefusal`, and `agents`' `WhoItIs`).

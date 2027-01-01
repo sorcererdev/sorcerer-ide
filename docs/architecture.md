@@ -90,18 +90,22 @@ depends on `adapters/` except `main.rs`, so there is no cycle to make.
   of a session, which `workspace` records as an author and so must own; `documents`' domain names
   `workspace`'s `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`, `FileText`, `LastChange`,
   `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `TextEdit`, `TimeOfTheVersion` and `WholeLines`, since a
-  block is a node of one of its files, follows its changes and is found again in it; `definitions`' names its `FileMark`,
+  block is a node of one of its files, follows its changes and is found again in it, and `agents`' `ConversationId`, as a
+  question that is done says in which one it was answered; `definitions`' names its `FileMark`,
   `FilePath`, `ListedDefinition`, `Refusal` and `TextAndDefinitions`, since its list is made of them; `review`'s names its
   `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`,
   since its hunks follow the same changes and are listed by definition, and `documents`' `DocumentsRefusal`, as a reject
   may be refused there; `tasks`' names `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and
   `WhyFailed`, since a task is what a program of theirs works on, `documents`' `DocumentsRefusal` and `PlaceInFile`, the
-  place that it was given at, and `workspace`'s `SessionNumber` and `short_id`; `history`'s names `workspace`'s `Author`,
+  place that it was given at, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names the blocks and the roles of
+  `documents`, and `agents`' `ConversationId`, since the order of the blocks says from which one a question goes on;
+  `history`'s names `workspace`'s `Author`,
   `ChangeNumber`, `Event`, `FilePath`, `LastChange` and `SessionNumber`, since it folds the events into changes, its
   `Refusal` and `documents`' `DocumentsRefusal`, as a place that is asked about may be refused there, and
   `agents`' `WhoItIs`, the agent that made one. `spellbook check` does not see this
   exception.) Its functions
   take values and return values, so it is tested without doubles.
+
 - **`ports/`** are traits that speak only in domain and kernel types. A port is named for what
   the feature needs (`DocumentStore`), not for the technology behind it (`SqliteDocuments`).
   Every port is `Send + Sync`, since the core shares it across threads.
@@ -208,17 +212,20 @@ queries, only types and functions. Its design is in
 `agents` has one port, the programs that it starts, and uses the clock
 and the random bytes, and `documents` has
 one, its store. `agents` rests on `workspace` for `SessionNumber` and `documents` rests on it for
-the files, and for the `SessionNumber` of an agent that brought a block; `definitions` rests on `workspace` alone, for the
+the files, and for the `SessionNumber` of an agent that brought a block, and on `agents` for the `ConversationId` of a question
+that is done; `definitions` rests on `workspace` alone, for the
 files it lists, and has one port, the threads it reads
 them on; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests on `documents`, for the place that a
 task is given at, on `agents`, for the program and its session, and on `workspace` for `SessionNumber` and `short_id`,
-and has no port of its own but the clock; `notes` rests on `tasks`, on `documents`, for the blocks and their roles, and
-on `workspace`, for their files, and has no port; `history` rests on `workspace`, for the events, the held files and what Git
+and has no port of its own but the clock; `notes` rests on `tasks`, on `documents`, for the blocks and their roles, on
+`agents`, for `ConversationId` and `WhyFailed`, and on `workspace`, for their files, and has no port; `history` rests on
+`workspace`, for the events, the held files and what Git
 ignores, on `agents`, for who a session is, and on `documents`, for the place in the file that a cursor in a block is at. It
 has four ports: the store of the versions, the versions read back, the names that the store has the definitions of a text
 by, and the person whose commits the folder would make.
 `protocol` rests on `agents`, `definitions`, `documents`, `history`, `notes`,
 `review`, `tasks` and `workspace`, and `tool_server` on `agents`, `definitions`, `documents` and `workspace`.
+
 
 - A feature may call the commands and queries of the features it rests on. Calls go down, never
   sideways and never upward.
@@ -611,6 +618,11 @@ Where spellbook falls short of a rule, the fix goes into spellbook, not into a s
     hooks. It has the program read the person's own settings only: a settings file of the repository can name a command
     to run, and an agent could write one. So the instruction tells the agent to read the repository's `CLAUDE.md` or
     `AGENTS.md` with its tools. Its error stream goes nowhere.
+  - One that goes on from an earlier conversation has `--resume` with its id and `--fork-session`, and an id of its own as any
+    other, so the earlier one stays as it was. Which tools it has is said anew. Where that conversation is gone the program
+    ends before the first line that every other run has (`system`, `init`), and that is how the core knows it
+    (`NotTakenUp`): the words of the program may change. Its bridge was started all the same, so the ticket is used up.
+
   - It has the person's environment, with `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1`, so that an `@path` in what it is told
     reads no file, and without three variables that would change what it may do (`NOT_PASSED_ON`). A key such as
     `ANTHROPIC_API_KEY` is passed on, and the program uses it before the login: that is the person's own choice.
@@ -967,9 +979,12 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   number, file, lines, what the node is found by, which is kind, first line, hash and ranks, who brought the block
   and why, where that was an agent, and its role, where it has one (`json_role.rs`). It holds no
   text of a file beyond that first line, no undo groups and no session of an agent, as another run gives its number to
-  another. That is the format 4. One of format 3, in which each question that is done has its time, one of format 2, which
-  has no role, and one of format 1, which has nobody who brought a block either, are read too. A question or a task that was
+  another. That is the format 6, in which a question that is done has its conversation and one that goes on from what stands
+  above it says so. The older formats are read too: in 5 a block can be folded, in 3 and 4 each question that is done has its
+  time, 2 has no role, and 1 has nobody who brought a block either. A conversation that is not a UUID makes the store one that
+  cannot be read, as it becomes an argument of a program. A question or a task that was
   at work is open in the next core, as no program of an agent outlives its core (`after_a_restart`).
+
   - **When.** Every command that may change the list, a label or a hash ends with `keep_documents`, with the
     documents' lock free. It writes a temporary file, syncs it and renames it over the store, and does nothing
     when only lines moved. A hash or a rank that alone is another is written once the block's file has nothing
@@ -1260,8 +1275,10 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   `push_tasks` after each news. A new `watch` has the list pushed only when there are tasks, so a window begins each
   connection with none. Whoever reads the list and pushes it holds the lock of `protocol` that `tell_to_review` takes, so
   the last list told is never an older one.
-- **Nothing private is told.** The ticket, the conversation and what the program says of a fault are in no message, no log and
-  no file. Why a task failed is one of six texts of the core's own, such as `not logged in: run claude in a terminal`.
+- **Nothing private is told.** The ticket and what the program says of a fault are in no message, no log and no file. The
+  conversation is in no message and no log, and in one file: the store of the documents, in the Git folder. Why a task failed is
+  one of seven texts of the core's own, such as `not logged in: run claude in a terminal`.
+
 - **An agent that has lost the core ends.** The core cannot stop a program when it is killed, by whatever signal. So the
   bridge that was given the ticket asks the program that started it to end (`ParentProgram`, the end signal) whenever the
   bridge ends for another reason than that its input was closed: the core is gone or was never there, or it closed the
@@ -1296,6 +1313,17 @@ The rules behind it are in [the design](superpowers/specs/2026-12-31-buffer-of-b
 - **`give_block`** gives a question or a task to an agent, through `give_task`, with what stands above it in the notes, the
   nearest first, 8 KiB at most. The role then says that an agent is at work, and since when, and the text is as it was. One at
   work, one that is done and an empty one are refused; one that failed can be given again.
+- **What is made on an exchange goes on from it.** `make_here` says on the block whether it was made on a question, a task or an
+  answer (`Begins::FromAbove`), or on a note or in the code (`Begins::Anew`). When such a block is given, the order of the list
+  says what it goes on from: the nearest question or task above it that is as deep, under the same block, done, and has a
+  conversation (`goes_on_from`). So a move or a block that was taken out is taken into account, and no block names another. One
+  that is at work, failed or is open is passed over, and nobody waits. The agent goes on in a copy of that conversation, so two
+  can go on from one answer at the same time, and one that fails leaves the earlier one as it was. It is told the notes from
+  that block on, as they are now, 8 KiB at most, and so hears of an answer that the person changed.
+- **A conversation can be gone**, as `claude` deletes old ones. `write_answers` then forgets the task and gives the block again at
+  once, as one that begins anew, with all that stands above it (`give_anew`). The block says all along that an agent is at work.
+  As the second one goes on from nothing it cannot be refused for that, so there is never a third. Where the second cannot
+  start, as with 4 tasks at work, the block has failed and says why. One that the person stopped is open and is not given again.
 - **`ask_from_code`** gives what a person asks for in the code, through `give_task`, and has it stand at the end of the notes, with
   where it was asked in its role. Where there are no notes it makes none, and the answer is with the task alone. What was given
   at no code has no place. The block came by itself and is no step: an undo in the notes is about what was done there.

@@ -16,17 +16,20 @@ short form.
   ports, adapters, commands, queries or platform. (`agents`' domain names `workspace`'s
   `SessionNumber`, and `documents`' its `Author`, `ChangeMade`, `ChangeNumber`, `EdgesKept`, `FilePath`,
   `FileText`, `LastChange`, `NodeFound`, `NodeMark`, `NodeSought`, `Refusal`, `SessionNumber`, `TextEdit`,
-  `TimeOfTheVersion` and `WholeLines`, and `definitions`' its `FileMark`, `FilePath`, `ListedDefinition`, `Refusal`,
+  `TimeOfTheVersion` and `WholeLines`, and `agents`' `ConversationId`, and `definitions`' its `FileMark`, `FilePath`,
+  `ListedDefinition`, `Refusal`,
   `TextAndDefinitions` and `ToGit`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`,
   `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`, and `tasks`'
   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
   `BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`, and `notes`'
-  `documents`' `Asking`, `AskingState`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`, `PlaceAsked`,
-  `Role`, `RoleKind` and `ShownOrAway`, `workspace`'s `FilePath`, `FolderPath` and `Refusal`, and `tasks`' `TasksRefusal`, and
+  `documents`' `Asking`, `AskingState`, `Begins`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`,
+  `PlaceAsked`, `Role`, `RoleKind` and `ShownOrAway`, `agents`' `ConversationId`, `workspace`'s `FilePath`, `FolderPath` and
+  `Refusal`, and `tasks`' `TasksRefusal`, and
   `history`'s
   `workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange`, `Refusal` and `SessionNumber`, `documents`'
   `DocumentsRefusal`, and `agents`' `WhoItIs`;
   `spellbook check` does not see this exception.)
+
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
 - **Only a `main.rs` names an adapter.** Commands and queries depend on port traits; the
@@ -127,6 +130,13 @@ short form.
   block below. It is no step, and the end of a question that was taken out waits until an undo shows it. `notes` has one lock,
   which is taken before all others, and no state.
   A question's ticket has only the tools that read, `blocks` and `add_blocks`, and the core refuses its session every other.
+- **What is made on an exchange goes on from it, in a copy.** A question or a task that is made on a question, a task or an
+  answer says so on its block (`Begins::FromAbove`). Given, it goes on from the nearest one above it that is as deep, under the
+  same block and done (`goes_on_from`), and is told the notes from there on. No block names another, and nobody waits for one
+  that is at work. An earlier conversation never changes, as the agent goes on in a copy. Where it is gone (`NotTakenUp`, which
+  the missing first line of the program says and not its words) the task is forgotten and the block is given again, once, with
+  all that stands above it (`give_anew`). A conversation is in the store of the documents and on the command line of a program,
+  and in no message, log or other file; what the store says is one is a UUID, or the store is not read.
 
 - **What is done to the files is kept for good, in order, and nobody is named for text they did not write.** `history`
   folds the events of `workspace` into changes (`follow_changes`): a person's typing is one at the save, or when an agent
