@@ -24,6 +24,7 @@ pub mod searching;
 pub mod starting;
 pub mod taken_out;
 pub mod the_view;
+pub mod waiting_for_the_core;
 pub mod whole_file;
 // spellbook:end view-files-of-a-folder
 // spellbook:region view-folders-of-a-folder (from view/src/view/*/mod.rs; edit .sorcerer/spellbook/regions.toml, not this block)

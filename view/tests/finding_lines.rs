@@ -7,7 +7,7 @@ use sorcerer_ide::protocol::messages::{Answer, Request, WireFound, WireWhat};
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
-use support::by_hand::{answered, refused};
+use support::by_hand::{answered, lasts_long, refused};
 use support::found_list::{
     assert_closed, choices, chosen, first_head, first_lines, found_rows, line, list_read, marked,
     request_to_add, row_of_a_line, rows, said, texts,
@@ -258,7 +258,9 @@ fn more_rows_than_were_given_are_said() {
 fn no_line_has_it() {
     let mut view = view_that_asks_for("n");
     view.take(found_rows(Vec::new(), false));
-    assert_eq!(said(&view).as_deref(), Some("reading the repository"));
+    assert_eq!(said(&view), None);
+    lasts_long(&mut view);
+    assert_eq!(said(&view).as_deref(), Some("✦ reading the repository"));
 
     view.take(list_read(WireWhat::Definitions));
     assert_eq!(view.next_request(), Some(find("n")));

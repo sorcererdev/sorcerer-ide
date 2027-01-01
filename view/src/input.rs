@@ -3,6 +3,7 @@
 use sorcerer_ide::protocol::messages::Message;
 
 use crate::color::colors::Span;
+use crate::core_wait::CoreWait;
 use crate::keys::key::KeyPress;
 use crate::keys::lookup::KeysWait;
 
@@ -43,6 +44,9 @@ pub enum Input {
     /// All the stars are to go one step on, as the window has it at a steady pace. It is no key: nothing
     /// that has begun ends. Where no star is in sight it changes nothing that is seen.
     StarsMoveOn,
+    /// This has lasted 250 ms, and the view still had it among its `View::core_waits`. Until then nothing is said of a
+    /// wait. One that is over by now changes nothing. It is no key: nothing that has begun ends.
+    CoreWaitedFor(CoreWait),
     /// The core has closed the connection. Nothing that was asked for on it is answered any more.
     LinkClosed,
     /// There is another connection, which watches the same document. What comes from the core next is that

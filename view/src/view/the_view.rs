@@ -14,6 +14,7 @@ use crate::actions::run::{
 use crate::changes::{Changes, Record};
 use crate::color::colors::Colors;
 use crate::composition::{Composition, PressWould};
+use crate::core_wait::Waits;
 use crate::cursor_told::CursorTold;
 use crate::effect::Effect;
 use crate::exchange::{Exchange, InLine};
@@ -114,6 +115,8 @@ pub struct View {
     pub(super) start_keys: Vec<StartKey>,
     /// How often the stars have moved on.
     pub(super) star_step: u32,
+    /// What is waited for of the core, and which of it has lasted long.
+    pub(super) waits: Waits,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pub(super) pointed: Option<Pointed>,
     /// The composition that is open: text drawn at the cursor and not yet typed.
@@ -192,6 +195,7 @@ impl View {
             colors,
             start_keys: start_keys(&mapping),
             star_step: 0,
+            waits: Waits::default(),
             keys: KeyState::at_the_start(mapping).in_the_buffer(to_show.buffer()),
             to_show,
             left_to_the_other: None,
@@ -297,6 +301,7 @@ impl View {
             Input::AMomentPassed => self.read_what_waited_a_moment(),
             Input::BecameActive => self.have_the_disk_looked_at(),
             Input::StarsMoveOn => self.move_the_stars_on(),
+            Input::CoreWaitedFor(wait) => self.take_a_long_wait(wait),
             Input::LinkClosed => self.take_the_close_of_the_link(),
             Input::LinkOpened => self.open_again(),
             Input::Composing(text) => self.take_the_composing(text),
@@ -400,6 +405,14 @@ impl View {
     /// until its reply has been taken, this gives `None`. What the repository has of the prompt's line is asked for behind all
     /// else, and by the line as it is then. So is what is in the folders and files that are open in the tree.
     pub fn next_request(&mut self) -> Option<Request> {
+        let request = self.request_to_send();
+        if request.is_some() {
+            self.waits.a_request_was_sent();
+        }
+        request
+    }
+
+    fn request_to_send(&mut self) -> Option<Request> {
         if !self.has_opened() {
             return self.opening.next_request();
         }
@@ -574,6 +587,7 @@ impl View {
             cursor: self.cursor().filter(|_| !self.has_the_tree_open()),
             status: status.text,
             status_star: status.star,
+            star_in_the_margin: self.waits_long_for_an_answer(),
             stars_are: Star::at_step(self.star_step),
             keys: self.listed_keys.clone(),
             key_rows: self.key_rows(),

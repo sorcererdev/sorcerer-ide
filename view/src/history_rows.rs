@@ -9,6 +9,7 @@ use crate::choosing::last_part;
 use crate::frame::{PanelRow, PanelRowIs};
 use crate::local_time::LocalTime;
 use crate::review_rows::count_text;
+use crate::star::STAR;
 
 /// How many columns a tab of the code takes in a row. A row has no stops for one to go to.
 const TAB: &str = "    ";
@@ -145,5 +146,14 @@ pub(crate) fn row_that_says(text: &str) -> PanelRow {
         text: format!("      {text}"),
         is: PanelRowIs::SameLine,
         star: None,
+    }
+}
+
+/// The row below a version whose lines are still to come, once that takes long: a star and nothing else.
+pub(crate) fn row_that_waits() -> PanelRow {
+    let row = row_that_says(STAR);
+    PanelRow {
+        star: row.text.find(STAR),
+        ..row
     }
 }

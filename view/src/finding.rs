@@ -9,7 +9,9 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::choosing::shown_around;
 use crate::columns::{Cut, cut_at_the_end, cut_in_the_middle};
+use crate::core_wait::Waited;
 use crate::frame::{Choice, ChoiceIs, Choices};
+use crate::star::STAR;
 
 /// The most columns of a name in the list. One that is longer is cut there, with dots behind it, so that what follows it
 /// stays in sight.
@@ -22,7 +24,7 @@ const NAME_COLUMNS_BEFORE_A_LINE: usize = 24;
 /// end.
 const PATH_COLUMNS: usize = 40;
 
-/// Shown until the core has read the repository once.
+/// Shown behind a star while the core reads the repository for the first time, once that takes long.
 const READING: &str = "reading the repository";
 
 /// Shown below the 200 lines that the core gives at most, where it has found more.
@@ -226,31 +228,38 @@ impl Finding {
     }
 
     /// What the window shows of the list: the rows around the chosen one, and below them what there is to say, which is
-    /// `said` or what the list says of itself.
-    pub(crate) fn choices(&self, said: Option<String>) -> Choices {
-        let said = said.or(self.notice().map(str::to_string));
+    /// `said` or what the list says of itself. It has `waited` so for the core to have read the repository.
+    pub(crate) fn choices(&self, said: Option<String>, waited: Waited) -> Choices {
+        let said = said.map(Choice::that_says);
         Choices {
             label: self.label().to_string(),
             rows: self
                 .rows_around_the_chosen()
                 .into_iter()
-                .chain(said.map(Choice::that_says))
+                .chain(said.or_else(|| self.notice(waited)))
                 .collect(),
         }
     }
 
-    /// That the repository is still read. Of lines also that there are more than these, or that no line has the text.
-    fn notice(&self) -> Option<&'static str> {
-        if self.repository == Repository::IsStillRead {
-            return Some(READING);
+    /// That the repository is still read, once that was waited for long. Of lines also that there are more than these, or that
+    /// no line has the text.
+    fn notice(&self, waited: Waited) -> Option<Choice> {
+        if self.waits_for_the_repository() {
+            return (waited == Waited::Long).then(row_of_the_reading);
         }
         let looked_for = self.rows_are_of.as_ref()?;
         let is_of_a_text = self.what == WireWhat::Lines && !looked_for.line.is_empty();
-        match self.rest {
-            Rest::LeftOut if is_of_a_text => Some(MORE_LINES),
-            Rest::Nothing if is_of_a_text && self.rows.is_empty() => Some(NO_LINE),
-            _ => None,
-        }
+        let text = match self.rest {
+            Rest::LeftOut if is_of_a_text => MORE_LINES,
+            Rest::Nothing if is_of_a_text && self.rows.is_empty() => NO_LINE,
+            _ => return None,
+        };
+        Some(Choice::that_says(text.to_string()))
+    }
+
+    /// Whether the core had not read the whole repository yet as it gave the rows. It tells once it has.
+    pub(crate) fn waits_for_the_repository(&self) -> bool {
+        self.repository == Repository::IsStillRead
     }
 
     fn label(&self) -> &'static str {
@@ -272,6 +281,14 @@ impl Finding {
         let rows = shown.zip(&rows);
         rows.map(|(place, row)| row.choice(widths, ChoiceIs::for_a_row(place, self.chosen)))
             .collect()
+    }
+}
+
+/// `✦ reading the repository`.
+fn row_of_the_reading() -> Choice {
+    Choice {
+        star: Some(0),
+        ..Choice::that_says(format!("{STAR} {READING}"))
     }
 }
 

@@ -4,6 +4,7 @@
 use sorcerer_ide::protocol::messages::Request;
 
 use crate::actions::action::{Action, PaneAction};
+use crate::core_wait::CoreWait;
 use crate::effect::Effect;
 use crate::exchange::InLine;
 use crate::frame::Frame;
@@ -332,6 +333,18 @@ impl Buffers {
 
     fn is_wanted(&self, buffer: Buffer) -> bool {
         buffer == Buffer::Code || self.notes_are_wanted
+    }
+
+    /// What each view waits for of its core, for the window to time. Each goes back to the view of its buffer.
+    pub fn core_waits(&self) -> Vec<(Buffer, CoreWait)> {
+        let wanted = [Buffer::Code, Buffer::Notes].into_iter();
+        let wanted = wanted.filter(|buffer| self.is_wanted(*buffer));
+        let views = wanted.filter_map(|buffer| Some((buffer, self.view_of(buffer)?)));
+        let waits = views.flat_map(|(buffer, view)| {
+            let waits = view.core_waits().into_iter();
+            waits.map(move |wait| (buffer, wait))
+        });
+        waits.collect()
     }
 
     /// Whether one of the views wants [`Input::AMomentPassed`] in a moment.

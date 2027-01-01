@@ -4,22 +4,29 @@
 use std::collections::VecDeque;
 
 use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireHistory};
+use unicode_width::UnicodeWidthStr;
 
 use crate::actions::action::RowStep;
 use crate::columns::cut_to_fit;
+use crate::core_wait::Waited;
 use crate::frame::{Panel, PanelRow, PanelRowIs};
 use crate::history_rows::{
-    VersionRow, now_text, row_that_says, rows_of, rows_of_the_lines, title_text,
+    VersionRow, now_text, row_that_says, row_that_waits, rows_of, rows_of_the_lines, title_text,
 };
 use crate::local_time::LocalTime;
 use crate::scroll::Scroll;
+use crate::star::STAR;
 
 /// How many versions are asked for at first. `j` on the last one asks for ten times as many.
 const VERSIONS_AT_FIRST: usize = 100;
 /// The core gives no more than these.
 const MOST_VERSIONS: usize = 1_000;
 
-const READING: &str = "reading…";
+/// The title until the first answer has come, and before the reason where the core did not do what was asked for.
+const TITLE: &str = "history";
+
+/// What stands behind the title while the versions take long.
+const STAR_BEHIND: &str = "  ✦";
 
 /// Shown when the core answers with something else than was asked for, which it never does.
 const NO_ANSWER_ABOUT_THE_HISTORY: &str = "the core did not say what the versions are";
@@ -36,6 +43,10 @@ pub(crate) struct HistoryPanel {
     local_time: LocalTime,
     /// What the core is to say before the next step is taken.
     awaited: Option<Awaited>,
+    /// How often something was asked for, by which the window knows one wait from the next.
+    questions: u64,
+    /// How long what is awaited has been waited for.
+    waited: Waited,
     /// What was pressed meanwhile, the oldest first.
     steps: VecDeque<HistoryStep>,
     read: Option<VersionsRead>,
@@ -114,26 +125,31 @@ struct VersionsRead {
 struct OpenVersion {
     row: usize,
     id: String,
-    /// What stands below its row: its lines, or that they are read, or why there are none.
+    /// What stands below its row: its lines, or why there are none. Until they come it is nothing, and a star once that
+    /// takes long.
     below: Vec<PanelRow>,
 }
 
 impl HistoryPanel {
     /// The panel of what is at `place`, of which nothing is read yet.
     pub(crate) fn opening(place: PlaceInTheCode, local_time: LocalTime) -> HistoryPanel {
-        HistoryPanel {
+        let mut panel = HistoryPanel {
             place,
             local_time,
-            awaited: Some(Awaited::Versions {
-                most: VERSIONS_AT_FIRST,
-            }),
+            awaited: None,
+            questions: 0,
+            waited: Waited::NotLong,
             steps: VecDeque::new(),
             read: None,
             why_not: None,
             cursor: 0,
             open: None,
             scroll: Scroll::default(),
-        }
+        };
+        panel.ask_for(Awaited::Versions {
+            most: VERSIONS_AT_FIRST,
+        });
+        panel
     }
 
     // --- What the core is asked, and what it says ---
@@ -150,6 +166,26 @@ impl HistoryPanel {
 
     pub(crate) fn has_something_due(&self) -> bool {
         self.awaited.is_some()
+    }
+
+    /// Has the core asked for this. It is another question than all before it, and has not waited yet.
+    fn ask_for(&mut self, awaited: Awaited) {
+        self.awaited = Some(awaited);
+        self.questions += 1;
+        self.waited = Waited::NotLong;
+    }
+
+    /// The number of the question whose answer is awaited.
+    pub(crate) fn question_awaited(&self) -> Option<u64> {
+        self.awaited.as_ref().map(|_| self.questions)
+    }
+
+    /// What is awaited takes long. A star says so: behind the title for the versions, and below an open one for its lines.
+    pub(crate) fn say_that_it_waits(&mut self) {
+        self.waited = Waited::Long;
+        if matches!(self.awaited, Some(Awaited::Lines { .. })) {
+            self.show_below_the_open_one(vec![row_that_waits()]);
+        }
     }
 
     /// Takes the answer, and then the steps that waited for it.
@@ -239,7 +275,7 @@ impl HistoryPanel {
                 self.place = place;
                 self.why_not = None;
                 let most = self.read.as_ref().map(|read| read.most);
-                self.awaited = Some(Awaited::Versions {
+                self.ask_for(Awaited::Versions {
                     most: most.unwrap_or(VERSIONS_AT_FIRST),
                 });
             }
@@ -268,7 +304,7 @@ impl HistoryPanel {
         };
         if read.more && read.most < MOST_VERSIONS {
             let most = (read.most * 10).min(MOST_VERSIONS);
-            self.awaited = Some(Awaited::Versions { most });
+            self.ask_for(Awaited::Versions { most });
             self.steps.push_front(HistoryStep::Row(RowStep::Down));
         }
     }
@@ -294,11 +330,11 @@ impl HistoryPanel {
         let is_closed_now = closed.is_some_and(|open| open.row == self.cursor);
         let id = self.version_at_the_cursor().map(|row| row.id.clone());
         if let Some(id) = id.filter(|_| !is_closed_now) {
-            self.awaited = Some(Awaited::Lines { id: id.clone() });
+            self.ask_for(Awaited::Lines { id: id.clone() });
             self.open = Some(OpenVersion {
                 row: self.cursor,
                 id,
-                below: vec![row_that_says(READING)],
+                below: Vec::new(),
             });
         }
         self.keep_the_cursor_at(height);
@@ -464,9 +500,10 @@ impl HistoryPanel {
         let rows: Vec<PanelRow> = rows.collect();
         let cursor = at.saturating_sub(first);
         let has_one = cursor < rows.len() && !self.rows().is_empty();
+        let (title, title_star) = self.title_with_its_star(columns);
         Panel {
-            title: cut_to(&self.title(), columns),
-            title_star: None,
+            title,
+            title_star,
             cursor: has_one.then_some(cursor),
             rows,
         }
@@ -474,15 +511,33 @@ impl HistoryPanel {
 
     fn title(&self) -> String {
         match (&self.why_not, &self.read) {
-            (Some(why), _) => format!("history: {why}"),
+            (Some(why), _) => format!("{TITLE}: {why}"),
             (None, Some(read)) if !self.is_read_anew_from_nothing() => read.title.clone(),
-            (None, _) => format!("history: {READING}"),
+            (None, _) => TITLE.to_string(),
         }
+    }
+
+    /// The title cut to so many `columns`, and the byte where its star stands. It has one behind it once the versions take
+    /// long, and that is in sight in a narrow window too: `history  ✦`.
+    fn title_with_its_star(&self, columns: Option<usize>) -> (String, Option<usize>) {
+        let waits_long = self.awaits_versions() && self.waited == Waited::Long;
+        if !waits_long {
+            return (cut_to(&self.title(), columns), None);
+        }
+        let for_the_title = columns.map(|columns| columns.saturating_sub(STAR_BEHIND.width()));
+        let title = cut_to(&self.title(), for_the_title);
+        let text = format!("{title}{STAR_BEHIND}");
+        let star = text.rfind(STAR);
+        (text, star)
     }
 
     /// Whether the last answer had no version and another one is awaited. Its reason may not hold any more.
     fn is_read_anew_from_nothing(&self) -> bool {
-        matches!(self.awaited, Some(Awaited::Versions { .. })) && self.rows().is_empty()
+        self.awaits_versions() && self.rows().is_empty()
+    }
+
+    fn awaits_versions(&self) -> bool {
+        matches!(self.awaited, Some(Awaited::Versions { .. }))
     }
 
     fn row_of(&self, line: &Line) -> PanelRow {

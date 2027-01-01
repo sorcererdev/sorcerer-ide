@@ -87,11 +87,12 @@ fn space_h_shows_the_versions_of_the_definition_at_the_cursor() {
 // --- Opening and closing ---
 
 #[test]
-fn it_opens_at_once_and_says_that_it_reads() {
+fn it_opens_at_once_and_says_nothing_of_the_wait() {
     let mut view = view_of_one();
     press(&mut view, "j space h");
 
-    assert_eq!(panel(&view).title, "history: reading…");
+    assert_eq!(panel(&view).title, "history");
+    assert_eq!(panel(&view).title_star, None);
     assert_eq!(view.frame().cursor, None);
     assert_eq!(view.frame().rows, []);
     let asked = view.next_request();
@@ -273,7 +274,7 @@ fn an_answer_for_another_opening_changes_nothing() {
 
     view.take(says(history_of(vec![version(1)])));
 
-    assert_eq!(panel(&view).title, "history: reading…");
+    assert_eq!(panel(&view).title, "history");
     let Some(Request::History { byte, .. }) = view.next_request() else {
         panic!("the second opening asks for its own versions");
     };
@@ -357,7 +358,7 @@ fn keys_pressed_ahead_of_the_answers_are_for_the_rows_that_come() {
 fn tab_shows_the_whole_text_with_what_changed_and_closes_the_row_before() {
     let mut view = view_with_versions(3);
     press(&mut view, "tab");
-    assert_eq!(rows(&view)[1], "reading…");
+    assert_eq!(rows(&view).len(), 3);
     view.next_request().unwrap();
     view.take(lines_of_a_version());
 
@@ -602,11 +603,11 @@ fn a_reason_goes_while_it_is_read_again() {
         press(&mut view, "space h");
         view.next_request();
         view.take(answer);
-        assert_ne!(panel(&view).title, "history: reading…");
+        assert_ne!(panel(&view).title, "history");
 
         press(&mut view, "g r");
 
-        assert_eq!(panel(&view).title, "history: reading…");
+        assert_eq!(panel(&view).title, "history");
         view.next_request();
         view.take(says(history_of(vec![version(1)])));
         assert_eq!(panel(&view).title, "history of one in a.rs: 1 version");

@@ -26,11 +26,12 @@ impl View {
         }
         self.drop_what_waits();
         self.set_prompt(Some(Prompt::to_find(what)));
+        self.waits.a_list_was_opened();
         self.exchange.have_the_core_look();
         Ran::GoesOn
     }
 
-    fn finding(&self) -> Option<&Finding> {
+    pub(super) fn finding(&self) -> Option<&Finding> {
         self.prompt()?.finding()
     }
 
@@ -161,7 +162,8 @@ impl View {
     /// What the window shows of the list while it is open.
     pub(super) fn choices_of_what_is_found(&self) -> Option<Choices> {
         let finding = self.finding()?;
-        Some(finding.choices(self.said_over_the_prompt()))
+        let waited = self.waited_for_the_repository();
+        Some(finding.choices(self.said_over_the_prompt(), waited))
     }
 }
 

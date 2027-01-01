@@ -57,6 +57,15 @@ pub fn answered(answer: Answer) -> Input {
     Input::FromCore(Message::Reply(Reply::Ok(answer)))
 }
 
+/// All that the view waits for of the core has lasted as long as the window times it. Something is waited for.
+pub fn lasts_long(view: &mut View) {
+    let waits = view.core_waits();
+    assert!(!waits.is_empty(), "nothing is waited for");
+    for wait in waits {
+        view.take(Input::CoreWaitedFor(wait));
+    }
+}
+
 /// What the core answers to an undo of group 1 that made `changes`, shows the blocks `shown` again, and leaves
 /// `stayed_away` out of the list.
 pub fn turned(changes: Vec<WireBlockChange>, shown: &[u64], stayed_away: &[u64]) -> Answer {

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::thread;
 use support::asked::edits_sent;
-use support::by_hand::{answered, change, refused, typed};
+use support::by_hand::{answered, change, lasts_long, refused, typed};
 use support::found_list::{
     assert_closed, choices, chosen, edits_asked, first_head, first_lines, found_rows, line,
     list_read, marked, node_of, request_to_add, row_of, row_of_a_line, rows, said, texts,
@@ -254,7 +254,9 @@ fn a_repository_that_is_still_read_says_so() {
         complete: false,
         more: false,
     }));
-    assert_eq!(said(&view).as_deref(), Some("reading the repository"));
+    assert_eq!(said(&view), None);
+    lasts_long(&mut view);
+    assert_eq!(said(&view).as_deref(), Some("✦ reading the repository"));
     assert_eq!(view.next_request(), None);
 
     view.take(list_read(WireWhat::Files));
@@ -600,7 +602,8 @@ fn enter_takes_no_row_while_the_repository_is_still_read() {
         assert_eq!(texts(&view), ["narrow  fn  src/b.rs"]);
         assert_nothing_is_chosen(&view);
         assert_eq!(line(&view).as_deref(), Some("now"));
-        assert_eq!(said(&view).as_deref(), Some("reading the repository"));
+        lasts_long(&mut view);
+        assert_eq!(said(&view).as_deref(), Some("✦ reading the repository"));
     }
 }
 

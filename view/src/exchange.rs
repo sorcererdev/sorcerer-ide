@@ -420,6 +420,11 @@ impl Exchange {
         self.awaited.is_some()
     }
 
+    /// The same without what the panel of the versions has asked for, as that says itself that it waits.
+    pub(crate) fn awaits_an_answer_but_for_a_panel(&self) -> bool {
+        self.awaits_an_answer() && !matches!(self.awaited, Some(Asked::History { .. }))
+    }
+
     /// An answer has come: what it is to. `None` when none was awaited.
     pub(crate) fn answered(&mut self) -> Option<Asked> {
         self.awaited.take()

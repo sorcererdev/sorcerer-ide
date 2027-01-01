@@ -73,6 +73,9 @@ pub struct Frame {
     pub status: String,
     /// The byte of `status` where the star of the tasks at work stands. `None` while there are none.
     pub status_star: Option<usize>,
+    /// Whether a star stands left of the status row, in the margin, where it moves no text: an answer of the core takes
+    /// long. It stands there beside an open prompt too.
+    pub star_in_the_margin: bool,
     /// How every star of the frame is drawn now.
     pub stars_are: Star,
     /// The whole list of keys while it is open, or the menu, for the window to show as much of as it has room
@@ -126,9 +129,11 @@ impl Frame {
         self.rows.iter().any(in_a_header)
             || in_the_panel
             || in_a_list
+            || self.star_in_the_margin
             || (is_the_status_seen && self.status_star.is_some())
             || self.start_page.as_ref().is_some_and(StartPage::has_stars)
     }
+
     /// The same in a pane that does not have the keys: no cursor is in it, and no header is marked as the one with it. No
     /// panel is open there.
     pub(crate) fn without_the_keys(mut self) -> Frame {
