@@ -31,6 +31,23 @@ fn window_of<'a>(
     (window, link, cx)
 }
 
+/// The same with the movement on, and with the window the active one.
+fn moving_window_in_front<'a>(
+    core: &TestCore,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<DocumentWindow>,
+    Arc<TestLink>,
+    &'a mut VisualTestContext,
+) {
+    let settled = core.settled_view(A_PATH);
+    let link = Arc::clone(&settled.link);
+    let (window, cx) = moving_window_of_20_rows(settled, cx);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    (window, link, cx)
+}
+
 fn wait(milliseconds: u64, cx: &mut VisualTestContext) {
     cx.executor()
         .advance_clock(Duration::from_millis(milliseconds));
@@ -125,11 +142,7 @@ fn nothing_is_painted_for_a_wait_but_its_star(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_star_turns_with_the_others(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();
-    let settled = core.settled_view(A_PATH);
-    let link = Arc::clone(&settled.link);
-    let (window, cx) = moving_window_of_20_rows(settled, cx);
-    cx.update(|window, _| window.activate_window());
-    cx.run_until_parked();
+    let (window, link, cx) = moving_window_in_front(&core, cx);
     cx.simulate_keystrokes("i");
     link.answers(Answers::WhenBrought);
     cx.simulate_keystrokes("x");
@@ -141,6 +154,26 @@ fn the_star_turns_with_the_others(cx: &mut TestAppContext) {
     let second = star(&window, cx).expect("the star is there");
 
     assert_ne!(second, first);
+}
+
+/// The view has the star, but the window has no room for it: there is nothing to move then.
+#[gpui::test]
+fn a_star_with_no_room_moves_nothing(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, link, cx) = moving_window_in_front(&core, cx);
+    link.answers(Answers::WhenBrought);
+    cx.simulate_keystrokes("space a");
+    cx.simulate_input(&"n".repeat(200));
+    wait(250, cx);
+    frames_until_it_rests(cx);
+    assert!(last_painted(&window, cx).frame.star_in_the_margin);
+    let paints = paints_asked(&window, cx);
+
+    for _ in 0..30 {
+        wait(100, cx);
+    }
+
+    assert_eq!(paints.get(), 0);
 }
 
 /// The line of the prompt is on the status row, and it stays where it is.

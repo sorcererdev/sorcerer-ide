@@ -115,7 +115,8 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// Whether a star is among what is shown, so that the window has something to move.
+    /// Whether a star is among what is shown, so that the window has something to move. That in the margin does not count, as
+    /// only the window knows whether there is room for it.
     pub fn has_a_star_in_sight(&self) -> bool {
         let in_a_header = |row: &Row| matches!(row, Row::Header { star: Some(_), .. });
         let in_the_panel = self.panel.as_ref().is_some_and(|panel| {
@@ -129,7 +130,6 @@ impl Frame {
         self.rows.iter().any(in_a_header)
             || in_the_panel
             || in_a_list
-            || self.star_in_the_margin
             || (is_the_status_seen && self.status_star.is_some())
             || self.start_page.as_ref().is_some_and(StartPage::has_stars)
     }

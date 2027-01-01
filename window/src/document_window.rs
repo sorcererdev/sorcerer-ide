@@ -270,8 +270,10 @@ impl DocumentWindow {
 
     /// Whether a star was in sight in the last frame, in any pane.
     pub(crate) fn has_painted_a_star(&self) -> bool {
-        let mut frames = self.painted.iter().map(|(_, painted)| &painted.frame);
-        frames.any(Frame::has_a_star_in_sight)
+        let mut painted = self.painted.iter().map(|(_, painted)| painted);
+        painted.any(|painted| {
+            painted.star_in_the_margin.is_some() || painted.frame.has_a_star_in_sight()
+        })
     }
 
     /// What moves in `pane`, as it was painted last.

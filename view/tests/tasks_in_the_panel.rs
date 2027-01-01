@@ -663,7 +663,12 @@ fn what_begins_a_line_closes_the_panel_first() {
 
 /// The desk after a task was given for `now`, whose agent changed it, with the panel open.
 fn desk_with_a_task_at_work() -> Desk {
-    let mut desk = Desk::on_version_a().at(IN_NOW);
+    with_a_task_at_work(Desk::on_version_a())
+}
+
+/// `desk`, which is on version A, after the same.
+fn with_a_task_at_work(desk: Desk) -> Desk {
+    let mut desk = desk.at(IN_NOW);
     desk.press("space t g o enter");
     // The first session of the core, whose changes `agent_replaces` makes.
     assert_eq!(desk.core.task_agents.connects(0), SessionNumber::FIRST);
@@ -676,7 +681,10 @@ fn desk_with_a_task_at_work() -> Desk {
 
 #[test]
 fn a_task_from_its_instruction_to_its_end() {
-    let mut desk = desk_with_a_task_at_work();
+    let desk = Desk::on_version_a();
+    // A program that ends at once can be `stopped` before anybody is told that it is `stopping`.
+    desk.core.task_agents.programs.run_on_when_stopped();
+    let mut desk = with_a_task_at_work(desk);
     let shows = |view: &View, text: &str| read(view)[1].contains(text);
     assert!(
         read(&desk.view)[2].contains("fn now"),

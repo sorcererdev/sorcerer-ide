@@ -5,7 +5,7 @@
 /// with `u u` pressed, the answer to the first undo is request 7 and that to the second is request 8.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoreWait {
-    /// The answer to the request that was sent last. That for the versions of a definition is not among them, as the panel
+    /// The answer to the request that was sent last. That for the versions of a definition is not among them while the panel
     /// waits for it.
     Answer { request: u64 },
     /// What the panel of the versions has asked for last, from the question on, sent or not.
@@ -27,7 +27,7 @@ pub(crate) enum Waited {
 pub(crate) struct Waits {
     /// How many requests were sent, the watching of the document by each link among them.
     requests: u64,
-    /// How often a list was opened that finds something in the repository.
+    /// How often a list was opened that finds something in the repository, or had another core to wait for.
     lists: u64,
     /// Those that the window gave back. One that is over can be among them still, and nobody asks for it again.
     long: Vec<CoreWait>,
@@ -40,6 +40,12 @@ impl Waits {
 
     pub(crate) fn a_list_was_opened(&mut self) {
         self.lists += 1;
+    }
+
+    /// The document is asked for again, and an open list waits for what may be another core.
+    pub(crate) fn the_link_was_opened_again(&mut self) {
+        self.a_request_was_sent();
+        self.a_list_was_opened();
     }
 
     /// That for the answer to the request that was sent last.

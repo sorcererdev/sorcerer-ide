@@ -199,9 +199,9 @@ A document is a list of blocks, and each is one node of a file, or a whole file.
 - `space a` finds a definition anywhere in the repository by a few of its letters: `n o w` lists `FixedClock::now`. A
   space begins another word, which can also be of the file's path: `now clock`. The best 50 are listed, 10 at a time.
   `ctrl-n` or the down arrow and `ctrl-p` or the up arrow choose a row, and `enter` shows it below the block that the
-  cursor is in, with the cursor in it. While the list says `reading the repository`, no row is chosen until you choose
-  one. A definition that is shown already is gone to. One that holds blocks of the document takes
-  their place. `escape`, or `backspace` on an empty line, closes the list.
+  cursor is in, with the cursor in it. While the core still reads the repository, which the list says once that takes more
+  than 250 ms, no row is chosen until you choose one. A definition that is shown already is gone to. One that holds blocks
+  of the document takes their place. `escape`, or `backspace` on an empty line, closes the list.
 - `space f` opens a file in the same way, by a few letters of its path. Files that Git ignores, such as `.env`, are listed
   below all others and fainter. Those of an ignored folder with more than 1,000 files and folders in it, such as
   `target/`, are not: type the whole path of one, and it is the first row.

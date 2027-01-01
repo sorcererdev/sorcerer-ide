@@ -25,11 +25,17 @@ impl View {
 
     fn wait_for_the_answer(&self) -> Option<CoreWait> {
         let is_awaited = if self.has_opened() {
-            self.exchange.awaits_an_answer_but_for_a_panel()
+            self.exchange.awaits_an_answer() && !self.the_panel_waits_for_it()
         } else {
             matches!(self.opening, Opening::Awaiting(_))
         };
         is_awaited.then(|| self.waits.for_the_answer())
+    }
+
+    /// Whether the answer is one for the panel of the versions, which says itself that it waits. Once that is closed nobody
+    /// reads the answer, but the next request goes out behind it: a letter that is typed then waits for it too.
+    fn the_panel_waits_for_it(&self) -> bool {
+        self.exchange.awaits_versions() && self.wait_for_the_versions().is_some()
     }
 
     fn wait_for_the_versions(&self) -> Option<CoreWait> {

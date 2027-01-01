@@ -47,12 +47,12 @@ fn a_slow_answer_has_the_star_in_the_margin_until_it_comes() {
     assert_eq!(view.core_waits(), []);
     view.next_request().expect("the edit is asked for");
     let before = view.frame();
-    assert!(!before.star_in_the_margin && !before.has_a_star_in_sight());
+    assert!(!before.star_in_the_margin);
 
     lasts_long(&mut view);
 
     let after = view.frame();
-    assert!(after.star_in_the_margin && after.has_a_star_in_sight());
+    assert!(after.star_in_the_margin);
     assert_eq!(after.status, before.status);
     assert_eq!(after.rows, before.rows);
 
@@ -128,7 +128,8 @@ fn a_core_that_is_gone_is_not_waited_for() {
 
     view.take(Input::LinkClosed);
     assert_eq!(view.core_waits(), []);
-    assert!(!view.frame().has_a_star_in_sight());
+    let frame = view.frame();
+    assert!(!frame.star_in_the_margin && !frame.has_a_star_in_sight());
 
     view.take(Input::LinkOpened);
     assert_ne!(the_wait(&view), first);
@@ -252,19 +253,38 @@ fn slow_lines_have_a_row_with_the_star_below_their_version() {
 }
 
 #[test]
-fn a_panel_that_was_closed_is_not_waited_for_and_the_next_waits_anew() {
+fn the_versions_of_a_closed_panel_are_not_those_that_the_next_one_waits_for() {
     let mut view = view_of_one();
     press(&mut view, "space h");
     view.next_request();
     let first = the_wait(&view);
     press(&mut view, "q");
-    assert_eq!(view.core_waits(), []);
 
     press(&mut view, "space h");
     assert_ne!(the_wait(&view), first);
     view.take(Input::CoreWaitedFor(first));
 
     assert_eq!(panel(&view).title, "history");
+}
+
+/// One request is in flight at a time, so what is typed waits for the versions that nobody reads any more.
+#[test]
+fn typing_behind_a_closed_panel_waits_for_its_answer() {
+    let mut view = view_of_one();
+    press(&mut view, "space h");
+    view.next_request().expect("the versions are asked for");
+    press(&mut view, "q i x");
+    assert_eq!(view.next_request(), None);
+    let wait = the_wait(&view);
+    assert!(matches!(wait, CoreWait::Answer { .. }), "{wait:?}");
+
+    lasts_long(&mut view);
+    assert!(view.frame().star_in_the_margin);
+
+    view.take(says(history_of(vec![version(1)])));
+    view.next_request().expect("the edit is asked for");
+    assert_ne!(the_wait(&view), wait);
+    assert!(!view.frame().star_in_the_margin);
 }
 
 // --- The first reading of the repository -----------------------------------------------------------
@@ -313,6 +333,21 @@ fn typing_does_not_begin_that_wait_again() {
 
     assert_eq!(said(&view), None);
     assert_eq!(view.core_waits(), []);
+}
+
+/// Another core reads the repository anew, and has its own 250 ms for it.
+#[test]
+fn another_core_has_its_own_time_to_read_the_repository() {
+    let mut view = view_that_finds_while_it_is_read();
+    let wait = the_wait(&view);
+    lasts_long(&mut view);
+    view.take(Input::LinkClosed);
+
+    view.take(Input::LinkOpened);
+    view.take(document(vec![block(1, ONE)]));
+
+    assert_eq!(said(&view), None);
+    assert_ne!(the_wait(&view), wait);
 }
 
 /// What an agent is at work on has nothing to do with what the core is asked.

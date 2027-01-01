@@ -2197,12 +2197,13 @@ for the view's tests); the core never names them.
   - **The wait for the core** (`messages.rs`, `follow_the_waits`). Most answers take milliseconds, and a sign that comes and
     goes at once is a flicker. So nothing is shown of a wait for 250 ms (`CORE_WAIT`). The view names what it waits for
     (`View::core_waits`, `core_wait.rs`): an answer, by the number of its request; the versions for the history, by the
-    opening and the question; and the first reading of the repository, by the opening of the list. The window times each
-    that it has not seen before and gives it back as `Input::CoreWaitedFor`. The timer of one that is over is dropped. Each
-    request has its own number, so one that goes out behind another has its own 250 ms. Then a star stands for the wait:
-    behind the title of the history or below its open version, before `reading the repository` in the search, and else in
-    the margin left of the status row, where it moves no text. There is none there where a long line of the prompt has its
-    letters in the margin.
+    opening and the question; and the first reading of the repository, by the opening of the list or of the link behind it.
+    The window times each that it has not seen before and gives it back as `Input::CoreWaitedFor`. The timer of one that is
+    over is dropped. Each request has its own number, so one that goes out behind another has its own 250 ms. Then a star
+    stands for the wait: behind the title of the history or below its open version, before `reading the repository` in the
+    search, and else in the margin left of the status row, where it moves no text. There it stands also for the answer to a
+    history that was closed, as what is typed waits for that. There is none there where a long line of the prompt has its
+    letters in the margin, and then no timer turns it.
   - **The wait for the menu** (`messages.rs`, `follow_the_keys`). After each input the window compares the wait
     that the view wants (`View::wait_wanted`) with the one it times. The same one goes on, so a pushed change does
     not begin it again. For another one the old timer is dropped, and after 250 ms the window gives the new one

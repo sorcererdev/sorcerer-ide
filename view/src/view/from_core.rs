@@ -94,7 +94,7 @@ impl View {
     pub(super) fn open_again(&mut self) {
         let to_show = self.to_show.clone();
         self.opening = Opening::Awaiting(Awaited::Document { to_show });
-        self.waits.a_request_was_sent();
+        self.waits.the_link_was_opened_again();
         self.cursor_told = CursorTold::default();
         self.have_the_core_find_again();
         self.tree.have_all_read();
