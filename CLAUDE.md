@@ -21,7 +21,8 @@ short form.
   `TextAndDefinitions` and `ToGit`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`,
   `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`, and `tasks`'
   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
-  `BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`, and `notes`'
+  `BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `EventsAnnounced`, `SessionNumber` and `short_id`, and
+  `notes`'
   `documents`' `Asking`, `AskingState`, `Begins`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`,
   `PlaceAsked`, `Role`, `RoleKind` and `ShownOrAway`, `agents`' `ConversationId`, `workspace`'s `FilePath`, `FolderPath` and
   `Refusal`, and `tasks`' `TasksRefusal`, and
@@ -29,6 +30,7 @@ short form.
   `workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange`, `Refusal` and `SessionNumber`, `documents`'
   `DocumentsRefusal`, and `agents`' `WhoItIs`;
   `spellbook check` does not see this exception.)
+
 
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
   feature needs, not the technology behind it.
@@ -131,6 +133,13 @@ short form.
   block below. It is no step, and the end of a question that was taken out waits until an undo shows it. `notes` has one lock,
   which is taken before all others, and no state.
   A question's ticket has only the tools that read, `blocks` and `add_blocks`, and the core refuses its session every other.
+
+- **What a task changed is code under its answer.** As `write_answers` writes the end of a task it asks `review` once what the
+  session changed (`changed_by`), keeps the number on the block (`Asking::changed`) and shows the code folded under the answer, or
+  under the task where there is none (`show_code_under`). That is no step. It moves no block that a cursor is in and folds
+  nothing over a cursor; a later task that changed the same lines has their block. The end is given only once all events
+  announced before it were followed (`note_the_ends`, `changes_were_followed`, `take_the_end`), and nobody waits for that.
+  Leaving the notes saves the notes alone (`save_notes`), and no code that they show.
 
 - **What is made on an exchange goes on from it, in a copy.** A question or a task that is made on a question, a task or an
   answer says so on its block (`Begins::FromAbove`). Given, it goes on from the nearest one above it that is as deep, under the

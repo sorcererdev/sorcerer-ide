@@ -46,7 +46,8 @@ vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `Ses
 `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
 `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
-`BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names
+`BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `EventsAnnounced`, `SessionNumber` and `short_id`;
+`notes`' names
 `documents`' `Asking`, `AskingState`, `Begins`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`,
 `PlaceAsked`, `Role`, `RoleKind` and `ShownOrAway`, `agents`' `ConversationId`, `workspace`'s `FilePath`, `FolderPath` and
 `Refusal`, and `tasks`' `TasksRefusal`;
@@ -233,6 +234,18 @@ only the tools that read, `blocks` and `add_blocks`, and the core refuses its se
 flags of the program alone is a finding, and so is a question that is sent as `give_task`, or what is given at no code. An older
 window reads the list of the tasks: one at no code has the empty file and the lines 0 and 0 there. One that asks with
 `open_notes` is refused."""
+
+[[rule]]
+id = "what-a-task-changed-is-under-its-answer"
+text = """
+As `write_answers` writes the end of a task, it asks `review` once what its session changed (`changed_by`), keeps the number on
+the block (`Asking::changed`) and shows the code under the answer, or under the task where there is none (`show_code_under`). An
+end is given only once all events announced before it were followed (`note_the_ends`, `changes_were_followed`, `take_the_end`):
+code that writes one sooner, that waits for it or that asks again and again is a finding. `changes_were_followed` is called
+after the events of a turn went through `follow_changes` of `review`, and never before. `show_code_under` is no step of the
+history. It moves no block that the cursor of a window is in, folds nothing over a cursor, and takes no shown block away:
+code that does one of these is a finding. Leaving the notes saves the notes (`save_notes`), and no source file with them. In the
+text a new file is accepted or rejected only where blocks show all of it, and a reject, which deletes it, asks first."""
 
 [[rule]]
 id = "the-history-is-kept-for-good"
