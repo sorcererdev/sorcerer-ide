@@ -32,8 +32,8 @@ use sorcerer_ide::documents::commands::undo::undo;
 use sorcerer_ide::documents::main::{Documents, TestStore};
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    Asking, AskingState, Begins, BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought,
-    DocumentEvent, DocumentName, DocumentsRefusal, Fold, InGroup, Place, PlaceAsked, Role,
+    Asking, AskingState, Begins, BlockNow, BlockNumber, BlockState, BlockTextEdit, BlocksInside,
+    Brought, DocumentEvent, DocumentName, DocumentsRefusal, Fold, InGroup, Place, PlaceAsked, Role,
     RoleKind, Why,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
@@ -148,7 +148,16 @@ impl Core {
             place: Place::Bottom,
         };
         let made_by = MadeBy::ThePerson;
-        make_block(&self.documents, &MakeBlockRequest { add, role, made_by }).unwrap();
+        make_block(
+            &self.documents,
+            &MakeBlockRequest {
+                add,
+                role,
+                made_by,
+                inside: BlocksInside::GoAway,
+            },
+        )
+        .unwrap();
     }
 
     fn set_role(&self, block: u64, role: Role) {

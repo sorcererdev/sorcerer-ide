@@ -12,7 +12,7 @@ pub mod queries;
 pub use commands::add_blocks::MOST_BLOCKS_IN_A_CALL;
 
 pub use commands::remove_blocks::RemovedOrNot;
-pub use internals::domain::adding::ByteInFile;
+pub use internals::domain::adding::{BlocksInside, ByteInFile};
 pub use internals::domain::block::{BlockNow, BlockNumber, BlockState};
 pub use internals::domain::block_change::{BlockChange, BlockEdit};
 pub use internals::domain::block_text_edit::BlockTextEdit;

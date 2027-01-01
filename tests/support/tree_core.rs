@@ -7,8 +7,8 @@ use sorcerer_ide::documents::commands::lay_out_blocks::{
 use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use sorcerer_ide::documents::queries::every_block::every_block;
 use sorcerer_ide::documents::{
-    BlockListed, BlockNumber, Direction, DocumentEvent, DocumentName, DocumentsRefusal, Fold,
-    Place, Role, RoleKind, ShownOrAway,
+    BlockListed, BlockNumber, BlocksInside, Direction, DocumentEvent, DocumentName,
+    DocumentsRefusal, Fold, Place, Role, RoleKind, ShownOrAway,
 };
 use sorcerer_ide::kernel::nesting::Nesting;
 use std::collections::BTreeMap;
@@ -130,7 +130,12 @@ impl TreeCore {
             place,
         };
         let role = a_note(0);
-        let request = MakeBlockRequest { add, role, made_by };
+        let request = MakeBlockRequest {
+            add,
+            role,
+            made_by,
+            inside: BlocksInside::GoAway,
+        };
         make_block(&self.core.documents, &request).map(|_| ())
     }
 

@@ -6,6 +6,7 @@ pub mod ask_from_code;
 pub mod give_block;
 pub mod make_here;
 pub mod open_blocks;
+pub mod put_code;
 pub mod save_notes;
 pub mod write_answers;
 // spellbook:end files-of-a-folder

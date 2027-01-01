@@ -2,6 +2,7 @@
 //! history.
 
 use crate::documents::commands::add_block::{AddBlockRequest, Added, add_with};
+use crate::documents::internals::domain::adding::BlocksInside;
 use crate::documents::internals::domain::block::{Block, BlockNumber};
 use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
@@ -15,6 +16,8 @@ pub struct MakeBlockRequest {
     /// Its depth is that of the place, where that says one (see `Place::LastUnder`).
     pub role: Role,
     pub made_by: MadeBy,
+    /// What becomes of the blocks that show a part of the lines.
+    pub inside: BlocksInside,
 }
 
 /// How a block comes to be made.
@@ -36,14 +39,18 @@ pub enum MadeBy {
 /// With a note as block 1, a question made below it is block 2. Two lines are typed in it as another step. The first undo
 /// takes the lines back, and the second takes block 2 out.
 ///
-/// Where a block shows the lines already, that one is given as it is, with the role that it has, and there is no step.
+/// Where a block shows the lines already, that one is given as it is, with the role that it has, and there is no step. Where
+/// blocks show a part of them, `inside` says whether those make way or the lines are refused as `BlockOverlaps`.
 pub fn make_block(
     documents: &Documents,
     request: &MakeBlockRequest,
 ) -> Result<Added, DocumentsRefusal> {
-    add_with(documents, &request.add, |document, block| {
-        made_with(document, block, request)
-    })
+    add_with(
+        documents,
+        &request.add,
+        request.inside,
+        |document, block| made_with(document, block, request),
+    )
 }
 
 /// The document, in which `block` is new, with the role on that block and a step that made it.

@@ -3,7 +3,7 @@
 use crate::documents::commands::add_block::AddBlockRequest;
 use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use crate::documents::{
-    Asking, AskingState, Begins, BlockNumber, Place, PlaceAsked, Role, RoleKind,
+    Asking, AskingState, Begins, BlockNumber, BlocksInside, Place, PlaceAsked, Role, RoleKind,
 };
 use crate::notes::commands::open_blocks::{make_file, open_where_nobody_has};
 use crate::notes::commands::write_answers::write_each_answer;
@@ -53,7 +53,12 @@ fn make_its_block(notes: &Notes, task: &Task) -> Result<BlockNumber, NotesRefusa
     };
     let role = its_role(task);
     let made_by = MadeBy::Itself;
-    let request = MakeBlockRequest { add, role, made_by };
+    let request = MakeBlockRequest {
+        add,
+        role,
+        made_by,
+        inside: BlocksInside::GoAway,
+    };
     Ok(make_block(&notes.documents, &request)?.block.number)
 }
 

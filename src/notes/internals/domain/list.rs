@@ -2,7 +2,7 @@
 
 use crate::agents::ConversationId;
 use crate::documents::{
-    AskingState, Begins, BlockListed, BlockNumber, Place, RoleKind, ShownOrAway,
+    Asking, AskingState, Begins, BlockListed, BlockNumber, Place, RoleKind, ShownOrAway,
 };
 use crate::kernel::nesting::Nesting;
 
@@ -59,6 +59,26 @@ impl NotesList {
             }
             (_, ToMake::ANote) => Place::Behind(here.number),
             (_, ToMake::AQuestion | ToMake::ATask) => Place::LastUnder(here.number),
+        }
+    }
+
+    /// Where code goes that is put in with the cursor in `at`. On a note, and on what is not sent or failed, it goes below all
+    /// that is under that, one deeper. On code it goes below that and all under it, as deep. On an exchange with an agent it
+    /// goes below the whole of it, as deep as what was asked. With no such block it goes to the end.
+    pub fn place_for_code(&self, at: Option<BlockNumber>) -> Place {
+        let Some(at) = at.and_then(|number| self.index_of(number)) else {
+            return Place::Bottom;
+        };
+        let here = &self.shown[at];
+        match here.role.as_ref().map(|role| &role.kind) {
+            Some(RoleKind::Question(asking) | RoleKind::Task(asking)) if is_to_send(asking) => {
+                Place::LastUnder(here.number)
+            }
+            Some(RoleKind::Question(_) | RoleKind::Task(_) | RoleKind::Answer) => {
+                Place::Behind(self.head_of_the_exchange(at))
+            }
+            Some(RoleKind::Note) => Place::LastUnder(here.number),
+            Some(RoleKind::Code) | None => Place::Behind(here.number),
         }
     }
 
@@ -135,6 +155,11 @@ fn is_of_an_exchange(kind: &RoleKind) -> bool {
         kind,
         RoleKind::Question(_) | RoleKind::Task(_) | RoleKind::Answer
     )
+}
+
+/// Whether a person can still send it, or send it again.
+fn is_to_send(asking: &Asking) -> bool {
+    matches!(asking.state, AskingState::Open | AskingState::Failed { .. })
 }
 
 /// What a question or a task begins with. Any other block asks for nothing, so it goes on from nothing.

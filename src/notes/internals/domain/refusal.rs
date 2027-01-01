@@ -13,6 +13,8 @@ pub enum NotesRefusal {
     Documents(DocumentsRefusal),
     /// No task was given, for this reason.
     Tasks(TasksRefusal),
+    /// The notes show a part of the code that was to go in, in a block that begins with `first_line`.
+    APartIsShown { first_line: String },
     /// The block is no question and no task, such as a note, which is for the person alone.
     AsksForNothing,
     /// An agent works on the block.
@@ -28,6 +30,9 @@ impl NotesRefusal {
             NotesRefusal::Workspace(refusal) => refusal.text(),
             NotesRefusal::Documents(refusal) => refusal.text(),
             NotesRefusal::Tasks(refusal) => refusal.text(),
+            NotesRefusal::APartIsShown { first_line } => {
+                format!("a part of it is in the notes already: `{first_line}`")
+            }
             NotesRefusal::AsksForNothing => "this is no question and no task".to_string(),
             NotesRefusal::AtWork { task } => {
                 format!("the agent of task {task} is at work on this")

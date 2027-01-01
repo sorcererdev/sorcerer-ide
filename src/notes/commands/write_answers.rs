@@ -9,8 +9,8 @@ use crate::documents::commands::show_code_under::{
 };
 use crate::documents::queries::every_block::every_block;
 use crate::documents::{
-    Asking, AskingState, BlockListed, BlockNumber, DocumentsRefusal, MOST_BLOCKS_IN_A_CALL, Place,
-    Role, RoleKind, ShownOrAway,
+    Asking, AskingState, BlockListed, BlockNumber, BlocksInside, DocumentsRefusal,
+    MOST_BLOCKS_IN_A_CALL, Place, Role, RoleKind, ShownOrAway,
 };
 use crate::notes::commands::give_block::give_anew;
 use crate::notes::commands::open_blocks::{list_now, make_file};
@@ -168,7 +168,15 @@ fn write_the_answer(
         depth: 0,
     };
     let made_by = MadeBy::Itself;
-    let made = make_block(&notes.documents, &MakeBlockRequest { add, role, made_by })?;
+    let made = make_block(
+        &notes.documents,
+        &MakeBlockRequest {
+            add,
+            role,
+            made_by,
+            inside: BlocksInside::GoAway,
+        },
+    )?;
     Ok(Some(made.block.number))
 }
 

@@ -1221,6 +1221,7 @@ fn notes_refusal(refusal: NotesRefusal) -> Refused {
         NotesRefusal::Workspace(refusal) => return wire_refusal(refusal),
         NotesRefusal::Documents(refusal) => return documents_refusal(refusal),
         NotesRefusal::Tasks(refusal) => return tasks_refusal(refusal),
+        NotesRefusal::APartIsShown { .. } => "a_part_is_shown",
         NotesRefusal::AsksForNothing => "asks_for_nothing",
         NotesRefusal::AtWork { .. } => "at_work",
         NotesRefusal::DoneAlready => "done_already",

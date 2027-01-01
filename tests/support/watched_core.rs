@@ -16,8 +16,8 @@ use sorcerer_ide::documents::commands::remove_blocks::{
 use sorcerer_ide::documents::commands::set_role::{SetRoleRequest, set_role};
 use sorcerer_ide::documents::main::Documents;
 use sorcerer_ide::documents::{
-    AgentNamed, BlockChange, BlockEdit, BlockNumber, DocumentEvent, DocumentName, DocumentsRefusal,
-    FindingNumber, Place, Role,
+    AgentNamed, BlockChange, BlockEdit, BlockNumber, BlocksInside, DocumentEvent, DocumentName,
+    DocumentsRefusal, FindingNumber, Place, Role,
 };
 use sorcerer_ide::kernel::text::Text;
 use sorcerer_ide::platform::adapters::fixed_clock::FixedClock;
@@ -197,7 +197,16 @@ impl WatchedCore {
             place: Place::Bottom,
         };
         let made_by = MadeBy::ThePerson;
-        make_block(&self.documents, &MakeBlockRequest { add, role, made_by }).unwrap();
+        make_block(
+            &self.documents,
+            &MakeBlockRequest {
+                add,
+                role,
+                made_by,
+                inside: BlocksInside::GoAway,
+            },
+        )
+        .unwrap();
     }
 
     /// Gives a block of `main` another role. The caller passes on what is told.
