@@ -1902,16 +1902,18 @@ for the view's tests); the core never names them.
   **Whatever opens a prompt gives up an operator that waits, and then opens it** (`ToAnOperator` in `actions/run.rs`).
   What is typed after `d /` or `d space n` is for the line. Run as commands it would change the code.
 
-  **A pane with no block has a page that says what it is for.** It is `Frame::start_page` (`start_page.rs`), and there are
-  no rows and no cursor beside it. That of the code has a drawing with stars and a greeting too. It shows while the document
+    **A pane with no block has a page that says what it is for.** It is `Frame::start_page` (`start_page.rs`), and there are
+  no rows and no cursor beside it. Both pages have the same rows, so that they are level side by side: a drawing with stars, a
+  greeting, what the pane is for and six keys, each in the middle of the page. The code has a hat under a sky, and the notes a
+  spellbook that sparks climb out of. It shows while the document
   has been read and has no block, but not behind a panel (`view/starting.rs`), so nothing opens it and nothing closes it. The
   notes count as read once `open_note_blocks` is answered: notes that are on their way show no page first. The page names the
   key that the mapping in force has for each of a few actions when nothing has been pressed, or `:find_file` where there is
   none, and for the other pane the key that leads there from one pane or from two. What the pane is for stands back where
   that does not have the keys. Where the page stands follows from the height of the window alone: a list that opens covers
-  its end and does not move it. A window too low for all of it has it without the drawing. It has 40 columns at most with the
-  built-in mapping, as the narrowest pane. On the page of the notes `first_note` makes the first one. With a block there it
-  cannot run, so its keys, `i`, `a` and `o`, do what they do in any text.
+  its end and does not move it. In a window too low for all of it both have it without the drawing. It has 40 columns at most
+  with the built-in mapping, as the narrowest pane. On the page of the notes `first_note` makes the first one. With a block
+  there it cannot run, so its keys, `i`, `a` and `o`, do what they do in any text.
 
   **On the start page an instruction is about no code** (`AboutWhat::NoCode`). `give_task` and `ask_question` open the
   same prompt there, `task: ` or `question: `, and `prompt_accept` sends `give_at_no_code`. It stays about no code when a

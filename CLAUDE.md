@@ -298,7 +298,8 @@ The rules above are the core's. The two other crates have their own, short:
   only on the marks that were shown when the key was pressed.
 - **A pane with no block says what it is for.** That is the start page (`view/src/start_page.rs`), which has no rows, no cursor
   and no state: it is there while the document was read, has no block and no panel is over it. It names the keys that the mapping
-  in force has. In empty notes `first_note` makes the first one; with a block there it cannot run.
+  in force has. The pages of the code and of the notes have the same rows, so they are level, and each has a drawing of its own.
+  In empty notes `first_note` makes the first one; with a block there it cannot run.
 
 - **What an older core would do wrongly, it is to refuse.** The core that serves can be older than the window. A question is
   a request of its own (`ask_question`) and no field of `give_task`, which such a core would read past and have the code

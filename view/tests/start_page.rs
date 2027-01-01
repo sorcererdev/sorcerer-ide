@@ -17,22 +17,23 @@ const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 const AT: &str = "pub fn at(time: SystemTime) -> Self {";
 
 /// The picture of the design, without the blanks that all its lines begin with.
-const PICTURE: [&str; 15] = [
-    "       .        *",
-    "  *         .          .",
-    "       /\\",
-    ".     /  \\      *",
-    "     /____\\          .",
-    "    ( o  o )",
-    "         welcome to the sorcerer's abode",
-    "         code: read and change it here",
+const PICTURE: [&str; 16] = [
+    "          .        *",
+    "       *       .      .",
+    "              /\\",
+    "      .      /  \\     *",
+    "            /____\\   .",
+    "           ( o  o )",
     "",
-    "         space a   find a definition",
-    "         space f   open a file",
-    "         space t   ask an agent for code",
-    "         space n   make a new file",
-    "         space p   to the notes",
-    "         space ?   all keys",
+    "welcome to the sorcerer's abode",
+    " code: read and change it here",
+    "",
+    "space a   find a definition",
+    "space f   open a file",
+    "space t   ask an agent for code",
+    "space n   make a new file",
+    "space p   to the notes",
+    "space ?   all keys",
 ];
 
 /// A view of an empty document with the mapping `toml`, in a window of `rows` rows.
@@ -77,7 +78,7 @@ fn an_empty_document_shows_the_page() {
     assert_only_the_page(&view.frame());
     assert_eq!(texts(&page(&view)), PICTURE);
     assert_eq!(page(&view).first_row, 2);
-    assert_eq!(page(&view).width, 40);
+    assert_eq!(page(&view).width, 31);
     assert_eq!(view.frame().status, "main  no blocks");
 }
 
@@ -93,18 +94,18 @@ fn each_part_says_what_it_is() {
     assert_eq!(
         parts(0),
         [
-            part("       ", StartPart::Drawing),
+            part("          ", StartPart::Drawing),
             part(".", StartPart::FaintStar),
             part("        ", StartPart::Drawing),
             part("*", StartPart::BrightStar),
         ]
     );
-    assert_eq!(parts(6), [part(PICTURE[6], StartPart::Greeting)]);
-    assert_eq!(parts(7), [part(PICTURE[7], StartPart::Purpose)]);
+    assert_eq!(parts(7), [part(PICTURE[7], StartPart::Greeting)]);
+    assert_eq!(parts(8), [part(PICTURE[8], StartPart::Purpose)]);
     assert_eq!(
-        parts(9),
+        parts(10),
         [
-            part("         space a   ", StartPart::Key),
+            part("space a   ", StartPart::Key),
             part("find a definition", StartPart::Name),
         ]
     );
@@ -128,16 +129,15 @@ fn the_keys_are_those_of_the_persons_mapping() {
     );
 }
 
-/// The whole page has 15 lines, and 9 without the drawing.
+/// The whole page has 16 lines, and 9 without the drawing.
 #[test]
 fn a_low_window_has_no_drawing() {
-    let whole = page(&empty_view(BUILT_IN, 15));
-    assert_eq!((whole.first_row, whole.lines.len()), (0, 15));
+    let whole = page(&empty_view(BUILT_IN, 16));
+    assert_eq!((whole.first_row, whole.lines.len()), (0, 16));
 
-    let low = page(&empty_view(BUILT_IN, 14));
-    let without_the_drawing = PICTURE[6..].iter().map(|line| line.trim_start());
-    assert_eq!(texts(&low), without_the_drawing.collect::<Vec<_>>());
-    assert_eq!(low.first_row, 2);
+    let low = page(&empty_view(BUILT_IN, 15));
+    assert_eq!(texts(&low), PICTURE[7..]);
+    assert_eq!(low.first_row, 3);
 
     for rows in 0..9 {
         let cut = page(&empty_view(BUILT_IN, rows));
@@ -213,10 +213,10 @@ fn the_page_does_not_move_under_a_list() {
 
     for (keys, lines_left) in [
         ("space", 2),
-        ("escape", 15),
+        ("escape", 16),
         ("space ?", 0),
-        ("space ?", 15),
-        (":", 15),
+        ("space ?", 16),
+        (":", 16),
     ] {
         press(&mut view, keys);
         if let Some(wait) = view.wait_wanted() {
@@ -226,7 +226,7 @@ fn the_page_does_not_move_under_a_list() {
         let now = page(&view);
         assert_eq!(
             (now.first_row, now.width),
-            (at_first.first_row, 40),
+            (at_first.first_row, 31),
             "{keys}"
         );
         assert_eq!(now.lines, at_first.lines[..lines_left], "{keys}");
@@ -244,7 +244,7 @@ fn a_list_does_not_take_the_drawing_away() {
     let choices = desk.view.frame().choices.expect("the list is open");
     assert!(!choices.rows.is_empty());
     let now = page(&desk.view);
-    assert_eq!((now.first_row, now.width), (at_first.first_row, 40));
+    assert_eq!((now.first_row, now.width), (at_first.first_row, 31));
     assert!(at_first.lines.starts_with(&now.lines));
 }
 

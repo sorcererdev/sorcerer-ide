@@ -21,7 +21,7 @@ use support::{
     moving_window_of_20_rows, text_of, window_of_20_rows,
 };
 
-const GREETING: &str = "         welcome to the sorcerer's abode";
+const GREETING: &str = "welcome to the sorcerer's abode";
 
 /// A view of an empty document that has settled.
 fn on_the_page(core: &TestCore) -> Settled {
@@ -63,15 +63,15 @@ fn the_page_is_painted_in_the_middle(cx: &mut TestAppContext) {
 
     let painted = last_painted(&window, cx);
     let texts = texts(&painted);
-    // The 15 lines of the page and the status row.
-    assert_eq!(texts.len(), 16);
-    assert_eq!(texts[6], GREETING);
-    assert_eq!(texts[15], "main  no blocks");
+    // The 16 lines of the page and the status row.
+    assert_eq!(texts.len(), 17);
+    assert_eq!(texts[7], GREETING);
+    assert_eq!(texts[16], "main  no blocks");
     assert_eq!(painted.cursor, None);
 
     let letter = letter_width(&window, cx);
     let left = left_edge(&window, cx);
-    let right = px(800.) - left - letter * 40.;
+    let right = px(800.) - left - letter * 31.;
     assert!((left - right).abs() < letter, "{left} {right}");
 }
 
