@@ -418,6 +418,15 @@ impl TestCore {
         );
     }
 
+    /// Waits until each push that was made before this call is in the queues of the links.
+    ///
+    /// The core that serves in this process puts a push behind the request that it answers, so the reply to a key can be
+    /// there a moment before what the key changed. It takes one call after another: once it has answered this one, it
+    /// has passed on all that was before it.
+    pub fn wait_until_the_pushes_are_out(&self) {
+        send(&self.protocol, &Request::UnsavedFiles).unwrap();
+    }
+
     /// The core's own refusal when asked for the file's own node of `file`, as the view asks it.
     pub fn refusal_of_the_file(&self, file: &str) -> WireRefusal {
         let request = Request::Nodes {

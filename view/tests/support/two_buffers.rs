@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use sorcerer_ide::protocol::messages::{Message, WireBlock};
+use sorcerer_ide::protocol::messages::{Message, Push, WireBlock};
 use sorcerer_ide_view::buffers::{Buffer, Buffers};
 use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::effect::Effect;
@@ -136,8 +136,35 @@ impl TwoBuffers {
         }
     }
 
+    /// Gives the view of the notes what comes until an answer there has `words`, and until it has heard that no task is at
+    /// work any more. The core tells of the tasks after the answer, and a key on a done task needs both.
+    pub fn take_the_answer_of_the_task(&mut self, words: &str) {
+        self.take_until(Buffer::Notes, some_block_has(words));
+        while !self.has_heard_that_the_tasks_are_over() {
+            self.notes_take_the_next_message();
+        }
+    }
+
+    fn has_heard_that_the_tasks_are_over(&self) -> bool {
+        let given = self.notes.messages_given();
+        let mut of_the_tasks = given.iter().rev().filter_map(|message| match message {
+            Message::Push(Push::Tasks { working, tasks }) => Some((*working, tasks)),
+            _ => None,
+        });
+        let newest = of_the_tasks.next();
+        newest.is_some_and(|(working, tasks)| working == 0 && !tasks.is_empty())
+    }
+
+    fn notes_take_the_next_message(&mut self) {
+        let message = self.notes.next_soon();
+        self.buffers
+            .take_for(Buffer::Notes, Input::FromCore(message));
+        self.settle();
+    }
+
     /// Gives both views what has come by now.
     pub fn take_what_has_come(&mut self) {
+        self.core.wait_until_the_pushes_are_out();
         for buffer in [Buffer::Code, Buffer::Notes] {
             while let Some(message) = self.link(buffer).next(Some(Instant::now())).unwrap() {
                 self.buffers.take_for(buffer, Input::FromCore(message));

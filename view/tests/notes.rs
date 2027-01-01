@@ -346,7 +346,7 @@ fn enter_on_a_done_task_shows_its_code() {
     assert_eq!(two.core.task_agents.connects(0), SessionNumber::FIRST);
     two.core.agent_replaces(A_PATH, FN_AT, FN_AT_TIME);
     two.core.task_agents.is_done(0, "It has another name.");
-    two.take_until(Buffer::Notes, some_block_has("another name"));
+    two.take_the_answer_of_the_task("another name");
 
     two.press("enter");
     two.take_what_has_come();
@@ -380,7 +380,7 @@ fn a_done_task_that_changed_no_code_says_so() {
     two.press("enter");
     two.core.task_agents.connects(0);
     two.core.task_agents.is_done(0, "It had that name.");
-    two.take_until(Buffer::Notes, some_block_has("that name"));
+    two.take_the_answer_of_the_task("that name");
 
     two.press("enter");
 
@@ -483,7 +483,7 @@ fn enter_on_a_done_task_of_the_code_goes_to_what_it_changed() {
     two.core.agent_replaces(A_PATH, FN_AT, FN_AT_TIME);
     two.core.task_agents.is_done(0, "It has another name.");
     two.press("space p");
-    two.take_until(Buffer::Notes, some_block_has("another name"));
+    two.take_the_answer_of_the_task("another name");
 
     two.press("j enter");
     two.take_what_has_come();
@@ -509,7 +509,7 @@ fn enter_on_a_done_task_of_the_start_page_goes_to_what_its_agent_brought() {
     let brought = two.core.agent_brings(A_PATH, FN_AT, "makes a clock");
     two.core.task_agents.is_done(0, "There it is.");
     two.press("space p");
-    two.take_until(Buffer::Notes, some_block_has("There it is."));
+    two.take_the_answer_of_the_task("There it is.");
 
     two.press("j enter");
     two.take_what_has_come();
