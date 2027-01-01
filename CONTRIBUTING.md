@@ -113,9 +113,10 @@ CI runs these on Linux, macOS and Windows:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --no-fail-fast
-cargo bench -p sorcerer-ide        # the time budgets of the kernel, of a key, of a search, of folders and of the history (CI only reports them)
+cargo bench -p sorcerer-ide        # the time budgets of the kernel, of a key, of a search, of folders, of the history and of the notes (CI only reports them)
 cargo bench -p sorcerer-ide-view   # those of breaking long lines into rows and of the tree of files (the same)
 ```
+
 
 and these on Linux:
 
@@ -260,25 +261,26 @@ The list of what agents changed, and your notes, have keys of their own:
 - `space k` keeps what an agent changed on the line of the cursor, or in the selection, and its bar goes. `space b` takes
   it back, and `u` brings it here again. Each acts on the change that you see marked there and on nothing else. A file that
   an agent made is for the list.
-- `space p` shows your notes in the place of the code, and the code again. They are one Markdown file,
-  `.sorcerer-ide/notes.md` in the repository, that Git ignores and no agent's tool is given. All keys for text work there,
-  and they are saved whenever you leave them. `git clean -x` deletes them.
+- `space p` shows your notes in the place of the code, and the code again. They are blocks, and each is a small Markdown file in
+  `.sorcerer-ide/blocks/` in the repository, that Git ignores and no agent's tool is given. All keys for text work there,
+  and they are saved whenever you leave them. What you take out is kept in `.sorcerer-ide/removed/`, and the one file that
+  an older version had your notes in as `.sorcerer-ide/notes-before-blocks.md`. `git clean -x` deletes them all.
 - `space v` shows the code and your notes side by side, and one of them alone again. `ctrl-h` goes to the code on the left
   and `ctrl-l` to the notes on the right, also while you type, and `space p` to the other one. A click goes there too, and
   the wheel scrolls what is under the pointer. Going to the notes closes the list of changes or the tree. A window of fewer
   than 82 columns has room for one, and the status row says so.
-- In the notes a line is only for you, unless a key marked it. `space q` begins a question, `- [?] `, and `space t` a task,
-  `- [ ] `: on a blank line there, and else on a new line below. Lines below it that begin with two blanks belong to it.
-  `enter` gives it to an agent, which is told that text and the notes above it, 8 KiB of them at most. Type on meanwhile:
-  the mark gets the number of the task, `- [?~3] `, and what the agent says comes below the line, `- [?x3] `. A `!` in the
-  mark says that it failed, and why is below; `enter` gives it again. The agent of a question has only the tools that
+- In the notes `space o` makes a new block for a note, `space q` one for a question and `space t` one for a task, below where
+  you are; an empty block becomes it. `backspace` in an empty block takes it out again, and `space x` takes out any.
+  `enter` gives a question or a task to an agent, which is told that text and what stands above it, 8 KiB of that at most. Type
+  on meanwhile: the header says `✦ question  since 15:40`, and then `● question  answered 15:52`, with the answer in a block
+  below. `✗` says that it failed, and why; `enter` gives it again. The agent of a question has only the tools that
   read. `enter` on a task that is done goes to the code that it changed.
 - `space q` in the code asks a question about what `space t` would give a task about. What you ask or give in the code stands
-  as the last line of your notes too, with its place: `- [?~3] why now  @ src/clock.rs:35`. The status row says when the
-  answer to a question is there. `enter` on such a line, once it is done, goes to what was changed, or else to that place.
+  at the end of your notes too, with its place: `✦ question  src/clock.rs:35  since 15:40`. The status row says when the
+  answer to a question is there. `enter` on such a block, once it is done, goes to what was changed, or else to that place.
   If you never opened your notes there are none, and `space r` has the answer.
 - On the start page, where no code is shown, `space t` and `space q` are about none: type `show me the code of the start
-  page` and the agent brings the blocks. One `u` takes them all back. Its line in your notes has no place, and `enter` on
+  page` and the agent brings the blocks. One `u` takes them all back. Its block in your notes has no place, and `enter` on
   it, once the task is done, goes to what the agent changed, or else to the first block that it brought.
 
 These keys work outside typing. `u` after `space x` or `space d` brings the block back, and after `space X` all of them,

@@ -20,8 +20,10 @@ short form.
   `TextAndDefinitions` and `ToGit`, and `review`'s its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`,
   `FilePath`, `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`, and `tasks`'
   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
-  `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`, and `notes`' `workspace`'s
-  `FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`, and `history`'s
+  `BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`, and `notes`'
+  `documents`' `Asking`, `AskingState`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`, `PlaceAsked`,
+  `Role`, `RoleKind` and `ShownOrAway`, `workspace`'s `FilePath`, `FolderPath` and `Refusal`, and `tasks`' `TasksRefusal`, and
+  `history`'s
   `workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange`, `Refusal` and `SessionNumber`, `documents`'
   `DocumentsRefusal`, and `agents`' `WhoItIs`;
   `spellbook check` does not see this exception.)
@@ -103,15 +105,20 @@ short form.
   stops every
   program (`stop_every_task`) before the sessions end, after a panic too. An agent that has lost the core ends: a bridge
   that was given a ticket ends the program that started it, unless its input was closed. One without a ticket never does.
-- **The notes are the person's, and a line is given by its mark.** `notes` makes `.sorcerer-ide/notes.md` and beside it a
-  `.gitignore` that ignores the folder (`open_notes`). No tool of an agent takes a path in `.sorcerer-ide/` or names one,
-  and the two tools of the buffer know the document `main` alone. A
-  line is a question or a task by the mark at its beginning, which a key puts there, and only `kernel/note_line.rs` reads
-  one. `give_line` gives a line through `give_task`, and `give_at_code` gives what was asked in the code and puts it as the
-  last line, only where the file is there. What is asked on the start page is about no code, also when a block comes while
-  it is typed, and its line names no place. A task carries the fact that it stands in the notes (`say_it_is_noted`), said once
-  its number is in the line. `write_ends`, on the thread that tells of the tasks, writes the end of those tasks and no other
-  below their lines, the mark first, as an edit that takes the place of no typed text. The feature has no state and no lock.
+- **The notes are the person's, and a question is a block.** `notes` shows the document `notes`: each block is the whole of a
+  small file in `.sorcerer-ide/blocks/`, and what it is, a note, a question, a task or an answer, is its role. No mark is in
+  any text, and nothing guesses from a text that it is for an agent. `open_blocks` has the list ready: it makes the
+  `.gitignore` that ignores the folder, makes blocks of the `notes.md` of an older core, once, and sets aside in `removed/` each
+  file that no list names. No text is lost: a new file is on the disk before a list names it, and none is deleted. No tool of
+  an agent takes a path in `.sorcerer-ide/` or names one, none of it is among the files to pick from, and nothing in it is ever
+  to review. The tools of the buffer know the document `main` alone.
+  `make_here` makes an empty block, a step that one undo takes back, or turns the empty one that the cursor is in.
+  `give_block` gives one through `give_task`, and `ask_from_code` gives what was asked in the code and puts it at the end, only
+  where there are notes. What is asked on the start page is about no code, also when a block comes while it is typed, and its
+  block names no place. A task carries the block that asks for it (`say_its_block`, `Noted`). `write_answers`, on the thread that
+  tells of the tasks and after an undo in the notes, writes the end of those tasks and no other: the role, and the answer as a
+  block below. It is no step, and the end of a question that was taken out waits until an undo shows it. `notes` has one lock,
+  which is taken before all others, and no state.
   A question's ticket has only the tools that read, `blocks` and `add_blocks`, and the core refuses its session every other.
 
 - **What is done to the files is kept for good, in order, and nobody is named for text they did not write.** `history`
@@ -239,7 +246,8 @@ The rules above are the core's. The two other crates have their own, short:
   a request of its own (`ask_question`) and no field of `give_task`, which such a core would read past and have the code
   changed. So is what is given at no code (`give_at_no_code`). `view/src/older_core.rs` alone turns the refusal of an
   unknown request into words for a person. An older window reads what is told of a task at no code too: its file is empty
-  and its lines are 0 and 0.
+  and its lines are 0 and 0. One that would read the notes as one text asks with `open_notes`, and is refused
+  (`older_window`).
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

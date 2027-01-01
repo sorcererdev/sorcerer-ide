@@ -76,8 +76,8 @@ This starts your own `claude` program, which has to be installed and logged in.
 | `space p` | opens your notes, and goes back to the code |
 | `space v` | shows the code and your notes side by side |
 
-In your notes `space q` begins a question and `space t` a task. `enter` gives the line to an agent, and what it says
-comes below.
+In your notes `space o` begins a note, `space q` a question and `space t` a task, each in a block of its own. `enter` gives
+the block to an agent, and what it says comes below.
 
 [CONTRIBUTING.md](CONTRIBUTING.md#running-the-window) has every key in detail, and how to change them.
 
@@ -127,7 +127,7 @@ each ending with something you can run:
    Tasks dispatched to agents from the IDE are built: `space t` gives one, `space q` asks a question that changes
    nothing, and `space r` lists them with what
    they changed. So are a person's own notes, behind the code or beside it: `space p` goes there and back, `space v` shows
-   both side by side, and `enter` gives a line that was marked as a question or a task to an agent. `space k` keeps what an
+   both side by side, and `enter` gives a question or a task among them to an agent. `space k` keeps what an
    agent changed under the cursor and `space b` takes it back.
 
 ## Layout

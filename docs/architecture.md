@@ -156,11 +156,12 @@ queries, only types and functions. Its design is in
   ports. An id is worked out from what it names, never generated.
 - **Fast.** It runs on every keystroke, so each function has a time budget that `cargo bench`
   checks (`benches/kernel.rs`). A second benchmark holds a whole key to one, from the request to
-  the reply (`benches/type_in_blocks.rs`), a third a search over the repository (`benches/find.rs`), and a fourth the
-  reading of a folder and of the list of a large repository (`benches/folder.rs`). Two of
+  the reply (`benches/type_in_blocks.rs`), a third a search over the repository (`benches/find.rs`), a fourth the
+  reading of a folder and of the list of a large repository (`benches/folder.rs`), and another a key and a new block in notes
+  of 500 blocks (`benches/notes.rs`). Two of
   the view hold the breaking of a block's lines into rows to one (`view/benches/row_starts.rs`), and a key in a tree of
   5,000 rows (`view/benches/tree.rs`). CI runs
-  all six and reports the numbers without failing on
+  them all and reports the numbers without failing on
   them, because shared runners are too noisy to judge. The measurements are in
   `docs/measurements/`.
 - **Alone.** It uses nothing else in the crate, so every feature can use it.
@@ -211,8 +212,8 @@ the files, and for the `SessionNumber` of an agent that brought a block; `defini
 files it lists, and has one port, the threads it reads
 them on; `review` rests on `workspace`, `agents` and `documents`; `tasks` rests on `documents`, for the place that a
 task is given at, on `agents`, for the program and its session, and on `workspace` for `SessionNumber` and `short_id`,
-and has no port of its own but the clock; `notes` rests on `tasks`, on `documents`, for the line that a person points at, and
-on `workspace`, for the file, and has no port; `history` rests on `workspace`, for the events, the held files and what Git
+and has no port of its own but the clock; `notes` rests on `tasks`, on `documents`, for the blocks and their roles, and
+on `workspace`, for their files, and has no port; `history` rests on `workspace`, for the events, the held files and what Git
 ignores, on `agents`, for who a session is, and on `documents`, for the place in the file that a cursor in a block is at. It
 has four ports: the store of the versions, the versions read back, the names that the store has the definitions of a text
 by, and the person whose commits the folder would make.
@@ -783,7 +784,7 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     one such file, and has its turn before the next.
 - **A block may have a role** (`Role`, `role.rs`): what it is in a document for work with agents, which is a note, a question,
   a task, an answer or code, how deep it is below others, and the facts that its header is to show. A block of the code buffer
-  has none, and nothing else is another for it. No mark of it is in any text, and no window shows it yet.
+  has none, and nothing else is another for it. No mark of it is in any text. The window shows all but the depth.
   - A question and a task have a state: open, at work, done or failed, with the time and the reason, and the place in the
     code where it was asked, as the file was then.
   - Nesting is the order of the list and the depth: what is under a block is the run of blocks after it that are deeper. No
@@ -1009,8 +1010,7 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   `{"kind":"note","depth":0}`, and a question that was answered is `{"kind":"question","depth":1,"state":"done",
   "at":1798571100,"place":{"file":"src/a.rs","lines":[35,37]}}`, with `why` where it failed. Times are in whole seconds since
   1970. What there is nothing to say of is left out, and the whole `role` of a block of the code buffer. The kinds and the
-  states are words, so a window reads on where a newer core has one more. No request makes a block with a role or gives it
-  another yet.
+  states are words, so a window reads on where a newer core has one more.
 - **Deleting on the wire.** `definition_at` names a byte of a block as a typed edit does, and its reply has the
   definition around it or `null`:
   `{"file":…,"node":{…},"name":"now","word":"fn","lines":[35,37],"lines_hash":"…"}`. When the file
@@ -1216,7 +1216,7 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   and take nothing away: those that read, `blocks` and `add_blocks` (`Tool::READING`). It is told to change no file, and to
   show the code that its answer speaks of. The flags of a program are not relied on: the ticket has the tools too
   (`expect_session_with_at_most`), and once a session has shown it the core refuses it every other tool. The bridge shows
-  the ticket before it passes on anything else. A task of the notes is told the notes above its line in the place of the
+  the ticket before it passes on anything else. A task of the notes is told the blocks above it in the place of the
   code (`About`).
 - **A task is `Starting`**, then `Working` with the tool it called last, and at its end `Done`, `Stopped` or `Failed` with
   why. `Stopping` is between a stop and the end of the program, whatever comes meanwhile. What a task was first stopped
@@ -1260,38 +1260,46 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
 
 ## What `notes` is, as built
 
-- **`notes`** has the person's notes: one Markdown file, `.sorcerer-ide/notes.md`. `open_notes` makes it where there is
-  none, and beside it a `.gitignore` that ignores the folder. `protocol` then shows it whole in the document that asked, the
-  document `notes`. A window asks for that when the notes are first looked at, so no folder appears for a person who never
-  does. The feature has no state and no lock: all there is to know is in the text of the file and in the list of `tasks`.
+The rules behind it are in [the design](superpowers/specs/2026-12-31-buffer-of-blocks-design.md).
+
+- **`notes`** has the person's notes: the document `notes`, whose blocks are questions, tasks, answers and plain notes. What a
+  block is stands in its role, and no mark is in any text. The text of block file 3 is the whole of
+  `.sorcerer-ide/blocks/3.md`, in a folder that a `.gitignore` in it ignores.
+- **`open_blocks`** has that document ready, when a window first looks at the notes, so no folder appears for a person who
+  never does. It makes blocks of the `notes.md` of an older core, once, and keeps that file as `notes-before-blocks.md`. The
+  rename is the last step, so a core that ended before it does all again, and a text can be there twice but is never missing.
+  A file that no list names any more, as that of a block which was taken out and which no undo can show, goes to `removed/`.
+  Where the store had no list the files come back as plain notes. Where nothing is shown it makes an empty note.
+- **No text is lost.** A new file is on the disk before a list names it, and no file of a block is ever deleted.
 - **The notes are the person's.** Every tool of an agent that is given a path in `.sorcerer-ide/` refuses it as
-  `editors_own`, and `find`, `search` and `unsaved_files` leave such files out for agents.
-- **A line is for an agent by its mark**, which a key puts there: `- [ ] ` a task, `- [?] ` a question, then `~3` given as
-  task 3, `x3` done and `!3` failed, as `- [?~3] `. Only `kernel/note_line.rs` reads a mark, for the core and for the window,
-  and what is off by a byte is a note. The lines below a marked one that begin with two blanks belong to it.
-- **`give_line`** gives the marked line that the person points at to an agent, through `give_task`, with the notes above it,
-  8 KiB at most. It then writes the number into the mark, as the person, and saves. When the mark cannot be written, as the
-  line is gone by then, the task is stopped. A line at work and one that is done are refused. A number says that an agent is
-  at work only when `tasks` has that task now: after another start of the core the line can be given again.
-- **`give_at_code`** gives what a person asks for in the code, through `give_task`, and then writes it as the last line of the
-  notes, with where it was asked: `- [?~3] why now  @ src/clock.rs:35`. Further lines of the instruction stand below it with
-  two blanks before them. The line has a line end before it and one behind it, also in empty notes, which then begin with a
-  blank line. So no cursor and no answer that waits at the end of the notes comes to stand in it. Where there is no notes
-  file it makes none, and the answer is with the task alone. What was given at no code has no place behind it,
-  `- [~3] show me the clock`, and is from then on as a line that the person wrote there.
-- **A task says whether its line stands in the notes** (`say_it_is_noted`, `noted` on the wire). Both commands say it once the
-  mark is written, and never before. A line that had the same number from an earlier run of the core is opened again in the
-  edit that writes the new one, so it never gets the answer of another task.
-- **`write_ends`** writes what became of each task that is noted: `x3` and the agent's last words below the line,
-  as the task's session, or `!3` and the reason, as the person. After a stop the line is open again. The mark goes first,
-  and is written anew when somebody changed it in between, so nothing is written twice. The answer goes in at a point and
-  takes the place of no text. A task whose line is gone keeps its answer in the list of the tasks. The thread
-  `pass_tasks_on` of `src/main.rs` calls it after each news, before it tells the windows. The answers are lines that an
-  agent wrote, so they have a bar and are to review.
-- **On the wire.** `open_notes` and `give_line {document, block, version, last_change, finding, range}`, which is answered
-  as `give_task` is. `ask_question` has the fields of `give_task`, and its agent has only the tools that read. It is a
+  `editors_own`, and `find`, `search` and `unsaved_files` leave such files out for agents. None of them is among the files that
+  a window picks from, and `review` follows none: an answer is there to be read, and nobody has to accept it.
+- **`make_here`** makes an empty block where the person is. On a note a question or a task goes below all that is under the
+  note, one deeper. On a question, a task or an answer it goes below that whole exchange, as deep as the question. An empty
+  block that nobody was asked about becomes what is made, so no empty note is left above. A new block is a step of the
+  history, and a turned one is not.
+- **`give_block`** gives a question or a task to an agent, through `give_task`, with what stands above it in the notes, the
+  nearest first, 8 KiB at most. The role then says that an agent is at work, and since when, and the text is as it was. One at
+  work, one that is done and an empty one are refused; one that failed can be given again.
+- **`ask_from_code`** gives what a person asks for in the code, through `give_task`, and has it stand at the end of the notes, with
+  where it was asked in its role. Where there are no notes it makes none, and the answer is with the task alone. What was given
+  at no code has no place. The block came by itself and is no step: an undo in the notes is about what was done there.
+- **A task says which block asks for it** (`Noted`, `in_block` on the wire). Both commands say it (`say_its_block`), and what a block
+  says of itself is never used for that: an earlier run of the core may have left it, whose tasks had the same numbers.
+- **`write_answers`** writes what became of each such task, once: the role says done, failed and why, or open again after
+  a stop, and the answer is a block below all that is under the question, one deeper, by the task's session. It is no step of
+  the history, and no cursor moves. The end of a question that was taken out waits until an undo shows it, and once a save has
+  forgotten it the answer is with the task. The thread `pass_tasks_on` of `src/main.rs` has it done after each news, before
+  it tells the windows of the tasks (`tell_the_ends`), and so does an undo and a redo in the notes.
+- **One lock**, which the feature takes before all others, keeps two of these from running at once. It guards no value: all
+  there is to know is in the document and in the list of `tasks`.
+- **On the wire.** `open_note_blocks`, `make_block_here {at, what}`, which is answered as `add_block` is, and `give_block
+  {block}`, which is answered as `give_task` is. `open_notes`, of a window that would read the notes as one text, is refused
+  as `older_window`. `ask_question` has the fields of `give_task`, and its agent has only the tools that read. It is a
   request of its own, so that an older core refuses it: a field of `give_task` would go unread there, and the question
   would be a task that may change code. No tool and no command of the command line has them.
+- **With 500 blocks** a key takes less than 1 ms and a new block about 10 ms, also while the disk changes
+  (`benches/notes.rs`), so the file of each block is held open. Old notes of 500 questions take 2.6 s to become blocks, once.
 
 
 
@@ -1674,12 +1682,15 @@ for the view's tests); the core never names them.
   rows. So does an answer that opens one after the click (`Buffers::close_a_panel_without_the_keys`). `both_panes` leaves
   the keys and the panel where they are, and so does the wheel over the notes.
 
-  **A line of the notes is marked, given and read where it stands** (`view/noting.rs`). `insert_question` and `insert_task`
-  put a mark in as typed text. `give_line` sends the line of the cursor and waits only until the core has started the agent;
-  the number and the answer come as changes of the text, like any other. On a task that is done it hands `code_of_task` to
-  the view of the code, which goes to the first change to review that the task's agent made. Where there is none, a task or a
-  question that was given in the code leads to the place it was given at. Any other task leads to the first block that its
-  agent brought and that is still shown, and a question with no place in the code says that its answer is below it.
+  **A block of the notes is made, given and read where it stands** (`view/noting.rs`). `insert_note`, `insert_question` and
+  `insert_task` ask the core for a block, and what is typed meanwhile is for it. Its header says what it is and how far its agent
+  is (`role_header.rs`). `delete_back` in an empty one takes it out, as a line would go, and the cursor is at the end of the one
+  above. `give_block` waits only until the core has started the agent; the state and the answer come as changes of the list,
+  like any other, and no cursor moves. On a task that is done it hands `code_of_task` to
+  the view of the code, which goes to the first change to review that the task's agent made. Where there is none, a task
+  that was given in the code leads to the place it was given at, and any other to the first block that its
+  agent brought and that is still shown. A question leads to the place in the code that it was asked at (`code_at`), as does a
+  task of an earlier run of the core. One with no place says that its answer is below it.
 
   **A question is asked in the code as a task is given there.** `ask_question` opens the prompt of `give_task` with another
   label, and its agent has only the tools that read. As nothing in the code shows that such a question is over, the status
@@ -1834,8 +1845,7 @@ for the view's tests); the core never names them.
   but not after the person's own accept or reject. `review_step.rs` has each request and what its answer is for.
   `go_to_code` reads the list once more, as the lines may have moved, closes the panel and goes to the row's first line.
   Where no block shows it, the definition or the file is added at the bottom, or the smallest node with the line where a
-  block is in the way. For a row of the notes nothing is added: the window goes over to them, to that line. A header, and a
-  new file that is rejected, are asked about first (`question.rs`).
+  block is in the way. A header, and a new file that is rejected, are asked about first (`question.rs`).
 
   The editor's own context `panel` is `review` while it is open, `tree` while the tree of the files is, `history` while the
   versions of a definition are, and else `closed`

@@ -29,8 +29,10 @@
 #   `review`'s names its `Author`, `ChangeMade`, `ChangeNumber`, `Definition`, `FilePath`,
 #   `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 #   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
-#   `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names `workspace`'s
-#   `FilePath`, `FileText`, `Refusal`, `TextEdit` and `TimeOfTheVersion`, and `tasks`' `TasksRefusal`; `history`'s names
+#   `BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names `documents`'
+#   `Asking`, `AskingState`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`, `PlaceAsked`,
+#   `Role`, `RoleKind` and `ShownOrAway`, `workspace`'s `FilePath`, `FolderPath` and `Refusal`, and `tasks`' `TasksRefusal`;
+#   `history`'s names
 #   `workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange`, `Refusal` and `SessionNumber`, `documents`'
 #   `DocumentsRefusal`, and `agents`' `WhoItIs`).
 #   The rule below finds a path through `adapters`, `commands`, `queries`, `main`, `platform` and
@@ -62,7 +64,8 @@
 # - Who reviews (scry's `only-a-person-reviews`): that no undo and no change of the disk takes an agent's line
 #   out of a hunk, that the review's lock is taken before `documents`' and `workspace`'s and its store's before that,
 #   that only a core that serves calls `restore_review`, and that no kept hunk is dropped without saying so.
-# - Whose the notes are (scry's `the-notes-are-the-persons`): that only `kernel/note_line.rs` reads the mark of a line,
+# - Whose the notes are (scry's `the-notes-are-the-persons`): that only `old_notes.rs` reads a mark in a text, that no file
+#   of a block is deleted, that nothing in `.sorcerer-ide/` is to review,
 #   that no tool of an agent takes a path in `.sorcerer-ide/`, and that a question is given only the tools that read and
 #   the two that list and show blocks.
 # - How the list of the repository is read (scry's `the-list-is-swapped-in-then-told-of`): that a file's mark is asked

@@ -73,5 +73,9 @@ harness = false
 name = "history"
 harness = false
 
+[[bench]]
+name = "notes"
+harness = false
+
 [target."cfg(unix)".dependencies]
 rustix = { version = "1", default-features = false, features = ["event", "process", "std"] }
