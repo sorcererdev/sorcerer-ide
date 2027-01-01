@@ -93,8 +93,7 @@ impl View {
     fn take_the_row(&mut self) -> Ran {
         match self.tree.to_take() {
             Taken::Block { file, node } => {
-                let place = self.place_for_a_new_block();
-                self.exchange.ask_to_add(file, node, None, place);
+                self.ask_to_show(file, node, None);
                 Ran::Pauses
             }
             Taken::Folder => {

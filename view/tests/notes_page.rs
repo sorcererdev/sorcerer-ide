@@ -17,13 +17,14 @@ use support::two_buffers::{FIRST_NOTE, TwoBuffers};
 use support::{document, press};
 
 /// The page beside the code.
-const PICTURE: [&str; 8] = [
+const PICTURE: [&str; 9] = [
     "notes: think here,",
     "and give work to agents",
     "",
     "i         write a note",
     "space q   ask a question",
     "space t   give a task",
+    "space a   put code here",
     "ctrl-h    to the code",
     "space ?   all keys",
 ];
@@ -175,7 +176,7 @@ fn a_click_away_and_back_loses_nothing_of_what_was_typed() {
     assert_eq!(two.listed_in_the_notes(), ["0 note: he"]);
 }
 
-/// `space a` goes over too, and then does more than that.
+/// `space f` goes over too, and then does more than that.
 #[test]
 fn an_action_without_a_key_of_its_own_is_named_as_it_is_typed() {
     let own = "name = \"test\"\nparent = \"vim\"\n[[layer]]\nkeys.\"space p\" = false\n";

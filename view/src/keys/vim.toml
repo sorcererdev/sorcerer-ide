@@ -301,7 +301,8 @@ keys."escape" = "prompt_cancel"
 keys."backspace" = "prompt_delete_back"
 
 # In the notes. What begins something in the code goes there first. The keys for definitions do nothing here, and
-# nor does `space X`: one key does not take all of the notes out.
+# nor does `space X`: one key does not take all of the notes out. But `space a` finds a definition for the notes, to have
+# it there beside what is thought and asked about it.
 [[layer]]
 when = "buffer == notes and mode != insert and prompt == closed"
 keys."space p" = { do = "other_buffer", name = "back to the code" }
@@ -314,7 +315,7 @@ keys."alt-j" = { do = "move_block down", name = "move this block down" }
 keys."alt-k" = { do = "move_block up", name = "move this block up" }
 keys."alt-h" = { do = "move_block out", name = "move this block out of the one that it is under" }
 keys."alt-l" = { do = "move_block in", name = "move this block under the one above" }
-keys."space a" = { do = ["other_buffer", "find_definition"], name = "find a definition" }
+keys."space a" = { do = "find_definition", name = "put code here" }
 keys."space f" = { do = ["other_buffer", "find_file"], name = "open a file" }
 keys."space e" = { do = ["other_buffer", "tree"], name = "the files and their definitions" }
 keys."space n" = { do = ["other_buffer", "new_file"], name = "make a new file" }

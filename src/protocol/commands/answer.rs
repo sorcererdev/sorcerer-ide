@@ -43,6 +43,7 @@ use crate::notes::commands::ask_from_code::ask_from_code;
 use crate::notes::commands::give_block::give_block;
 use crate::notes::commands::make_here::{MakeHereRequest, make_here};
 use crate::notes::commands::open_blocks::open_blocks;
+use crate::notes::commands::put_code::{PutCodeRequest, put_code};
 use crate::notes::commands::save_notes::save_notes;
 use crate::notes::commands::write_answers::write_answers;
 use crate::notes::{NotesRefusal, ToMake, notes_document};
@@ -420,6 +421,12 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             Ok(saved(files))
         }
         Request::MakeBlockHere { at, what } => make_a_block_here(protocol, at, what),
+        Request::PutCodeHere {
+            at,
+            file,
+            node,
+            byte,
+        } => put_the_code_here(protocol, at, &file, node.as_ref(), byte.as_ref()),
         Request::LookAtTheDisk => {
             look_again(workspace).map_err(wire_refusal)?;
             ask_for_a_reading(&protocol.definitions);
@@ -721,6 +728,29 @@ fn make_a_block_here(
         },
     };
     let added = make_here(&protocol.notes, &request).map_err(notes_refusal)?;
+    pass_told_on(protocol);
+    Ok(Answer::BlockAdded {
+        block: wire_block(protocol, added.block),
+        at: added.at,
+        was_there: added.was_there,
+    })
+}
+
+/// `PutCodeHere`: code as a block of the notes. It is told of as in `add_a_block`.
+fn put_the_code_here(
+    protocol: &Protocol,
+    at: Option<u64>,
+    file: &str,
+    node: Option<&WireNode>,
+    byte: Option<&WireByteInFile>,
+) -> Result<Answer, Refused> {
+    let request = PutCodeRequest {
+        at: at.map(BlockNumber),
+        file: path(file)?,
+        node: node.map(held_node).transpose()?,
+        byte: byte.map(byte_in_file).transpose()?,
+    };
+    let added = put_code(&protocol.notes, &request).map_err(notes_refusal)?;
     pass_told_on(protocol);
     Ok(Answer::BlockAdded {
         block: wire_block(protocol, added.block),

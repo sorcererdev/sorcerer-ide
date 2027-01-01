@@ -114,6 +114,14 @@ enum Wanted {
         at: Option<WireByteInFile>,
         place: WirePlace,
     },
+    /// `node` of `file` in the notes, or the whole file with no node, with the cursor in the block `at` or in none. With
+    /// `byte`, the cursor goes to that place in it.
+    PutCode {
+        at: Option<u64>,
+        file: String,
+        node: Option<WireNode>,
+        byte: Option<WireByteInFile>,
+    },
     /// The block of this number out of the document.
     Remove(u64),
     /// Every block out of the document.
@@ -379,6 +387,21 @@ impl Exchange {
                 let asked = Asked::Added { file: file.clone() };
                 Some((request_to_add(document, file, node, at, place), asked))
             }
+            Some(Wanted::PutCode {
+                at,
+                file,
+                node,
+                byte,
+            }) => {
+                let asked = Asked::Added { file: file.clone() };
+                let request = Request::PutCodeHere {
+                    at,
+                    file,
+                    node,
+                    byte,
+                };
+                Some((request, asked))
+            }
             Some(Wanted::Remove(block)) => {
                 Some((request_to_remove(document, block), Asked::Removed))
             }
@@ -518,12 +541,29 @@ impl Exchange {
         });
     }
 
+    /// Has `node` of `file` put into the notes, or the whole file with no node, with the cursor in the block `at` or in none.
+    pub(crate) fn ask_to_put_code(
+        &mut self,
+        at: Option<u64>,
+        file: String,
+        node: Option<WireNode>,
+        byte: Option<WireByteInFile>,
+    ) {
+        self.wanted = Some(Wanted::PutCode {
+            at,
+            file,
+            node,
+            byte,
+        });
+    }
+
     /// Whether a block is to be added, and the core has not said yet which number it has.
     pub(crate) fn is_adding_a_block(&self) -> bool {
         matches!(
             self.wanted,
             Some(
                 Wanted::Add { .. }
+                    | Wanted::PutCode { .. }
                     | Wanted::MakeHere { .. }
                     | Wanted::WholeFile(_)
                     | Wanted::Review(ReviewStep::Add { .. })
@@ -758,6 +798,7 @@ impl Exchange {
                 | Wanted::Nodes { .. }
                 | Wanted::Create { .. }
                 | Wanted::Add { .. }
+                | Wanted::PutCode { .. }
                 | Wanted::Remove(_)
                 | Wanted::RemoveAll
                 | Wanted::Leave { .. }

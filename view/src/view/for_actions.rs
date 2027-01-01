@@ -1,11 +1,12 @@
 //! What actions ask of the view and have it do, but for the operators.
 
-use sorcerer_ide::protocol::messages::{WireNode, WirePlace};
+use sorcerer_ide::protocol::messages::{WireByteInFile, WireNode, WirePlace};
 
 use crate::actions::action::{Action, End, Object, Target};
 use crate::actions::edits::PlannedEdits;
 use crate::actions::row::{Ran, Repeated, Row};
 use crate::actions::run::cannot_run_text;
+use crate::buffers::Buffer;
 use crate::choosing::Choosing;
 use crate::context::Context;
 use crate::effect::Effect;
@@ -371,15 +372,43 @@ impl View {
     /// Closes the list, and has `node` of `file` added below the block with the first head, or at the bottom where there
     /// is no cursor. Where the document shows it already nothing is added. The cursor goes to it in either case.
     pub(crate) fn add_the_node(&mut self, file: String, node: WireNode) -> Ran {
-        let place = self.place_for_a_new_block();
         self.set_prompt(None);
-        self.exchange.ask_to_add(file, Some(node), None, place);
+        self.ask_to_show(file, Some(node), None);
         Ran::Pauses
+    }
+
+    /// Has the core show `node` of `file`, or the whole file with no node: in the code below the block with the first head,
+    /// or at the bottom where there is no cursor, and in the notes at the block with that head, where the core says the place.
+    /// With `byte` the cursor goes to that place in it then.
+    ///
+    /// Every list and the tree ask through this, so none of them has to know which buffer it is open in.
+    pub(super) fn ask_to_show(
+        &mut self,
+        file: String,
+        node: Option<WireNode>,
+        byte: Option<WireByteInFile>,
+    ) {
+        match self.buffer() {
+            Buffer::Code => {
+                let place = self.place_for_a_new_block();
+                self.exchange.ask_to_add(file, node, byte, place);
+            }
+            Buffer::Notes => {
+                let at = self.listed_block_at_the_head();
+                self.exchange.ask_to_put_code(at, file, node, byte);
+            }
+        }
+    }
+
+    /// The block with the first head. With that one taken out by an agent it is the nearest block above that the document has.
+    pub(super) fn listed_block_at_the_head(&self) -> Option<u64> {
+        let head = self.first_head()?;
+        self.document.copy().listed_at_or_above(head.block)
     }
 
     /// Below the block with the first head. With that one taken out by an agent it is below the nearest block above that the
     /// document has.
-    pub(super) fn place_for_a_new_block(&self) -> WirePlace {
+    fn place_for_a_new_block(&self) -> WirePlace {
         let Some(head) = self.first_head() else {
             return WirePlace::Bottom;
         };

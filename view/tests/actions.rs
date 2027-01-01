@@ -161,6 +161,7 @@ fn one_of_every_action() -> Vec<Action> {
             AgentAction::CodeAt {
                 file: "src/a file.rs".to_string(),
                 lines: (35, 37),
+                line: 36,
             },
             AgentAction::KeepHere,
             AgentAction::TakeBackHere,

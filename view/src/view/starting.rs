@@ -76,6 +76,7 @@ pub(super) fn start_keys(mapping: &Mapping, buffer: Buffer, beside: Neighbor) ->
             ("first_note", "write a note"),
             ("insert_question", "ask a question"),
             ("insert_task", "give a task"),
+            ("find_definition", "put code here"),
             (going_over, "to the code"),
             ("show_keys", "all keys"),
         ],

@@ -146,13 +146,19 @@ fn lines_of_its_definition(row: &WireReviewRow) -> Option<(usize, usize)> {
 }
 
 impl PlaceInAFile {
-    /// Where something was asked about these `lines` of `file`, as the file was then.
-    pub(crate) fn where_something_was_asked(file: &str, lines: (usize, usize)) -> PlaceInAFile {
+    /// The line `line` of `file`, in the definition that has the lines `definition`. With no such definition there now it is
+    /// shown with the file, or with the smallest node around it.
+    pub(crate) fn on_a_line(file: &str, line: usize, definition: (usize, usize)) -> PlaceInAFile {
         PlaceInAFile {
             file: file.to_string(),
-            line: lines.0,
-            definition: Some(lines),
+            line,
+            definition: Some(definition),
         }
+    }
+
+    /// Where something was asked about these `lines` of `file`, as the file was then.
+    pub(crate) fn where_something_was_asked(file: &str, lines: (usize, usize)) -> PlaceInAFile {
+        PlaceInAFile::on_a_line(file, lines.0, lines)
     }
 
     /// The first line of `block`.

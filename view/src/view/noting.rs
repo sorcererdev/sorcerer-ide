@@ -14,6 +14,7 @@ use crate::layout::nesting_of;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::prompt::WantedOfAnAgent;
 use crate::review_step::{Decision, PlaceInAFile, ReviewStep};
+use crate::role_header::is_code;
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::tasks::given_for;
@@ -57,7 +58,9 @@ impl View {
             AgentAction::Fold => self.fold_the_block(),
             AgentAction::MoveBlock(to) => self.move_the_block(*to),
             AgentAction::CodeOfTask(task) => self.ask_for_the_code_of(*task),
-            AgentAction::CodeAt { file, lines } => self.go_to_the_code_at(file, *lines),
+            AgentAction::CodeAt { file, lines, line } => {
+                self.go_to_the_code_at(file, *lines, *line)
+            }
             AgentAction::KeepHere => self.decide_here(Decision::Accept),
             AgentAction::TakeBackHere => self.decide_here(Decision::Reject),
             AgentAction::AskQuestion => self.ask_for_an_instruction(WantedOfAnAgent::AnAnswer),
@@ -72,8 +75,7 @@ impl View {
             return Ran::PausesAndRunsAgain;
         }
         self.drop_what_waits();
-        let head = self.first_head();
-        let at = head.and_then(|head| self.document.copy().listed_at_or_above(head.block));
+        let at = self.listed_block_at_the_head();
         self.exchange.ask_to_make_here(at, what);
         Ran::Pauses
     }
@@ -174,18 +176,21 @@ impl View {
 
     /// What is to be done with the block at the cursor, or why there is nothing to do.
     fn what_to_do_with_the_block(&self) -> Result<WhatToDo, String> {
-        let head = self.first_head();
-        let block = head.and_then(|head| self.block_number(head.block));
-        let block = block.ok_or_else(|| ONLY_A_NOTE.to_string())?;
+        let only_a_note = || ONLY_A_NOTE.to_string();
+        let head = self.first_head().ok_or_else(only_a_note)?;
+        let block = self.block_number(head.block).ok_or_else(only_a_note)?;
         if let Some(why) = why_out_of_date(block) {
             return Err(why.refusal_text(&block.file));
         }
         match &block.role {
+            Some(role) if is_code(role) => {
+                Ok(WhatToDo::ShowItsCode(code_shown_by(block, head.byte)))
+            }
             Some(role) if role.state.as_deref() == Some("done") => {
                 self.what_came_of(block.number, role)
             }
             Some(role) if role.state.is_some() => Ok(WhatToDo::Give(block.number)),
-            _ => Err(ONLY_A_NOTE.to_string()),
+            _ => Err(only_a_note()),
         }
     }
 
@@ -198,7 +203,7 @@ impl View {
             .task_of_the_block(block)
             .filter(|_| !is_a_question)
             .map(|task| AgentAction::CodeOfTask(task.number));
-        let place = role.place.as_ref().map(code_at);
+        let place = role.place.as_ref().map(code_asked_about);
         let why_not = if is_a_question {
             ANSWERED_ALREADY
         } else {
@@ -219,9 +224,9 @@ impl View {
     // --- The code of a task ---
 
     /// Goes to these lines of the code, in the block that shows them, or has one added first.
-    fn go_to_the_code_at(&mut self, file: &str, lines: (usize, usize)) -> Ran {
+    fn go_to_the_code_at(&mut self, file: &str, lines: (usize, usize), line: usize) -> Ran {
         self.drop_what_waits();
-        self.go_to_the_place(PlaceInAFile::where_something_was_asked(file, lines));
+        self.go_to_the_place(PlaceInAFile::on_a_line(file, line, lines));
         if self.exchange.is_settled() {
             Ran::GoesOnFromALanding
         } else {
@@ -267,10 +272,22 @@ impl View {
     }
 }
 
-fn code_at(place: &WirePlaceAsked) -> AgentAction {
+/// Where something was asked: the cursor goes to the first line of that.
+fn code_asked_about(place: &WirePlaceAsked) -> AgentAction {
     AgentAction::CodeAt {
         file: place.file.clone(),
         lines: place.lines,
+        line: place.lines.0,
+    }
+}
+
+/// The code that `block` of the notes shows, with the cursor at `byte` of it: in the code it goes to the same line.
+fn code_shown_by(block: &WireBlock, byte: usize) -> AgentAction {
+    let above = block.text.get(..byte).unwrap_or(&block.text);
+    AgentAction::CodeAt {
+        file: block.file.clone(),
+        lines: block.lines,
+        line: block.lines.0 + above.matches('\n').count(),
     }
 }
 

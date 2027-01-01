@@ -107,6 +107,20 @@ pub enum Request {
         at: Option<u64>,
         what: WireToMake,
     },
+    /// Put code into the document `notes` as a block there, where the cursor is: in the block `at`, or in none. It is the
+    /// whole lines of a node, or the whole file with no `node`. With `byte`, a place in those lines, the answer says where in
+    /// the block that is. It is answered with `BlockAdded`. Where those lines are there already nothing is added, and where a
+    /// part of them is it is refused as `a_part_is_shown`. Read as JSON:
+    /// `{"ask":"put_code_here","at":3,"file":"src/clock.rs","node":{"position":113,"version":"f5742195","hash":"5ba67b5e"}}`.
+    PutCodeHere {
+        #[serde(default)]
+        at: Option<u64>,
+        file: String,
+        #[serde(default)]
+        node: Option<WireNode>,
+        #[serde(default)]
+        byte: Option<WireByteInFile>,
+    },
     /// Take a block out of a document. Read as JSON:
     /// `{"ask":"remove_block","document":"main","block":1}`.
     RemoveBlock { document: String, block: u64 },

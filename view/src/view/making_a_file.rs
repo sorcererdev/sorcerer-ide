@@ -62,8 +62,7 @@ impl View {
     /// The core has made `file`, or had it already. All of it is shown, below the block with the first head, or gone to
     /// where it is shown.
     pub(super) fn show_the_file_that_is_there(&mut self, file: String) {
-        let place = self.place_for_a_new_block();
-        self.exchange.ask_to_add(file, None, None, place);
+        self.ask_to_show(file, None, None);
     }
 
     /// What the window shows of the prompt while it is open: what it is for, and above that why there is no file.

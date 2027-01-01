@@ -240,8 +240,15 @@ pub enum AgentAction {
     MoveBlock(WireDirection),
     /// Goes to the first change to review that the agent of the task with this number made.
     CodeOfTask(u64),
-    /// Goes to these lines of the code, where something was asked. The file may have changed since.
-    CodeAt { file: String, lines: (usize, usize) },
+    /// Goes to a line of the code: where something was asked, or where the cursor was in the same code in the notes. The
+    /// file may have changed since something was asked there.
+    CodeAt {
+        file: String,
+        /// The first and the last line of the definition, or of what was asked about.
+        lines: (usize, usize),
+        /// The one of them that the cursor goes to.
+        line: usize,
+    },
     /// Accepts the changes of agents that are marked on the lines with the selections.
     KeepHere,
     /// Rejects them: the lines of before come back.
@@ -700,8 +707,8 @@ impl Action {
             Action::Agent(AgentAction::MoveBlock(to)) => {
                 format!("{MOVE_BLOCK} {}", word_of(DIRECTIONS, to))
             }
-            Action::Agent(AgentAction::CodeAt { file, lines }) => {
-                format!("{CODE_AT} {}-{} {file}", lines.0, lines.1)
+            Action::Agent(AgentAction::CodeAt { file, lines, line }) => {
+                format!("{CODE_AT} {line} of {}-{} {file}", lines.0, lines.1)
             }
             Action::Set { context, value } => format!("{SET} {context} {value}"),
             Action::InsertText(text) => {
@@ -926,17 +933,23 @@ fn task_number(word: &str) -> Result<u64, String> {
         .map_err(|_| format!("code_of_task takes the number of a task, but got {word}"))
 }
 
-/// Reads `35-37 src/a.rs`. The path is all that is behind the lines, as it may have a blank in it.
+/// Reads `36 of 35-37 src/a.rs`. The path is all that is behind the lines, as it may have a blank in it.
 fn code_at(rest: &str) -> Result<Action, String> {
     let read = || {
+        let (line, rest) = rest.split_once(" of ")?;
         let (lines, file) = rest.split_once(' ')?;
         let (first, last) = lines.split_once('-')?;
-        let lines = (first.parse().ok()?, last.parse().ok()?);
-        let file = file.to_string();
-        (!file.is_empty()).then_some(Action::Agent(AgentAction::CodeAt { file, lines }))
+        let action = AgentAction::CodeAt {
+            file: file.to_string(),
+            lines: (first.parse().ok()?, last.parse().ok()?),
+            line: line.parse().ok()?,
+        };
+        (!file.is_empty()).then_some(Action::Agent(action))
     };
     read().ok_or_else(|| {
-        format!("code_at takes lines and a file, such as 35-37 src/a.rs, but got {rest}")
+        format!(
+            "code_at takes a line, lines and a file, such as 36 of 35-37 src/a.rs, but got {rest}"
+        )
     })
 }
 
