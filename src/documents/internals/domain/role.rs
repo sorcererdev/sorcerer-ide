@@ -20,6 +20,19 @@ pub struct Role {
     pub depth: usize,
 }
 
+impl Role {
+    /// The role as the next core has it. What was at work is open, as no program of an agent outlives the core. All else
+    /// stays, also the place where it was asked.
+    pub fn after_a_restart(self) -> Role {
+        let kind = match self.kind {
+            RoleKind::Question(asking) => RoleKind::Question(asking.after_a_restart()),
+            RoleKind::Task(asking) => RoleKind::Task(asking.after_a_restart()),
+            kind @ (RoleKind::Note | RoleKind::Answer | RoleKind::Code) => kind,
+        };
+        Role { kind, ..self }
+    }
+}
+
 /// The kinds of block. Only what was asked of an agent has a state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RoleKind {
@@ -41,6 +54,16 @@ pub struct Asking {
     pub state: AskingState,
     /// `None` where it was asked at no code.
     pub place: Option<PlaceAsked>,
+}
+
+impl Asking {
+    fn after_a_restart(self) -> Asking {
+        let state = match self.state {
+            AskingState::AtWork { .. } => AskingState::Open,
+            state => state,
+        };
+        Asking { state, ..self }
+    }
 }
 
 /// How far a question or a task is.

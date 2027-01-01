@@ -4,4 +4,5 @@
 // spellbook:region files-of-a-folder (from src/documents/internals/adapters/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod in_memory_document_store;
 pub mod json_document_store;
+pub mod json_role;
 // spellbook:end files-of-a-folder

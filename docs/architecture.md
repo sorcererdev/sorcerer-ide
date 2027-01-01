@@ -952,10 +952,12 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 - **The documents are kept between two runs of the core**, in `sorcerer-ide/documents.json` in the Git folder
   of the working tree, which Git does not track. (A worktree's `.git` is a file that names its folder. It is
   read, and no process is started.) For each document it holds the next block number and the blocks in order:
-  number, file, lines, what the node is found by, which is kind, first line, hash and ranks, and who brought the block
-  and why, where that was an agent. It holds no
+  number, file, lines, what the node is found by, which is kind, first line, hash and ranks, who brought the block
+  and why, where that was an agent, and its role, where it has one (`json_role.rs`). It holds no
   text of a file beyond that first line, no undo groups and no session of an agent, as another run gives its number to
-  another. That is the format 2. One of format 1, which has nobody who brought a block, is read too.
+  another. That is the format 3. One of format 2, which has no role, and one of format 1, which has nobody who brought a
+  block either, are read too. A question or a task that was at work is open in the next core, as no program of an agent
+  outlives its core (`after_a_restart`).
   - **When.** Every command that may change the list, a label or a hash ends with `keep_documents`, with the
     documents' lock free. It writes a temporary file, syncs it and renames it over the store, and does nothing
     when only lines moved. A hash or a rank that alone is another is written once the block's file has nothing

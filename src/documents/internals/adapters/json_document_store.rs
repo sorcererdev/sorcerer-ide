@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
+use crate::documents::internals::adapters::json_role::JsonRole;
 use crate::documents::internals::domain::block::BlockNumber;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::kept_document::{
@@ -21,7 +22,7 @@ use crate::workspace::{FilePath, NodeMark, Rank};
 const KIND: StoreKind = StoreKind {
     file: "documents",
     what: "documents",
-    format: 2,
+    format: 3,
     oldest_format_read: 1,
 };
 
@@ -118,6 +119,9 @@ struct JsonBlock {
     /// Not in a store of format 1, nor of a block that a person added.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     brought: Option<JsonBrought>,
+    /// Not in a store of format 1 or 2, nor of a block of the code buffer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    role: Option<JsonRole>,
 }
 
 /// The agent that brought a block, and why.
@@ -204,6 +208,7 @@ impl JsonBlock {
             rank_of_the_hash: block.mark.rank.of_the_hash,
             rank_of_the_label: block.mark.rank.of_the_label,
             brought: block.brought.as_ref().map(JsonBrought::of),
+            role: block.role.as_ref().map(JsonRole::of),
         }
     }
 
@@ -226,6 +231,7 @@ impl JsonBlock {
                 },
             },
             brought: self.brought.map(JsonBrought::kept),
+            role: self.role.map(JsonRole::kept).transpose()?,
         })
     }
 }

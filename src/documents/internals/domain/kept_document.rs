@@ -10,6 +10,7 @@ use super::block::{Block, BlockNumber};
 use super::brought::{Brought, Why};
 use super::document::Document;
 use super::document_name::DocumentName;
+use super::role::Role;
 
 /// A document as it is kept. The groups of what was typed are not: an undo ends with the core.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +37,8 @@ pub struct KeptBlock {
     pub mark: NodeMark,
     /// Who brought it and why, where that was an agent.
     pub brought: Option<KeptBrought>,
+    /// What it is in a document for work with agents. `None` for a block of the code buffer.
+    pub role: Option<Role>,
 }
 
 /// The agent that brought a block, as it is kept: by its name alone, as another run of the core gives the numbers of its
@@ -66,7 +69,7 @@ impl KeptBrought {
 }
 
 /// Whether `now` says something that `last`, which was last written, does not: another list, or another
-/// label, hash, rank or next number.
+/// label, hash, rank, role or next number.
 ///
 /// Other lines alone do not count, as each line typed above a block gives it others. Nor does the empty
 /// document `main` that every core starts with: a store without it says the same.
@@ -110,6 +113,7 @@ struct BlockSays<'a> {
     /// `None` while the file has unsaved edits.
     hash_and_rank: Option<(Hash, Rank)>,
     brought: Option<&'a KeptBrought>,
+    role: Option<&'a Role>,
 }
 
 impl KeptDocument {
@@ -166,6 +170,7 @@ impl KeptBlock {
             first_line: &self.mark.first_line,
             hash_and_rank: is_saved.then_some((self.mark.hash, self.mark.rank)),
             brought: self.brought.as_ref(),
+            role: self.role.as_ref(),
         }
     }
 
@@ -176,11 +181,13 @@ impl KeptBlock {
             lines: block.lines(),
             mark: block.mark().clone(),
             brought: block.brought().map(KeptBrought::of),
+            role: block.role().cloned(),
         }
     }
 
     fn restored(self) -> Block {
-        let block = Block::not_looked_for_yet(self.number, self.file, self.lines, self.mark);
+        let block = Block::not_looked_for_yet(self.number, self.file, self.lines, self.mark)
+            .with_role(self.role.map(Role::after_a_restart));
         match self.brought.and_then(KeptBrought::restored) {
             Some(brought) => block.brought_by(brought),
             None => block,

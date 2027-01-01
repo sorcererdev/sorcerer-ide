@@ -8,6 +8,7 @@ use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
@@ -15,6 +16,7 @@ use sorcerer_ide::documents::commands::add_blocks::{AddBlocksRequest, AddedOrNot
 use sorcerer_ide::documents::commands::catch_up::catch_up;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
+use sorcerer_ide::documents::commands::make_block::{MakeBlockRequest, make_block};
 use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::remove_all_blocks::remove_all_blocks;
@@ -22,13 +24,14 @@ use sorcerer_ide::documents::commands::remove_block::remove_block;
 use sorcerer_ide::documents::commands::remove_blocks::{RemoveBlocksRequest, remove_blocks};
 use sorcerer_ide::documents::commands::restore_documents::restore_documents;
 use sorcerer_ide::documents::commands::save_document::save_document;
+use sorcerer_ide::documents::commands::set_role::{SetRoleRequest, set_role};
 use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
 use sorcerer_ide::documents::commands::undo::undo;
 use sorcerer_ide::documents::main::{Documents, TestStore};
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought, DocumentEvent, DocumentName,
-    DocumentsRefusal, InGroup, Place, Why,
+    Asking, AskingState, BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought, DocumentEvent,
+    DocumentName, DocumentsRefusal, InGroup, Place, PlaceAsked, Role, RoleKind, Why,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::close_workspace::{
@@ -132,6 +135,27 @@ impl Core {
         add_block(&self.documents, &request).unwrap().block
     }
 
+    /// Makes the whole of `path` a block with `role`.
+    fn make_whole(&self, path: &str, role: Role) {
+        let add = AddBlockRequest {
+            document: DocumentName::main(),
+            file: file(path),
+            node: None,
+            at: None,
+            place: Place::Bottom,
+        };
+        make_block(&self.documents, &MakeBlockRequest { add, role }).unwrap();
+    }
+
+    fn set_role(&self, block: u64, role: Role) {
+        let request = SetRoleRequest {
+            document: DocumentName::main(),
+            block: BlockNumber(block),
+            role,
+        };
+        set_role(&self.documents, &request).unwrap();
+    }
+
     /// An agent shows the whole of `path` at the bottom of `main`.
     fn agent_shows(&self, path: &str, why: &str) {
         let request = AddBlocksRequest {
@@ -212,6 +236,25 @@ impl Core {
 
 fn file(path: &str) -> FilePath {
     FilePath::new(path).unwrap()
+}
+
+fn at(seconds: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
+/// A question below another block, asked at `now` of version A.
+fn a_question(state: AskingState) -> Role {
+    let place = PlaceAsked {
+        file: file(A_PATH),
+        lines: (35, 37),
+    };
+    Role {
+        kind: RoleKind::Question(Asking {
+            state,
+            place: Some(place),
+        }),
+        depth: 1,
+    }
 }
 
 fn numbers(blocks: &[BlockNow]) -> Vec<u64> {
@@ -567,6 +610,11 @@ fn no_command_leaves_a_change_out_of_the_store() {
     };
     remove_blocks(&core.documents, &remove).unwrap();
     kept_by("remove_blocks");
+    core.make_whole(A_PATH, a_question(AskingState::Open));
+    kept_by("make_block");
+    let made = core.blocks()[0].number.0;
+    core.set_role(made, a_question(AskingState::Done { at: at(120) }));
+    kept_by("set_role");
     open_document(&core.documents, &DocumentName::new("notes").unwrap()).unwrap();
     kept_by("open_document");
 }
@@ -662,7 +710,7 @@ fn the_store_is_one_json_file() {
         "kind": "function_item", "first_line": FN_NOW,
         "hash": hash, "rank_of_the_hash": 1, "rank_of_the_label": 1
     });
-    let expected = json!({"format": 2, "documents": [
+    let expected = json!({"format": 3, "documents": [
         {"name": "main", "next_number": 2, "blocks": [block]}
     ]});
     assert_eq!(written, expected);
@@ -718,7 +766,7 @@ fn an_unreadable_store_is_set_aside(bytes: &[u8]) {
 
 /// A store with `blocks` in the document `name`, whose next block is number 3.
 fn a_store_with(name: &str, blocks: &[Value]) -> Vec<u8> {
-    let store = json!({"format": 2, "documents": [
+    let store = json!({"format": 3, "documents": [
         {"name": name, "next_number": 3, "blocks": blocks}
     ]});
     store.to_string().into_bytes()
@@ -759,8 +807,8 @@ fn a_store_of_a_format_that_never_was_is_set_aside() {
 #[test]
 fn a_store_of_a_later_format_is_left_where_it_is() {
     for bytes in [
-        &br#"{"format":3,"documents":[]}"#[..],
-        &br#"{"format":3,"pages":{}}"#[..],
+        &br#"{"format":4,"documents":[]}"#[..],
+        &br#"{"format":4,"pages":{}}"#[..],
     ] {
         let dir = repository();
         put_a_store(&dir, bytes);
@@ -778,7 +826,7 @@ fn a_store_of_a_later_format_is_left_where_it_is() {
 
 /// The core before this one wrote it. It has all that a block had then, so nobody loses their document.
 #[test]
-fn a_store_of_format_1_is_read_and_written_as_2_at_the_next_change() {
+fn a_store_of_format_1_is_read_and_written_as_3_at_the_next_change() {
     let dir = repository();
     let before = json!({"format": 1, "documents": [
         {"name": "main", "next_number": 3, "blocks": [a_kept_block(1, A_PATH)]}
@@ -792,7 +840,7 @@ fn a_store_of_format_1_is_read_and_written_as_2_at_the_next_change() {
 
     core.remove(1);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 2);
+    assert_eq!(written["format"], 3);
     assert_eq!(written["documents"][0]["next_number"], 3);
 }
 
@@ -816,6 +864,147 @@ fn who_and_why_are_kept_and_the_session_is_not() {
     };
     let brought = second.blocks().remove(0).brought;
     assert_eq!(brought, Some(expected));
+}
+
+/// The role of a question, asked at `now`, as the store has it with its state.
+fn a_kept_question(state: &Value) -> Value {
+    let place = json!({"file": A_PATH, "lines": [35, 37]});
+    json!({"depth": 1, "kind": {"question": {"state": state, "place": place}}})
+}
+
+/// The store has the block of `now` with `role`.
+fn a_store_with_the_role(role: &Value) -> Vec<u8> {
+    let mut block = a_kept_block(1, A_PATH);
+    block["role"] = role.clone();
+    a_store_with("main", &[block])
+}
+
+fn written_role(dir: &TempDir) -> Value {
+    let written: Value = serde_json::from_slice(&fs::read(store_of(dir)).unwrap()).unwrap();
+    written["documents"][0]["blocks"][0]["role"].clone()
+}
+
+#[test]
+fn a_store_with_roles_reads_as_it_is_written() {
+    let failed = AskingState::Failed {
+        at: at(180),
+        why: "claude ended with no answer".to_string(),
+    };
+    let asked_nowhere = Asking {
+        state: AskingState::Open,
+        place: None,
+    };
+    let of_kind = |kind| Role { kind, depth: 0 };
+    let roles = [
+        (of_kind(RoleKind::Note), json!({"depth": 0, "kind": "note"})),
+        (
+            of_kind(RoleKind::Answer),
+            json!({"depth": 0, "kind": "answer"}),
+        ),
+        (of_kind(RoleKind::Code), json!({"depth": 0, "kind": "code"})),
+        (
+            of_kind(RoleKind::Task(asked_nowhere)),
+            json!({"depth": 0, "kind": {"task": {"state": "open"}}}),
+        ),
+        (
+            a_question(AskingState::Open),
+            a_kept_question(&json!("open")),
+        ),
+        (
+            a_question(AskingState::Done { at: at(120) }),
+            a_kept_question(&json!({"done": {"at": 120}})),
+        ),
+        (
+            a_question(failed),
+            a_kept_question(&json!({"failed": {"at": 180, "why": "claude ended with no answer"}})),
+        ),
+    ];
+    for (role, kept) in roles {
+        let dir = repository();
+        Core::serving(dir.path()).make_whole(A_PATH, role.clone());
+        assert_eq!(written_role(&dir), kept);
+
+        let next = Core::serving(dir.path());
+
+        assert_eq!(next.blocks()[0].role, Some(role));
+    }
+}
+
+/// No program of an agent outlives the core.
+#[test]
+fn what_was_at_work_is_open_after_a_restart() {
+    let dir = repository();
+    let at_work = a_question(AskingState::AtWork { since: at(60) });
+    Core::serving(dir.path()).make_whole(A_PATH, at_work);
+    let kept = a_kept_question(&json!({"at_work": {"since": 60}}));
+    assert_eq!(written_role(&dir), kept);
+
+    let next = Core::serving(dir.path());
+
+    let open = a_question(AskingState::Open);
+    assert_eq!(next.blocks()[0].role, Some(open));
+    assert_eq!(written_role(&dir), a_kept_question(&json!("open")));
+}
+
+#[test]
+fn another_role_is_worth_a_write_and_the_same_is_not() {
+    let store = TestStore::default();
+    let (core, _disk) = Core::started(&store, &[(A_PATH, VERSION_A)]);
+    core.make_whole(A_PATH, a_question(AskingState::Open));
+    let writes = store.writes();
+
+    core.set_role(1, a_question(AskingState::Open));
+    assert_eq!(store.writes(), writes);
+    core.set_role(1, a_question(AskingState::AtWork { since: at(60) }));
+    assert_eq!(store.writes(), writes + 1);
+
+    drop(core);
+    let (_next, _disk) = Core::started(&store, &[(A_PATH, VERSION_A)]);
+    assert_eq!(store.writes(), writes + 2, "it is open again");
+    let (_last, _disk) = Core::started(&store, &[(A_PATH, VERSION_A)]);
+    assert_eq!(store.writes(), writes + 2);
+}
+
+#[test]
+fn a_store_with_a_role_that_is_not_known_is_set_aside() {
+    for role in [
+        json!({"depth": 0, "kind": "poem"}),
+        json!({"depth": 0, "kind": "note", "color": "red"}),
+        json!({"depth": 0, "kind": "question"}),
+        a_kept_question(&json!("asleep")),
+        a_kept_question(&json!({"done": {"at": 120, "by": "claude"}})),
+        a_kept_question(&json!({"done": {"at": u64::MAX}})),
+    ] {
+        an_unreadable_store_is_set_aside(&a_store_with_the_role(&role));
+    }
+    let mut outside = a_kept_question(&json!("open"));
+    outside["kind"]["question"]["place"]["file"] = json!("../x");
+    an_unreadable_store_is_set_aside(&a_store_with_the_role(&outside));
+}
+
+/// The core before this one wrote it. Every block is there, with who brought it.
+#[test]
+fn a_store_of_format_2_is_read_and_written_as_3_at_the_next_change() {
+    let dir = repository();
+    let mut block = a_kept_block(1, A_PATH);
+    block["brought"] = json!({"by": "task 1  show the clock", "why": "says the time"});
+    let before = json!({"format": 2, "documents": [
+        {"name": "main", "next_number": 3, "blocks": [block]}
+    ]});
+    put_a_store(&dir, before.to_string().as_bytes());
+
+    let core = Core::serving(dir.path());
+
+    let blocks = core.blocks();
+    assert_eq!(lines(&blocks), [(35, 37)]);
+    assert!(blocks[0].brought.is_some());
+    assert_eq!(blocks[0].role, None);
+    assert!(!set_aside_of(&dir).exists());
+    core.add(A_PATH, FN_AT);
+    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
+    assert_eq!(written["format"], 3);
+    let kept = &written["documents"][0]["blocks"][0];
+    assert_eq!(kept["brought"], block["brought"]);
 }
 
 #[test]
@@ -853,7 +1042,7 @@ fn a_store_that_uses_a_number_twice_is_set_aside() {
 /// A name that this core does not know would be gone after its next write.
 #[test]
 fn a_store_that_says_more_than_is_known_is_set_aside() {
-    an_unreadable_store_is_set_aside(br#"{"format":2,"documents":[],"pages":[]}"#);
+    an_unreadable_store_is_set_aside(br#"{"format":3,"documents":[],"pages":[]}"#);
 }
 
 #[test]
