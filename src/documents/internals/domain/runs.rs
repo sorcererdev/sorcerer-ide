@@ -1,0 +1,36 @@
+//! What is under a block: the run of the blocks behind it that are deeper.
+
+use std::collections::BTreeSet;
+
+use crate::kernel::nesting::Nesting;
+
+use super::block::{Block, BlockNumber};
+use super::document::Document;
+use super::role::Role;
+
+impl Document {
+    /// The shown block `number` with all that is under it, top first. Of an away one it is that alone.
+    ///
+    /// Below a note with a question and the answer to that, the run of the note is the three. A block with no role is at depth
+    /// 0, and so are its neighbors in the code buffer: it is its whole run.
+    pub fn run_of(&self, number: BlockNumber) -> Vec<BlockNumber> {
+        let shown: Vec<BlockNumber> = self.blocks().map(Block::number).collect();
+        let index = shown.iter().position(|shown| *shown == number);
+        index.map_or(vec![number], |index| {
+            shown[self.nesting().run_of(index)].to_vec()
+        })
+    }
+
+    /// The run of each of `blocks`, each block once.
+    pub(super) fn runs_of(&self, blocks: &[BlockNumber]) -> Vec<BlockNumber> {
+        let mut named = BTreeSet::new();
+        let runs = blocks.iter().flat_map(|block| self.run_of(*block));
+        runs.filter(|block| named.insert(*block)).collect()
+    }
+
+    /// How the shown blocks are nested, by their depths.
+    pub(super) fn nesting(&self) -> Nesting {
+        let depth = |block: &Block| block.role().map_or(0, |role: &Role| role.depth);
+        Nesting::of(self.blocks().map(depth))
+    }
+}

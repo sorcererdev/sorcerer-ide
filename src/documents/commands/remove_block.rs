@@ -13,6 +13,9 @@ use crate::documents::queries::document_text::with_a_file_read;
 /// The number is not given to another block, and a key that names it is refused as `NoSuchBlock`. The file
 /// stays held.
 ///
+/// All that is under the block goes with it, as one step: a note with the questions below it, and a question with its
+/// answer. A block of the code buffer has nothing under it.
+///
 /// The block is away from then on: it is not shown, and it goes on through the changes to its file. That it went
 /// is a group of the document's history, which holds no edit. The next `undo` shows it again at its place in the
 /// list, with the text it has by then, and only the undo after that takes back what was typed before. So
@@ -31,7 +34,7 @@ pub fn remove_block(
     block: BlockNumber,
 ) -> Result<(), DocumentsRefusal> {
     documents.held.change(document, |held| {
-        without_the_blocks(documents, document, held, vec![block])
+        without_the_blocks(documents, document, held, held.run_of(block))
     })?;
     keep_documents(documents);
     Ok(())

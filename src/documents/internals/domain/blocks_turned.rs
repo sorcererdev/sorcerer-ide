@@ -40,6 +40,8 @@ impl Document {
     /// - A redo takes those out once more, and shows again the ones that went for them when it was undone. For a
     ///   deleted definition it takes out whatever the deletion leaves blank this time, among `had_text`, the shown
     ///   blocks that had a text before it.
+    /// - Each that is taken out goes with its run. An answer came by itself under the question that is undone, and nobody
+    ///   made it in a step of its own.
     pub fn with_blocks_turned(
         self,
         way: Way,
@@ -50,13 +52,15 @@ impl Document {
         let away = &group.away;
         let finding = self.findings.next();
         if way == Way::Undo {
-            let without_those_brought = BlocksTurned::of(self).without_these(&away.brought, texts);
+            let brought = self.runs_of(&away.brought);
+            let without_those_brought = BlocksTurned::of(self).without_these(&brought, texts);
             return without_those_brought.with_these_back(&away.once_made, texts, finding);
         }
         let taken_out = match group.step {
             Step::Deleted => self.without_those_left_blank(had_text, texts),
             Step::Typed | Step::TookOut | Step::PutBack | Step::Made | Step::ByAnAgent(_) => {
-                BlocksTurned::of(self).without_these(&away.once_made, texts)
+                let went = self.runs_of(&away.once_made);
+                BlocksTurned::of(self).without_these(&went, texts)
             }
         };
         taken_out.with_these_back(&away.once_undone, texts, finding)

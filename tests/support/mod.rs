@@ -26,6 +26,7 @@ pub mod task_core;
 pub mod tasks_over;
 pub mod the_program;
 pub mod told_after;
+pub mod tree_core;
 pub mod typescript;
 pub mod watched_core;
 

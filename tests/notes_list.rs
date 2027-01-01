@@ -99,23 +99,6 @@ fn with_the_cursor_in_no_block_it_goes_to_the_end() {
     assert_eq!(shows(&core)[3..], ["task 0 do it", "question 0", "note 0"]);
 }
 
-/// The question that the answer was below is gone, so the answer is read at the depth of the note above it.
-#[test]
-fn a_block_is_read_as_at_most_one_deeper_than_the_one_above() {
-    let core = opened();
-    let deep = make(&core.notes, AQuestion, Some(1));
-    core.types(deep, "deep");
-    core.takes_out(1);
-
-    // `deep` is the first one now, and is read at depth 0.
-    make(&core.notes, ANote, Some(deep));
-
-    assert_eq!(
-        shows(&core)[..3],
-        ["question 1 deep", "note 0", "question 0 first?"]
-    );
-}
-
 #[test]
 fn an_empty_block_becomes_what_is_made() {
     let core = BlocksCore::new();
