@@ -5,15 +5,17 @@ mod support;
 
 use sorcerer_ide::documents::commands::note_cursor::note_cursor;
 use sorcerer_ide::documents::commands::open_window::open_window;
+use sorcerer_ide::documents::commands::set_role::{SetRoleRequest, set_role};
 use sorcerer_ide::documents::commands::show_code_under::{
     CodeToShow, ShowCodeUnderRequest, show_code_under,
 };
 use sorcerer_ide::documents::queries::every_block::every_block;
 use sorcerer_ide::documents::{
-    BlockListed, BlockNumber, CursorOfAWindow, DocumentEvent, DocumentName, DocumentsRefusal, Fold,
-    RoleKind, ShownOrAway,
+    Asking, AskingState, Begins, BlockListed, BlockNumber, CursorOfAWindow, DocumentEvent,
+    DocumentName, DocumentsRefusal, Fold, RoleKind, ShownOrAway,
 };
 use sorcerer_ide::workspace::queries::file_text::file_text;
+use std::time::SystemTime;
 use support::document_core::{FN_AT, FN_NOW, IMPL_CLOCK, file};
 use support::tree_core::TreeCore;
 use support::{A_PATH, VERSION_A, held, told};
@@ -29,11 +31,35 @@ fn notes(tree: &str) -> TreeCore {
 
 /// Shows the nodes of version A with these first lines under the note `letter`, or the whole file for `file`.
 fn shows_under(notes: &TreeCore, letter: char, first_lines: &[&str]) {
+    shows_under_block(notes, notes.number(letter), first_lines);
+}
+
+fn shows_under_block(notes: &TreeCore, under: BlockNumber, first_lines: &[&str]) {
     let code = first_lines.iter().map(|first_line| CodeToShow {
         file: file(A_PATH),
         node: (*first_line != "file").then(|| held(notes.core.node(A_PATH, first_line).id)),
     });
-    try_to_show(notes, notes.number(letter), code.collect()).unwrap();
+    try_to_show(notes, under, code.collect()).unwrap();
+}
+
+/// Has the note `letter` be something else, as deep as it is.
+fn is_now(notes: &TreeCore, letter: char, kind: RoleKind) {
+    let request = SetRoleRequest {
+        document: DocumentName::main(),
+        block: notes.number(letter),
+        kind,
+    };
+    set_role(&notes.core.documents, &request).unwrap();
+}
+
+fn asking(state: AskingState) -> Asking {
+    Asking {
+        state,
+        place: None,
+        begins: Begins::Anew,
+        changed: 0,
+        sent: None,
+    }
 }
 
 fn try_to_show(
@@ -134,6 +160,7 @@ fn the_text_is_that_of_the_definition() {
 #[test]
 fn what_an_earlier_task_changed_too_goes_to_the_later_one() {
     let notes = notes("a b");
+    is_now(&notes, 'a', RoleKind::Answer);
     shows_under(&notes, 'a', &[FN_AT, FN_NOW]);
 
     shows_under(&notes, 'b', &[FN_NOW]);
@@ -154,6 +181,7 @@ fn what_an_earlier_task_changed_too_goes_to_the_later_one() {
 #[test]
 fn new_ones_and_those_that_go_there_are_in_the_order_given() {
     let notes = notes("a b");
+    is_now(&notes, 'a', RoleKind::Answer);
     shows_under(&notes, 'a', &[FN_NOW]);
 
     shows_under(&notes, 'b', &[FN_AT, FN_NOW]);
@@ -165,6 +193,7 @@ fn new_ones_and_those_that_go_there_are_in_the_order_given() {
 #[test]
 fn it_stays_where_it_is_while_a_cursor_is_in_it() {
     let notes = notes("a b");
+    is_now(&notes, 'a', RoleKind::Answer);
     shows_under(&notes, 'a', &[FN_NOW]);
     notes.folds('a', Fold::Open).unwrap();
     has_the_cursor_in(&notes, 3);
@@ -180,6 +209,7 @@ fn it_stays_where_it_is_while_a_cursor_is_in_it() {
 #[test]
 fn it_stays_while_a_window_has_not_told_where_its_cursor_is() {
     let notes = notes("a b");
+    is_now(&notes, 'a', RoleKind::Answer);
     shows_under(&notes, 'a', &[FN_NOW]);
     open_window(&notes.core.documents, &DocumentName::main());
 
@@ -263,11 +293,68 @@ fn one_inside_the_code_of_an_earlier_task_leaves_that_there() {
 #[test]
 fn a_whole_file_that_two_tasks_changed_goes_to_the_later_one() {
     let notes = notes("a b");
+    is_now(&notes, 'a', RoleKind::Answer);
     shows_under(&notes, 'a', &["file"]);
 
     shows_under(&notes, 'b', &["file"]);
 
     assert_eq!(all(&notes)[2], "3 1 fixed_clock.rs");
+}
+
+/// No agent brought it there: it is what the person has to read beside their note, or sends with their task.
+#[test]
+fn code_that_a_person_put_there_stays() {
+    let open = RoleKind::Task(asking(AskingState::Open));
+    for under in [RoleKind::Note, open] {
+        let notes = notes("a b");
+        is_now(&notes, 'a', under);
+        shows_under(&notes, 'a', &[FN_NOW]);
+        let before = all(&notes);
+        told(&notes.core.documents);
+
+        shows_under(&notes, 'b', &[FN_NOW]);
+
+        assert_eq!(all(&notes), before);
+        assert_eq!(fold_of(&notes, 'b'), Fold::Open, "nothing came there");
+        assert_eq!(told(&notes.core.documents), []);
+    }
+}
+
+/// Code that stands under other code is under what that code is under only by way of it.
+#[test]
+fn code_under_other_code_stays_there() {
+    let notes = notes("a b");
+    is_now(&notes, 'a', RoleKind::Answer);
+    shows_under(&notes, 'a', &[FN_AT]);
+    shows_under_block(&notes, BlockNumber(3), &[FN_NOW]);
+    let before = all(&notes);
+
+    shows_under(&notes, 'b', &[FN_NOW]);
+
+    assert_eq!(all(&notes), before);
+}
+
+/// Where a task said nothing, what it changed is under the task itself.
+#[test]
+fn what_is_under_a_task_that_was_given_goes_to_the_later_one() {
+    let since = SystemTime::UNIX_EPOCH;
+    let done = AskingState::Done {
+        at: None,
+        conversation: None,
+    };
+    let failed = AskingState::Failed {
+        at: None,
+        why: "the agent ended".to_string(),
+    };
+    for state in [AskingState::AtWork { since }, done, failed] {
+        let notes = notes("a b");
+        is_now(&notes, 'a', RoleKind::Task(asking(state)));
+        shows_under(&notes, 'a', &[FN_NOW]);
+
+        shows_under(&notes, 'b', &[FN_NOW]);
+
+        assert_eq!(all(&notes)[1..], ["2 0 b.txt", "3 1 fixed_clock.rs"]);
+    }
 }
 
 /// The person had it open, and its agent was given the task once more.

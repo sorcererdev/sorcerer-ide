@@ -1,15 +1,16 @@
 //! The `give_block` command of the notes feature: gives a question or a task of the notes to an agent.
 
+use crate::agents::ConversationId;
 use crate::documents::commands::set_role::{SetRoleRequest, set_role};
-use crate::documents::{Asking, AskingState, BlockListed, BlockNumber, DocumentsRefusal, RoleKind};
+use crate::documents::{Asking, AskingState, BlockNumber, DocumentsRefusal, RoleKind, Sent};
 use crate::notes::commands::open_blocks::{list_now, save};
 use crate::notes::commands::write_answers::write_each_answer;
 use crate::notes::internals::domain::list::NotesList;
 use crate::notes::internals::domain::places::notes_document;
 use crate::notes::internals::domain::refusal::NotesRefusal;
-use crate::notes::internals::domain::told::{ToldBlock, notes_told};
 use crate::notes::main::Notes;
-use crate::tasks::commands::give_task::{About, GiveTaskRequest, give_task};
+use crate::notes::queries::what_is_seen::what_is_seen;
+use crate::tasks::commands::give_task::{GiveTaskRequest, give_task};
 use crate::tasks::commands::say_its_block::say_its_block;
 use crate::tasks::commands::stop_task::stop_task;
 use crate::tasks::queries::tasks_now::tasks_now;
@@ -20,13 +21,14 @@ use crate::workspace::{Author, FilePath};
 /// The `give_block` command: starts an agent on the question or the task that is the block `number` of the notes.
 ///
 /// 1. Write what became of the tasks that are over, so that the block is what it says.
-/// 2. Give its text as it is now, with what stands above it, the nearest first, 8 KiB of that at most. To a question the
+/// 2. Give its text as it is now, with all that the person has in the editor ([`what_is_seen`]). To a question the
 ///    agent can only read and show code.
 /// 3. Have the block say that an agent is at work, and since when. Its end is written there.
 /// 4. Save the block. No text is changed.
 ///
 /// One that was made on an exchange (`Begins::FromAbove`) goes on from the conversation of what was asked above it, and is
-/// told what the notes say since. Where there is none yet, as an agent is at work on that, nobody waits: it begins anew.
+/// told what the person has in the editor all the same, as it is now. Where there is none yet, as an agent is at work on
+/// that, nobody waits: it begins anew.
 ///
 /// A block that is open or failed can be given. A second press while the agent is at work is refused (`AtWork`), as is one
 /// that is done (`DoneAlready`) and one that asks for nothing (`AsksForNothing`).
@@ -37,7 +39,7 @@ pub fn give_block(notes: &Notes, number: BlockNumber) -> Result<Task, NotesRefus
     let given = Given::of(&list, number)?;
     given.may_be_given(notes)?;
     let instruction = file_text(&notes.workspace, &given.file)?.text;
-    let task = given.start(notes, instruction, given.about(notes, &list))?;
+    let task = given.start(notes, instruction, list.goes_on_from(number).cloned())?;
     write_each_answer(notes);
     // One that cannot be saved stays unsaved, and the person is told of that as for any other file.
     drop(save(notes, &given.file, Author::Person));
@@ -46,7 +48,8 @@ pub fn give_block(notes: &Notes, number: BlockNumber) -> Result<Task, NotesRefus
 }
 
 /// Gives the block `number` once more, whose agent did not take up the conversation that it was to go on from: now in a new
-/// one, with all that stands above it. What is asked is what was sent with `refused`, and not what was typed in the block since.
+/// one, with all that the person has in the editor by then. What is asked is what was sent with `refused`, and not what was
+/// typed in the block since.
 /// The block says all along that an agent is at work.
 pub(super) fn give_anew(
     notes: &Notes,
@@ -55,8 +58,7 @@ pub(super) fn give_anew(
 ) -> Result<Task, NotesRefusal> {
     let list = list_now(notes)?;
     let given = Given::of(&list, number)?;
-    let instruction = refused.instruction.clone();
-    given.start(notes, instruction, given.about_all_above(notes, &list))
+    given.start(notes, refused.instruction.clone(), None)
 }
 
 /// A block that may be given.
@@ -104,13 +106,14 @@ impl Given {
         &self,
         notes: &Notes,
         instruction: String,
-        about: About,
+        goes_on_from: Option<ConversationId>,
     ) -> Result<Task, NotesRefusal> {
         let request = GiveTaskRequest {
             place: None,
             instruction,
             asked: self.asked,
-            about,
+            seen: what_is_seen(notes, Some(self.number)),
+            goes_on_from,
         };
         let task = give_task(&notes.tasks, &request)?;
         if let Err(refusal) = say_it_is_at_work(notes, self, &task) {
@@ -121,21 +124,6 @@ impl Given {
         Ok(task)
     }
 
-    /// The conversation that it goes on from with what the notes say since, or all that stands above it.
-    fn about(&self, notes: &Notes, list: &NotesList) -> About {
-        match list.goes_on_from(self.number) {
-            Some((from, conversation)) => About::GoingOn {
-                conversation: conversation.clone(),
-                since: told(notes, list.since(from, self.number)),
-            },
-            None => self.about_all_above(notes, list),
-        }
-    }
-
-    fn about_all_above(&self, notes: &Notes, list: &NotesList) -> About {
-        About::TheNotesAbove(told(notes, list.above(self.number)))
-    }
-
     fn at_work(&self, task: &Task) -> RoleKind {
         let asking = Asking {
             state: AskingState::AtWork {
@@ -143,6 +131,7 @@ impl Given {
             },
             // What the one before it changed is not what this one does.
             changed: 0,
+            sent: Some(sent_with(task)),
             ..self.asking.clone()
         };
         match self.asked {
@@ -152,14 +141,12 @@ impl Given {
     }
 }
 
-/// What an agent is told of `blocks`, which come the nearest first.
-fn told<'a>(notes: &Notes, blocks: impl Iterator<Item = &'a BlockListed>) -> String {
-    // A block whose file cannot be read now has nothing to tell.
-    let text_of = |file: &FilePath| {
-        let read = file_text(&notes.workspace, file);
-        read.map_or_else(|_| String::new(), |read| read.text)
-    };
-    notes_told(blocks.map(|block| ToldBlock::of(block, || text_of(&block.file))))
+/// How much the agent of `task` was told, for its block.
+pub(super) fn sent_with(task: &Task) -> Sent {
+    Sent {
+        bytes: task.told_bytes,
+        at: task.given_at,
+    }
 }
 
 /// The newest one.

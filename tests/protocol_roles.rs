@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use sorcerer_ide::agents::ConversationId;
-use sorcerer_ide::documents::{Asking, AskingState, Begins, PlaceAsked, Role, RoleKind};
+use sorcerer_ide::documents::{Asking, AskingState, Begins, PlaceAsked, Role, RoleKind, Sent};
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::pass_told_on::pass_told_on;
 use sorcerer_ide::protocol::messages::{Answer, Message, Push, Reply, Request, WireBlock};
@@ -31,6 +31,7 @@ fn a_question(state: AskingState) -> Role {
             place: Some(place),
             begins: Begins::Anew,
             changed: 0,
+            sent: None,
         }),
         depth: 1,
     }
@@ -69,9 +70,17 @@ fn a_role_on_the_wire() {
         place: None,
         begins: Begins::FromAbove,
         changed: 0,
+        sent: None,
     };
     let that_changed_2 = Asking {
         changed: 2,
+        ..asked_nowhere.clone()
+    };
+    let that_was_sent = Asking {
+        sent: Some(Sent {
+            bytes: 5_120,
+            at: at(1_798_571_100),
+        }),
         ..asked_nowhere.clone()
     };
     let roles = [
@@ -88,6 +97,10 @@ fn a_role_on_the_wire() {
         (
             a_role(RoleKind::Task(that_changed_2)),
             json!({"kind": "task", "depth": 0, "state": "open", "changed": 2}),
+        ),
+        (
+            a_role(RoleKind::Task(that_was_sent)),
+            json!({"kind": "task", "depth": 0, "state": "open", "sent": {"bytes": 5_120, "at": 1_798_571_100}}),
         ),
         (
             a_question(AskingState::Open),

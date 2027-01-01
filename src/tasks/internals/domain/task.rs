@@ -34,6 +34,8 @@ pub struct Task {
     pub given_at: SystemTime,
     /// When its program was gone. `None` until then.
     pub ended_at: Option<SystemTime>,
+    /// How many bytes its program was given: how to work, what the person has in the editor, and the instruction.
+    pub told_bytes: usize,
     pub state: State,
     /// The last that the agent said, 8 KiB of it at most. A question to the person is here.
     pub words: String,

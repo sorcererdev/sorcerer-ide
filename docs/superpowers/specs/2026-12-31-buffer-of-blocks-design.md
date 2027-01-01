@@ -1,13 +1,15 @@
 # One buffer of blocks for work with agents
 
-2026-12-31. Status: **approved.** Steps 1 to 6 are built: `../plans/2026-12-31-roles-of-blocks.md`,
+2026-12-31. Status: **approved, and all seven steps are built**: `../plans/2026-12-31-roles-of-blocks.md`,
 `../plans/2026-12-31-blocks-in-the-notes.md`, `../plans/2026-12-31-the-run-of-a-block.md`,
-`../plans/2027-01-01-the-star.md`, `../plans/2027-01-01-follow-ups.md` and `../plans/2027-01-01-what-a-task-changed.md`. This
+`../plans/2027-01-01-the-star.md`, `../plans/2027-01-01-follow-ups.md`, `../plans/2027-01-01-what-a-task-changed.md` and
+`../plans/2027-01-01-code-in-the-notes.md`. This
 replaces two earlier designs
 for the notes, one with hidden marks and one with cards on lines of text. Decided by the person who uses the editor: blocks as
 in the code buffer, all text editable, nothing special in the text, one buffer for work with agents beside the code buffer,
 built on the code that is there. The two buffers may be one some day, as in the language Eve, where prose, live code and
 results are one document.
+
 
 
 
@@ -114,14 +116,16 @@ is, and `space o` is in this buffer only.
 
 - **Where the new block goes:** on a note or on code, under it. On a question, a task or an answer, below that whole exchange at
   the same depth, and it goes on with the same conversation. So a long exchange does not wander to the right.
-- **What the agent is told** is what stands above, the nearest first, 8 KiB at most, as today. Of a block of code it is told the
-  place, as it reads the code itself.
+- **What the agent is told** is all that the person has in the notes and in the code buffer, in full, as the person decided on
+  2027-01-01 (step 7). An agent that connects by itself is told none of it.
+
 - **Only `enter` sends.** It changes no text, so `u` behind it takes back what was typed before, and a key that is pressed while
   an answer arrives does no harm (two faults of #69).
 - **The answer** is a block under the question. The cursor stays where it is. The agent is told to write plain text. From then
   on it is text like any other, and can be changed and asked about.
 - **A follow-up** starts the program with `--resume`. It starts with an id of the conversation today and never takes one up
-  again. Where that is refused, the blocks above are sent as a new conversation.
+  again. Where that is refused, it starts as a new conversation, which is told all that the person has as any other is.
+
 - **In the code buffer** `space q` and `space t` ask in one line as today, and make the same block at the end of this buffer, with
   the place in its header. There `enter` on a done one goes to the code.
 

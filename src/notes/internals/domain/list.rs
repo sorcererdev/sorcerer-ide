@@ -1,8 +1,8 @@
-//! The list of the notes as it is read: where a new block goes, and what stands above one.
+//! The list of the notes as it is read: where a new block goes, and which conversation one goes on from.
 
 use crate::agents::ConversationId;
 use crate::documents::{
-    AskingState, Begins, BlockListed, BlockNumber, Place, RoleKind, ShownOrAway,
+    Asking, AskingState, Begins, BlockListed, BlockNumber, Place, RoleKind, ShownOrAway,
 };
 use crate::kernel::nesting::Nesting;
 
@@ -62,21 +62,24 @@ impl NotesList {
         }
     }
 
-    /// The blocks above `number`, the nearest first.
-    pub fn above(&self, number: BlockNumber) -> impl Iterator<Item = &BlockListed> {
-        let end = self.index_of(number).unwrap_or(0);
-        self.shown[..end].iter().rev()
-    }
-
-    /// The blocks from `first` to the one above `number`, the nearest first.
-    pub fn since(
-        &self,
-        first: BlockNumber,
-        number: BlockNumber,
-    ) -> impl Iterator<Item = &BlockListed> {
-        let begin = self.index_of(first).unwrap_or(0);
-        let end = self.index_of(number).unwrap_or(begin).max(begin);
-        self.shown[begin..end].iter().rev()
+    /// Where code goes that is put in with the cursor in `at`. On a note, and on what is not sent or failed, it goes below all
+    /// that is under that, one deeper. On code it goes below that and all under it, as deep. On an exchange with an agent it
+    /// goes below the whole of it, as deep as what was asked. With no such block it goes to the end.
+    pub fn place_for_code(&self, at: Option<BlockNumber>) -> Place {
+        let Some(at) = at.and_then(|number| self.index_of(number)) else {
+            return Place::Bottom;
+        };
+        let here = &self.shown[at];
+        match here.role.as_ref().map(|role| &role.kind) {
+            Some(RoleKind::Question(asking) | RoleKind::Task(asking)) if is_to_send(asking) => {
+                Place::LastUnder(here.number)
+            }
+            Some(RoleKind::Question(_) | RoleKind::Task(_) | RoleKind::Answer) => {
+                Place::Behind(self.head_of_the_exchange(at))
+            }
+            Some(RoleKind::Note) => Place::LastUnder(here.number),
+            Some(RoleKind::Code) | None => Place::Behind(here.number),
+        }
     }
 
     /// What a question or a task begins with that is made with the cursor in `at`: on what was asked or answered it goes on
@@ -90,7 +93,7 @@ impl NotesList {
         }
     }
 
-    /// The block that `number` goes on from, and its conversation: of the questions and tasks above it, as deep and under
+    /// The conversation that the block `number` goes on from: of the questions and tasks above it, as deep and under
     /// the same block, the nearest that is done and has one.
     ///
     /// ```text
@@ -101,7 +104,7 @@ impl NotesList {
     /// ```
     ///
     /// Block 4 goes on from 1, as the agent of 3 never came to its end. `None` for one that begins anew.
-    pub fn goes_on_from(&self, number: BlockNumber) -> Option<(BlockNumber, &ConversationId)> {
+    pub fn goes_on_from(&self, number: BlockNumber) -> Option<&ConversationId> {
         let at = self.index_of(number)?;
         if begins_with(&self.shown[at]) == Begins::Anew {
             return None;
@@ -110,7 +113,7 @@ impl NotesList {
         let depth = self.nesting.depth(at);
         let beside = (first_beside..at).filter(|other| self.nesting.depth(*other) == depth);
         let mut nearest_first = beside.rev().map(|index| &self.shown[index]);
-        nearest_first.find_map(|block| Some((block.number, conversation_of(block)?)))
+        nearest_first.find_map(conversation_of)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &BlockListed> {
@@ -135,6 +138,11 @@ fn is_of_an_exchange(kind: &RoleKind) -> bool {
         kind,
         RoleKind::Question(_) | RoleKind::Task(_) | RoleKind::Answer
     )
+}
+
+/// Whether a person can still send it, or send it again.
+fn is_to_send(asking: &Asking) -> bool {
+    matches!(asking.state, AskingState::Open | AskingState::Failed { .. })
 }
 
 /// What a question or a task begins with. Any other block asks for nothing, so it goes on from nothing.

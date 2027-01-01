@@ -985,12 +985,14 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   number, file, lines, what the node is found by, which is kind, first line, hash and ranks, who brought the block
   and why, where that was an agent, and its role, where it has one (`json_role.rs`). It holds no
   text of a file beyond that first line, no undo groups and no session of an agent, as another run gives its number to
-  another. That is the format 7, in which a task says how much its agent changed. The older formats are read too: in 6 a
+  another. That is the format 8, in which a question or a task says how many bytes its agent was sent, and when. The older
+  formats are read too: in 7 a task says how much its agent changed, in 6 a
   question that is done has its conversation and one that goes on from what stands
   above it says so, in 5 a block can be folded, in 3 and 4 each question that is done has its
   time, 2 has no role, and 1 has nobody who brought a block either. A conversation that is not a UUID makes the store one that
   cannot be read, as it becomes an argument of a program. A question or a task that was
   at work is open in the next core, as no program of an agent outlives its core (`after_a_restart`).
+
 
 
   - **When.** Every command that may change the list, a label or a hash ends with `keep_documents`, with the
@@ -1255,14 +1257,16 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   comes while the program is being started is kept, and sent right after. The program is told how to work, the file, the
   lines and the definition, and then the instruction. No text of the code is sent, as the agent reads it with its tools,
   and it never begins with the person's words, which could be a command of the program.
-- **A task may be given at no code**, from the start page. It has no place then (`place` is `None`), and its agent is told
-  that in the place of the file and the lines.
+- **A task may be given at no code**, from the start page. It has no place then (`place` is `None`), and where the person has
+  nothing in the editor its agent is told that it is at no code.
+
 - **A task asks for a change or for an answer** (`Asked`). For an answer the program gets the tools that change no file
   and take nothing away: those that read, `blocks` and `add_blocks` (`Tool::READING`). It is told to change no file, and to
   show the code that its answer speaks of. The flags of a program are not relied on: the ticket has the tools too
   (`expect_session_with_at_most`), and once a session has shown it the core refuses it every other tool. The bridge shows
-  the ticket before it passes on anything else. A task of the notes is told the blocks above it in the place of the
-  code (`About`).
+  the ticket before it passes on anything else. Before the instruction stands what the person has in the editor, as `notes`
+  writes it, and then the place, where there is one (`Context`).
+
 - **A task is `Starting`**, then `Working` with the tool it called last, and at its end `Done`, `Stopped` or `Failed` with
   why. `Stopping` is between a stop and the end of the program, whatever comes meanwhile. What a task was first stopped
   for is what it becomes. A tool that is not one of the core's stops it at once, and an answer of an agent whose session
@@ -1331,20 +1335,36 @@ The rules behind it are in [the design](superpowers/specs/2026-12-31-buffer-of-b
   note, one deeper. On a question, a task or an answer it goes below that whole exchange, as deep as the question. An empty
   block that nobody was asked about becomes what is made, so no empty note is left above. A new block is a step of the
   history, and a turned one is not.
-- **`give_block`** gives a question or a task to an agent, through `give_task`, with what stands above it in the notes, the
-  nearest first, 8 KiB at most. The role then says that an agent is at work, and since when, and the text is as it was. One at
+- **`put_code`** puts a definition, or a whole file, into the notes as a block of code: on a note, and on a question or a task that
+  is not given yet, under it; on code below that, as deep; and on what an agent works on or has done below the whole exchange. In
+  empty notes it is the first block. It is one step of the history and changes no file. Where those lines are there already,
+  folded away or not, the cursor goes to them, and where a part of them is there it is refused (`APartIsShown`), so no text is in
+  the notes twice and no block goes away.
+- **`give_block`** gives a question or a task to an agent, through `give_task`, with all that the person has in the editor
+  (`what_is_seen`). The role then says that an agent is at work, and since when, and the text is as it was. One at
   work, one that is done and an empty one are refused; one that failed can be given again.
+- **`what_is_seen`** writes the notes and the code buffer as one text, as they are now: each block below what it is and as far in as
+  it is deep, with what is folded away and what is not saved, and code with its file and its lines. It says which block the agent
+  is given. Every task and question has it, those that are asked in the code and those that go on from an answer too. It
+  has 256 KiB at most. Where it would have more, the code buffer has the places of its blocks and no text, and where that is
+  not enough the notes that are farthest from what is asked go, and it is said how many. Code whose file Git ignores, or whose
+  rules cannot be told, is not in it. No tool gives it: an agent that connects by itself is not told of the notes. The block
+  keeps how many bytes its agent was sent, and when (`Asking::sent`), for the store and the wire; no header shows it yet.
+
 - **What is made on an exchange goes on from it.** `make_here` says on the block whether it was made on a question, a task or an
-  answer (`Begins::FromAbove`), or on a note or in the code (`Begins::Anew`). When such a block is given, the order of the list
+  answer (`Begins::FromAbove`), or on a note, on code or in the code buffer (`Begins::Anew`). When such a block is given, the
+  order of the list
   says what it goes on from: the nearest question or task above it that is as deep, under the same block, done, and has a
   conversation (`goes_on_from`). So a move or a block that was taken out is taken into account, and no block names another. One
   that is at work, failed or is open is passed over, and nobody waits. The agent goes on in a copy of that conversation, so two
-  can go on from one answer at the same time, and one that fails leaves the earlier one as it was. It is told the notes from
-  that block on, as they are now, 8 KiB at most, and so hears of an answer that the person changed.
+  can go on from one answer at the same time, and one that fails leaves the earlier one as it was. It is told all that is seen
+  now, as any other is, and so hears of an answer that the person changed.
+
 - **A conversation can be gone**, as `claude` deletes old ones. `write_answers` then forgets the task and gives the block again at
-  once, as one that begins anew, with all that stands above it (`give_anew`). The block says all along that an agent is at work.
+  once, as one that begins anew (`give_anew`). The block says all along that an agent is at work.
   As the second one goes on from nothing it cannot be refused for that, so there is never a third. Where the second cannot
   start, as with 4 tasks at work, the block has failed and says why. One that the person stopped is open and is not given again.
+
 - **`ask_from_code`** gives what a person asks for in the code, through `give_task`, and has it stand at the end of the notes, with
   where it was asked in its role. Where there are no notes yet it is the first block. What was given
   at no code has no place. The block came by itself and is no step: an undo in the notes is about what was done there.
@@ -1359,19 +1379,24 @@ The rules behind it are in [the design](superpowers/specs/2026-12-31-buffer-of-b
   changed (`changed_by`). The number goes on the block of the task, also where it failed or was stopped, and stays as it is
   when a person reviews the code. The code is shown under the answer, folded away, or else under the task itself
   (`show_code_under`): the first 20 pieces of it, as the number has them all. A later task that changed the same lines has that
-  block under its own answer then, so no code is there twice. No change is missed, as the end is written only after all events
+  block under its own answer then, so no code is there twice. Code that a person put into the notes stays where they put it, with
+  the marks of the change: only what is under an answer, or under a task that is not open, goes to another.
+  No change is missed, as the end is written only after all events
   before it were followed (`take_the_end`). The thread that follows them looks for such an end once more as the core stops.
+
 
 
 - **One lock**, which the feature takes before all others, keeps two of these from running at once. It guards no value: all
   there is to know is in the document and in the list of `tasks`.
 - **`save_notes`** saves the files of the blocks and no source file whose code is shown among them.
-- **On the wire.** `open_note_blocks`, `make_block_here {at, what}`, which is answered as `add_block` is, `give_block
+- **On the wire.** `open_note_blocks`, `make_block_here {at, what}` and `put_code_here {at, file, node, byte}`, which are answered
+  as `add_block` is, `give_block
   {block}`, which is answered as `give_task` is, and `save_notes`, which is answered as `save_document` is. `open_notes`, of a
   window that would read the notes as one text, is refused
   as `older_window`. `ask_question` has the fields of `give_task`, and its agent has only the tools that read. It is a
   request of its own, so that an older core refuses it: a field of `give_task` would go unread there, and the question
   would be a task that may change code. No tool and no command of the command line has them.
+
 
 - **With 500 blocks** a key takes less than 1 ms, a move or a fold about 6 ms and a new block about 10 ms. A key takes no
   longer while the disk changes (`benches/notes.rs`), so the file of each block is held open. Old notes of 500 questions take
@@ -1771,7 +1796,15 @@ for the view's tests); the core never names them.
   the view of the code, which goes to the first change to review that the task's agent made. Where there is none, a task
   that was given in the code leads to the place it was given at, and any other to the first block that its
   agent brought and that is still shown. A question leads to the place in the code that it was asked at (`code_at`), as does a
-  task of an earlier run of the core. One with no place says that its answer is below it.
+  task of an earlier run of the core. One with no place says that its answer is below it. On code it goes to that code in the
+  code buffer, with the cursor on the same line: in the block that shows it, or in a new one at the bottom.
+
+  **Code comes to where the person looks for it.** `find_definition` and the other lists, a file that is there already and a row
+  of the tree all ask for a block through `View::ask_to_show`. In the code that is `add_block`, below the block with the cursor,
+  and in the notes `put_code_here`, where the core says the place. What is typed behind `enter` is for the new block in both.
+  The built-in mapping has `space a` find for the pane that it is pressed in; `space f`, `space e`, `space n` and `space s p` go
+  to the code first.
+
 
   **A block is moved and folded where it stands, with all that is under it.** `move_block` with `up`, `down`, `out` or `in`, and
   `fold`, ask the core for it (`arrange_step.rs`). The document is read again after the answer, as after a block was taken

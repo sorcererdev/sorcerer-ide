@@ -308,8 +308,8 @@ static REGISTRY: &[Entry] = &[
     ),
     entry(
         "code_at",
-        "<first>-<last> <file>",
-        "Goes to these lines of a file, such as 35-37 src/a.rs.",
+        "<line> of <first>-<last> <file>",
+        "Goes to a line of these lines of a file, such as 36 of 35-37 src/a.rs.",
     ),
     entry(
         "answer_yes",

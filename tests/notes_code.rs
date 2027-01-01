@@ -11,6 +11,7 @@ use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::notes::ToMake;
 use sorcerer_ide::notes::commands::give_block::give_block;
 use sorcerer_ide::notes::commands::make_here::{MakeHereRequest, make_here};
+use sorcerer_ide::notes::commands::put_code::{PutCodeRequest, put_code};
 use sorcerer_ide::notes::commands::write_answers::write_answers;
 use sorcerer_ide::review::queries::to_review::to_review;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
@@ -18,9 +19,9 @@ use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
 use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::{Author, SessionNumber, TextEdit, TimeOfTheVersion};
 use support::blocks_core::{BlocksCore, notes_document};
-use support::document_core::file;
+use support::document_core::{FN_NOW, file};
 use support::task_core::answers;
-use support::{A_PATH, VERSION_A};
+use support::{A_PATH, VERSION_A, held};
 
 const SELF_TIME: &str = "self.time\n";
 const SELF_TIME_OF_AT: &str = "Self { time }";
@@ -282,6 +283,52 @@ fn a_later_task_that_changes_the_same_has_its_block() {
         ]
     );
     assert_eq!((changed(&core, 1), changed(&core, later)), (1, 1));
+}
+
+fn puts(core: &BlocksCore, at: Option<u64>) {
+    let request = PutCodeRequest {
+        at: at.map(BlockNumber),
+        file: file(A_PATH),
+        node: Some(held(core.tasks.core.node(A_PATH, FN_NOW).id)),
+        byte: None,
+    };
+    put_code(&core.notes, &request).unwrap();
+}
+
+/// The task says what it changed by its number alone: the code is in the notes already, where the person wants it.
+#[test]
+fn a_task_takes_no_code_away_that_a_person_put_there() {
+    for (at, stays) in [(Some(2), "3 1 code"), (None, "3 0 code")] {
+        let (core, session) = at_work();
+        puts(&core, at);
+
+        changes(&core, session, SELF_TIME, "self.time.later()\n");
+        says_and_ends(&core, 0, "Done.");
+        is_written(&core);
+
+        assert_eq!(all(&core), ["1 0 task", "4 1 answer", "2 0 note", stays]);
+        assert_eq!(in_sight(&core), [1, 4, 2, 3]);
+        assert_eq!(changed(&core, 1), 1);
+    }
+}
+
+#[test]
+fn code_that_was_put_on_the_task_goes_under_its_answer() {
+    let core = BlocksCore::with_old_notes("- [ ] do it\nlater\n");
+    core.opens();
+    puts(&core, Some(1));
+    gives(&core, 1);
+    let session = core.tasks.connects(0).unwrap();
+
+    changes(&core, session, SELF_TIME, "self.time.later()\n");
+    says_and_ends(&core, 0, "Done.");
+    is_written(&core);
+
+    assert_eq!(
+        all(&core),
+        ["1 0 task", "4 1 answer", "3 2 code", "2 0 note"]
+    );
+    assert_eq!(in_sight(&core), [1, 4, 2]);
 }
 
 #[test]

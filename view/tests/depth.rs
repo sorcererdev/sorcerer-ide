@@ -29,6 +29,7 @@ fn at_depth(depth: usize, block: WireBlock) -> WireBlock {
         why: None,
         place: None,
         changed: 0,
+        sent: None,
     };
     WireBlock {
         role: Some(Box::new(role)),

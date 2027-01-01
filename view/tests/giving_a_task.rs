@@ -299,7 +299,7 @@ fn a_question_from_the_start_page() {
 }
 
 /// What the agent of another task brings while the instruction is typed does not make it one about that code, and no key
-/// goes into it.
+/// goes into it. Its agent is shown that code as all that the person has by then, and is told of no place.
 #[test]
 fn a_block_that_comes_while_the_instruction_is_typed() {
     let mut desk = Desk::on_nodes(&[]);
@@ -312,7 +312,9 @@ fn a_block_that_comes_while_the_instruction_is_typed() {
     desk.press("w enter");
 
     assert_closed(&desk.view);
-    assert!(told(&desk, 0).starts_with("- at no code"));
+    let told = desk.core.task_agents.told(0);
+    assert!(!told.contains("Where the task was given:"), "{told}");
+    assert!(told.ends_with("\n\nThe task:\nshow\n"), "{told}");
     assert_eq!(desk.view.blocks()[0].text, shown);
     desk.press("space t");
     assert_eq!(prompt(&desk.view), "task for fn now: ");

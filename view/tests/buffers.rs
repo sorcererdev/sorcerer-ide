@@ -161,11 +161,11 @@ fn space_x_in_the_notes_takes_one_block_out_and_no_key_takes_all() {
 
 /// What finds something for the code goes there first, and its list opens there.
 #[test]
-fn space_a_in_the_notes_finds_a_definition_for_the_code() {
+fn space_f_in_the_notes_finds_a_file_for_the_code() {
     let mut two = TwoBuffers::over_version_a();
     two.press("space p");
 
-    two.press("space a");
+    two.press("space f");
 
     assert_eq!(two.buffers.shown(), Buffer::Code);
     assert!(two.buffers.frame().choices.is_some());

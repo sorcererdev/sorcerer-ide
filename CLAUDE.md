@@ -23,13 +23,15 @@ short form.
   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
   `BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `EventsAnnounced`, `SessionNumber` and `short_id`, and
   `notes`'
-  `documents`' `Asking`, `AskingState`, `Begins`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`,
+  `documents`' `Asking`, `AskingState`, `Begins`, `BlockListed`, `BlockNow`, `BlockNumber`, `BlockState`, `DocumentName`,
+  `DocumentsRefusal`, `Place`,
   `PlaceAsked`, `Role`, `RoleKind` and `ShownOrAway`, `agents`' `ConversationId`, `workspace`'s `FilePath`, `FolderPath` and
   `Refusal`, and `tasks`' `TasksRefusal`, and
   `history`'s
   `workspace`'s `Author`, `ChangeNumber`, `Event`, `FilePath`, `LastChange`, `Refusal` and `SessionNumber`, `documents`'
   `DocumentsRefusal`, and `agents`' `WhoItIs`;
   `spellbook check` does not see this exception.)
+
 
 
 - **Ports speak domain and kernel types.** A port is a `Send + Sync` trait named for what the
@@ -144,11 +146,26 @@ short form.
 
 - **What is made on an exchange goes on from it, in a copy.** A question or a task that is made on a question, a task or an
   answer says so on its block (`Begins::FromAbove`). Given, it goes on from the nearest one above it that is as deep, under the
-  same block and done (`goes_on_from`), and is told the notes from there on. No block names another, and nobody waits for one
+  same block and done (`goes_on_from`). No block names another, and nobody waits for one
   that is at work. An earlier conversation never changes, as the agent goes on in a copy. Where it is gone (`NotTakenUp`, which
   the missing first line of the program says and not its words) the task is forgotten and the block is given again, once, with
-  all that stands above it (`give_anew`). A conversation is in the store of the documents and on the command line of a program,
+  no conversation (`give_anew`). A conversation is in the store of the documents and on the command line of a program,
   and in no message, log or other file; what the store says is one is a UUID, or the store is not read.
+
+- **An agent that is started in the editor is told all that the person has in it.** `what_is_seen` writes the notes and the code
+  buffer as one text, what is folded away and not saved too, and every task and question is given it as it starts, one that goes
+  on from another too. It has 256 KiB at most: where it would have more the code buffer has its places alone, and then the notes
+  farthest from what is asked go, which is said. No code is in it whose file Git ignores, or whose rules cannot be told. It goes
+  in by the program's input and in no message, log or file. How many bytes an agent was sent, and when, is on the block
+  (`Asking::sent`). No tool gives the notes: an agent that connects by itself is shown none of them.
+
+- **Code in the notes is a block like any other there.** `put_code` puts a definition or a file under the block that the cursor is
+  in, one step that one undo takes back. Code that is there already is gone to, and where a part of it is there it is refused
+  (`APartIsShown`): no text is in a document twice, and no block goes away for it. Code that a person put there stays where it is
+  when a task changes it (`show_code_under`); only code under an answer, or under a task that is not open, goes to a later one.
+  Each list and the tree ask for a block through `View::ask_to_show`, which alone knows the buffer. `enter` on code in the notes
+  goes to the same line of the code.
+
 
 - **What is done to the files is kept for good, in order, and nobody is named for text they did not write.** `history`
   folds the events of `workspace` into changes (`follow_changes`): a person's typing is one at the save, or when an agent

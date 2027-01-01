@@ -31,7 +31,8 @@
 #   `KEPT_CHANGES`, `LastChange` and `SessionNumber`, and `documents`' `DocumentsRefusal`; `tasks`' names
 #   `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
 #   `BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `SessionNumber` and `short_id`; `notes`' names `documents`'
-#   `Asking`, `AskingState`, `Begins`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`, `PlaceAsked`,
+#   `Asking`, `AskingState`, `Begins`, `BlockListed`, `BlockNow`, `BlockNumber`, `BlockState`, `DocumentName`,
+#   `DocumentsRefusal`, `Place`, `PlaceAsked`,
 #   `Role`, `RoleKind` and `ShownOrAway`, `agents`' `ConversationId`, `workspace`'s `FilePath`, `FolderPath` and `Refusal`, and
 #   `tasks`' `TasksRefusal`;
 #   `history`'s names

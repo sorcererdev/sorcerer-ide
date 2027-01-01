@@ -9,8 +9,8 @@ use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, Added};
 use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use sorcerer_ide::documents::commands::set_role::{SetRoleRequest, set_role};
 use sorcerer_ide::documents::{
-    Asking, AskingState, Begins, BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName,
-    DocumentsRefusal, Place, PlaceAsked, Role, RoleKind,
+    Asking, AskingState, Begins, BlockNow, BlockNumber, BlockState, BlocksInside, DocumentEvent,
+    DocumentName, DocumentsRefusal, Place, PlaceAsked, Role, RoleKind,
 };
 use support::document_core::{Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, file};
 use support::{A_PATH, VERSION_A, told};
@@ -37,6 +37,7 @@ fn a_question(state: AskingState) -> Role {
             place: Some(place),
             begins: Begins::Anew,
             changed: 0,
+            sent: None,
         }),
         depth: 1,
     }
@@ -90,7 +91,12 @@ fn make_by(made_by: MadeBy, core: &Core, path: &str, first_line: &str, role: Rol
         at: None,
         place: Place::Bottom,
     };
-    let request = MakeBlockRequest { add, role, made_by };
+    let request = MakeBlockRequest {
+        add,
+        role,
+        made_by,
+        inside: BlocksInside::GoAway,
+    };
     make_block(&core.documents, &request).unwrap()
 }
 

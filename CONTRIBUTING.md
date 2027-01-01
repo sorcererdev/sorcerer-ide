@@ -273,10 +273,15 @@ The list of what agents changed, and your notes, have keys of their own:
   note. Until you write or ask something, no file is made for your notes.
 - In the notes `space o` makes a new block for a note, `space q` one for a question and `space t` one for a task, below where
   you are; an empty block becomes it. `backspace` in an empty block takes it out again, and `space x` takes out any.
-  `enter` gives a question or a task to an agent, which is told that text and what stands above it, 8 KiB of that at most. Type
+  `enter` gives a question or a task to an agent, which is told that text and all that you have in the notes and in the code,
+  what is folded away too, but for code that Git ignores. Type
   on meanwhile: the header says `✦ question  since 15:40`, and then `● question  answered 15:52`, with the answer in a block
   below. `✗` says that it failed, and why; `enter` gives it again. The agent of a question has only the tools that
   read. `enter` on a task that is done goes to the code that it changed.
+- `space a` in the notes finds a definition and puts it there, under the block that you are in. `space q` on it asks about it.
+  It is the code itself, so you can change it there, and `enter` on it goes to the same line in the code pane. To find one for
+  the code pane instead, press `ctrl-h` first.
+
 - In the notes a block that is under another is drawn further in. `alt-j` and `alt-k` move a block down and up, with all that is
   under it. `alt-l` puts it under the one above, and `alt-h` takes it out again. `tab` folds away what is under a block, which
   then has `▸` in its header, and shows it again. `space x` takes out a block with all that is under it, and `u` undoes that and

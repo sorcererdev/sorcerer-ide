@@ -4,7 +4,7 @@ use crate::documents::commands::add_block::{AddBlockRequest, Added, add_block};
 use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use crate::documents::commands::set_role::{SetRoleRequest, set_role};
 use crate::documents::{
-    Asking, AskingState, Begins, BlockListed, BlockNumber, Place, Role, RoleKind,
+    Asking, AskingState, Begins, BlockListed, BlockNumber, BlocksInside, Place, Role, RoleKind,
 };
 use crate::notes::commands::open_blocks::{list_now, make_file};
 use crate::notes::internals::domain::list::ToMake;
@@ -45,7 +45,12 @@ pub fn make_here(notes: &Notes, request: &MakeHereRequest) -> Result<Added, Note
         depth: 0,
     };
     let made_by = MadeBy::ThePerson;
-    let request = MakeBlockRequest { add, role, made_by };
+    let request = MakeBlockRequest {
+        add,
+        role,
+        made_by,
+        inside: BlocksInside::GoAway,
+    };
     Ok(make_block(&notes.documents, &request)?)
 }
 
@@ -99,6 +104,7 @@ fn kind_of(what: ToMake, begins: Begins) -> RoleKind {
         place: None,
         begins,
         changed: 0,
+        sent: None,
     };
     match what {
         ToMake::ANote => RoleKind::Note,

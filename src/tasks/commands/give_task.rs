@@ -14,7 +14,7 @@ use crate::documents::queries::place_in_block::{PlaceInBlockRequest, PlaceInFile
 use crate::platform::ports::clock::Clock;
 use crate::tasks::internals::domain::asked::Asked;
 use crate::tasks::internals::domain::held_tasks::ToolsAtTheEnd;
-use crate::tasks::internals::domain::instruction::{GivenAt, Instruction};
+use crate::tasks::internals::domain::instruction::{BeginsWith, Context, GivenAt, Instruction};
 use crate::tasks::internals::domain::refusal::TasksRefusal;
 use crate::tasks::internals::domain::shared_tasks::SharedTasks;
 use crate::tasks::internals::domain::task::{Changes, Noted, State, Task, TaskNumber};
@@ -29,31 +29,11 @@ pub struct GiveTaskRequest {
     /// What the person typed. It is not told from other text: a dash or a quote in it is a letter like any other.
     pub instruction: String,
     pub asked: Asked,
-    pub about: About,
-}
-
-/// What the agent is told of beside the instruction.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum About {
-    /// The file, the lines and the definition of the place, or that there is none.
-    ThePlace,
-    /// These notes, and not where they are: no tool of an agent gives their file.
-    TheNotesAbove(String),
-    /// What these notes say since an earlier task, whose conversation it goes on from. Where that is not there any more the
-    /// task fails as `NotTakenUp`, and nothing was done.
-    GoingOn {
-        conversation: ConversationId,
-        since: String,
-    },
-}
-
-impl About {
-    fn conversation(&self) -> Option<&ConversationId> {
-        match self {
-            About::GoingOn { conversation, .. } => Some(conversation),
-            About::ThePlace | About::TheNotesAbove(_) => None,
-        }
-    }
+    /// What the person has in the editor, which the agent is told for context. It may be empty.
+    pub seen: String,
+    /// The conversation of an earlier task that it goes on from. Where that is not there any more the task fails as
+    /// `NotTakenUp`, and nothing was done.
+    pub goes_on_from: Option<ConversationId>,
 }
 
 /// The `give_task` command: starts one agent on one instruction, and gives the task.
@@ -71,12 +51,12 @@ pub fn give_task(tasks: &Tasks, request: &GiveTaskRequest) -> Result<Task, Tasks
     let place = asked_at.map(|at| place_in_block(&tasks.documents, at));
     let place = place.transpose()?;
     let told = told_to_the_agent(&instruction, request, place.as_ref());
-    let slot = Slot::taken(tasks, &instruction, request.asked, place)?;
+    let slot = Slot::taken(tasks, &instruction, request.asked, place, told.len())?;
     let program = slot.start(StartProgramRequest {
         instruction: told,
         ticket: slot.ticket.clone(),
         tools: tasks.tools.to_do(request.asked).to_vec(),
-        goes_on_from: request.about.conversation().cloned(),
+        goes_on_from: request.goes_on_from.clone(),
     })?;
     slot.show(program)
 }
@@ -86,19 +66,21 @@ fn told_to_the_agent(
     request: &GiveTaskRequest,
     place: Option<&PlaceInFile>,
 ) -> String {
-    let asked = request.asked;
     let is_selected = |at: &PlaceInBlockRequest| !at.range.is_empty();
     let given_at = if request.place.as_ref().is_some_and(is_selected) {
         GivenAt::ASelection
     } else {
         GivenAt::TheCursor
     };
-    match (&request.about, place) {
-        (About::GoingOn { since, .. }, _) => instruction.going_on(asked, since),
-        (About::TheNotesAbove(notes), _) => instruction.with_the_notes(asked, notes),
-        (About::ThePlace, Some(place)) => instruction.with_its_place(asked, place, given_at),
-        (About::ThePlace, None) => instruction.with_no_place(asked),
-    }
+    let begins = match request.goes_on_from {
+        Some(_) => BeginsWith::AConversation,
+        None => BeginsWith::Nothing,
+    };
+    let context = Context {
+        seen: &request.seen,
+        place: place.map(|place| (place, given_at)),
+    };
+    instruction.told(request.asked, begins, &context)
 }
 
 /// A slot that is taken for a task, and its ticket. Dropping it before `show` gives both back, a panic included.
@@ -121,6 +103,7 @@ impl<'a> Slot<'a> {
         instruction: &Instruction,
         asked: Asked,
         place: Option<PlaceInFile>,
+        told_bytes: usize,
     ) -> Result<Slot<'a>, TasksRefusal> {
         let title = instruction.title();
         let given_at = tasks.clock.now();
@@ -131,6 +114,7 @@ impl<'a> Slot<'a> {
             place,
             instruction: instruction.as_str().to_string(),
             given_at,
+            told_bytes,
             state: State::Starting,
             words: String::new(),
             session: None,

@@ -17,6 +17,7 @@ use sorcerer_ide::protocol::messages::{
 };
 use sorcerer_ide::workspace::FilePath;
 use support::A_PATH;
+use support::document_core::FN_NOW;
 use support::task_core::{answers, connects, ticket_of};
 use support::watched_core::{WatchedCore, next};
 
@@ -120,6 +121,15 @@ fn the_requests_in_json() {
         (
             Request::MakeBlockHere { at: Some(3), what },
             json!({"ask": "make_block_here", "at": 3, "what": "a_question"}),
+        ),
+        (
+            Request::PutCodeHere {
+                at: Some(3),
+                file: A_PATH.to_string(),
+                node: None,
+                byte: None,
+            },
+            json!({"ask": "put_code_here", "at": 3, "file": A_PATH, "node": null, "byte": null}),
         ),
         (
             Request::GiveBlock { block: 3 },
@@ -388,4 +398,69 @@ fn the_notes_are_saved_without_the_code_that_they_show() {
     let document = NOTES.to_string();
     let saved = names_saved(ok(&core, Request::SaveDocument { document }));
     assert_eq!(saved, [A_PATH], "the save key saves all of it");
+}
+
+/// Puts the node of `fixed_clock.rs` with this first line into the notes, with the cursor in the note, block 1. With `None` it
+/// is the whole file.
+fn puts(core: &WatchedCore, first_line: Option<&str>) -> Request {
+    let nodes = Request::Nodes {
+        file: A_PATH.to_string(),
+        kind: None,
+        lines: None,
+    };
+    let Answer::Nodes(nodes) = ok(core, nodes) else {
+        panic!("expected the nodes");
+    };
+    let has_the_line = |wanted: &str| {
+        let mut nodes = nodes.iter();
+        let found = nodes.find(|node| node.first_line.trim() == wanted);
+        found.unwrap().node.clone()
+    };
+    Request::PutCodeHere {
+        at: Some(1),
+        file: A_PATH.to_string(),
+        node: first_line.map(has_the_line),
+        byte: None,
+    }
+}
+
+#[test]
+fn code_is_put_under_the_note_and_told_of() {
+    let core = WatchedCore::in_memory();
+    core.while_serving(|| {
+        let note = begin_the_notes(&core);
+        types(&core, &note, "the clock\n");
+        let watched = core.watching(NOTES);
+
+        let answer = ok(&core, puts(&core, Some(FN_NOW)));
+
+        let Answer::BlockAdded {
+            block, was_there, ..
+        } = answer
+        else {
+            panic!("expected the block, got {answer:?}");
+        };
+        assert_eq!((block.number, block.lines, was_there), (2, (35, 37), false));
+        let role = block.role.unwrap();
+        assert_eq!((role.kind.as_str(), role.depth), ("code", 1));
+        let (order, told) = list_told(&watched);
+        assert_eq!(
+            (order, in_short(&told)),
+            (vec![1, 2], vec!["2 code".to_string()])
+        );
+    });
+}
+
+#[test]
+fn code_is_refused_where_a_part_of_it_is_there() {
+    let core = WatchedCore::in_memory();
+    begin_the_notes(&core);
+    ok(&core, puts(&core, Some(FN_NOW)));
+
+    let refusal = refused(&core, puts(&core, None));
+
+    assert_eq!(refusal.reason, "a_part_is_shown");
+    let why = format!("a part of it is in the notes already: `{FN_NOW}`");
+    assert_eq!(refusal.text, why);
+    assert_eq!(in_short(&blocks(&core)), ["1 note", "2 code"]);
 }

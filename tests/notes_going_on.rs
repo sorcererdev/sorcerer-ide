@@ -145,7 +145,7 @@ fn made_on_a_question_or_its_answer_it_goes_on_in_a_copy() {
 
 /// An agent is told what the person made of its answer, and what they wrote since.
 #[test]
-fn it_is_told_the_notes_since_as_they_are_now() {
+fn it_is_told_all_notes_as_they_are_now() {
     let core = with_an_answer();
     let made = makes(&core, AQuestion, 3, "and how often?");
     makes(&core, ANote, 2, "only at the start");
@@ -154,10 +154,11 @@ fn it_is_told_the_notes_since_as_they_are_now() {
     gives(&core, made);
 
     let told = told(&core, 1);
-    let since =
-        "question:\nfirst?\n\nanswer:\nNot true: It is fixed.\n\nnote:\nonly at the start\n";
-    assert!(told.contains(since), "{told}");
-    assert!(!told.contains("above"), "{told}");
+    let notes = "note:\nabove\n\n\
+                 question:\nfirst?\n\n  answer:\n  Not true: It is fixed.\n\n\
+                 note:\nonly at the start\n\n\
+                 question, which is the one that you are asked:\nand how often?\n";
+    assert!(told.contains(notes), "{told}");
 }
 
 #[test]
@@ -267,7 +268,7 @@ fn with_the_answer_folded_away_it_goes_on_and_is_told_the_answer() {
     asks_on(&core, 2, "second?");
 
     assert_eq!(goes_on_from(&core, 1), own(&core, 0));
-    assert!(told(&core, 1).contains("answer:\nIt is fixed.\n"));
+    assert!(told(&core, 1).contains("  answer:\n  It is fixed.\n"));
 }
 
 // --- What begins anew ---
@@ -447,6 +448,20 @@ fn it_is_given_again_as_it_was_sent() {
 
     let told = told(&core, 2);
     assert!(told.ends_with("The question:\nsecond?\n"), "{told}");
+}
+
+/// What was written in the notes since is told, as to any other that is given now.
+#[test]
+fn one_that_is_given_again_is_told_all_as_it_is_then() {
+    let core = with_an_answer();
+    asks_on(&core, 3, "second?");
+    core.types(1, "what stands ");
+    is_refused(&core, 1);
+
+    write_answers(&core.notes);
+
+    let told = told(&core, 2);
+    assert!(told.contains("note:\nwhat stands above\n"), "{told}");
 }
 
 /// The core ends, and nothing is wrong with the question.

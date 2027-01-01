@@ -66,10 +66,8 @@ impl View {
             self.exchange.let_go_of_the_keys_in_line();
             return Ran::GivesUp;
         };
-        let place = self.place_for_a_new_block();
-        let at = chosen.line.map(|line| line.at);
-        self.exchange
-            .ask_to_add(chosen.file, chosen.node, at, place);
+        let byte = chosen.line.map(|line| line.at);
+        self.ask_to_show(chosen.file, chosen.node, byte);
         Ran::Pauses
     }
 

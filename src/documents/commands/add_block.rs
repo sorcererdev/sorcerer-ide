@@ -45,8 +45,9 @@ pub struct Added {
 /// The `add_block` command: adds the whole lines of a node, its lead included, to a document as
 /// a block with the next number, and gives the block as it is now.
 ///
-/// Where a block shows the lines already, that one is given and nothing changes. Where the lines hold blocks of the
-/// document, as those of a whole file do, the new block takes the place of those. What is only partly inside is in the way,
+/// Where a block shows the lines already, that one is given and nothing changes, but that one which was folded away comes
+/// in sight, and the blocks that opened for it are told of. Where the lines hold blocks of the document, as those of a whole
+/// file do, the new block takes the place of those. What is only partly inside is in the way,
 /// and the lines are refused as `BlockOverlaps` (see `Document::with_block`). So no text is shown twice, and no add takes a
 /// text away that was shown. A refused block adds nothing.
 ///
@@ -76,7 +77,7 @@ pub fn add_block(
     documents: &Documents,
     request: &AddBlockRequest,
 ) -> Result<Added, DocumentsRefusal> {
-    add_with(documents, request, |document, _| {
+    add_with(documents, request, BlocksInside::GoAway, |document, _| {
         document.closed_to_agents()
     })
 }
@@ -86,11 +87,12 @@ pub fn add_block(
 pub(super) fn add_with(
     documents: &Documents,
     request: &AddBlockRequest,
+    inside: BlocksInside,
     once_placed: impl FnOnce(Document, BlockNumber) -> Document,
 ) -> Result<Added, DocumentsRefusal> {
     lines_to_add(&documents.workspace, &request.file, request.node.as_ref())?;
     let added = documents.held.change(&request.document, |document| {
-        with_the_lines(documents, document, request, once_placed)
+        with_the_lines(documents, document, request, inside, once_placed)
     })?;
     keep_documents(documents);
     Ok(added)
@@ -101,6 +103,7 @@ fn with_the_lines(
     documents: &Documents,
     document: &Document,
     request: &AddBlockRequest,
+    inside: BlocksInside,
     once_placed: impl FnOnce(Document, BlockNumber) -> Document,
 ) -> Result<Changed<Added>, DocumentsRefusal> {
     let opened = lines_to_add(&documents.workspace, &request.file, request.node.as_ref())?;
@@ -110,9 +113,9 @@ fn with_the_lines(
     };
     let last = opened.lines.last_change;
     let followed = followed_to(documents, document, &request.file, last)?;
-    let (document, number, was_there) = match placed(&followed, request, &opened, sought)? {
+    let (document, number, was_there) = match placed(&followed, request, inside, &opened, sought)? {
         Placed::New(document, number) => (once_placed(*document, number), number, false),
-        Placed::ShownAlready(number) => (followed.clone(), number, true),
+        Placed::ShownAlready(number) => (followed.clone().with_in_sight(&[number]), number, true),
     };
     let block = document.block(number)?;
     let shown = block.bytes_at(opened.text.version).unwrap_or_default();
@@ -121,14 +124,15 @@ fn with_the_lines(
         block: block.read_in(&opened.text),
         was_there,
     };
-    if was_there {
+    let (document, others) = others_told_anew(documents, document, &followed, number)?;
+    // A block that was folded away has the one that was over it among the others.
+    if was_there && others.is_empty() {
         return Ok(Changed {
             document,
             tells: Vec::new(),
             outcome: added,
         });
     }
-    let (document, others) = others_told_anew(documents, document, &followed, number)?;
     let in_full = [vec![added.block.clone()], others].concat();
     Ok(Changed {
         tells: vec![document.list_changed(&request.document, in_full)],
@@ -155,6 +159,7 @@ fn others_told_anew(
 fn placed(
     document: &Document,
     request: &AddBlockRequest,
+    inside: BlocksInside,
     opened: &LinesOpened,
     sought: Option<usize>,
 ) -> Result<Placed, DocumentsRefusal> {
@@ -168,13 +173,7 @@ fn placed(
         }
     }
     let lines = opened.lines.clone();
-    document.with_block(
-        file.clone(),
-        lines,
-        &opened.text,
-        request.place,
-        BlocksInside::GoAway,
-    )
+    document.with_block(file.clone(), lines, &opened.text, request.place, inside)
 }
 
 /// The lines of `node`, or of the whole of `file`, which is open from then on. `add_blocks` calls it too.

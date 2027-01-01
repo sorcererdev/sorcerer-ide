@@ -12,7 +12,7 @@ pub mod queries;
 pub use commands::add_blocks::MOST_BLOCKS_IN_A_CALL;
 
 pub use commands::remove_blocks::RemovedOrNot;
-pub use internals::domain::adding::ByteInFile;
+pub use internals::domain::adding::{BlocksInside, ByteInFile};
 pub use internals::domain::block::{BlockNow, BlockNumber, BlockState};
 pub use internals::domain::block_change::{BlockChange, BlockEdit};
 pub use internals::domain::block_text_edit::BlockTextEdit;
@@ -27,7 +27,7 @@ pub use internals::domain::groups::{GroupNumber, InGroup};
 pub use internals::domain::list_number::ListNumber;
 pub use internals::domain::moving::Direction;
 pub use internals::domain::refusal::DocumentsRefusal;
-pub use internals::domain::role::{Asking, AskingState, Begins, PlaceAsked, Role, RoleKind};
+pub use internals::domain::role::{Asking, AskingState, Begins, PlaceAsked, Role, RoleKind, Sent};
 pub use queries::every_block::{BlockListed, ShownOrAway};
 pub use queries::nodes_to_add::NodeToAdd;
 pub use queries::place_in_block::PlaceInFile;

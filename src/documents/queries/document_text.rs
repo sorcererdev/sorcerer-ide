@@ -90,7 +90,7 @@ impl FilesRead {
         }
     }
 
-    fn block_now(&self, block: &Block) -> Result<BlockNow, DocumentsRefusal> {
+    pub fn block_now(&self, block: &Block) -> Result<BlockNow, DocumentsRefusal> {
         block.now(&self.texts[block.file()])
     }
 }

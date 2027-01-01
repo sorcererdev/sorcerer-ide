@@ -107,6 +107,20 @@ pub enum Request {
         at: Option<u64>,
         what: WireToMake,
     },
+    /// Put code into the document `notes` as a block there, where the cursor is: in the block `at`, or in none. It is the
+    /// whole lines of a node, or the whole file with no `node`. With `byte`, a place in those lines, the answer says where in
+    /// the block that is. It is answered with `BlockAdded`. Where those lines are there already nothing is added, and where a
+    /// part of them is it is refused as `a_part_is_shown`. Read as JSON:
+    /// `{"ask":"put_code_here","at":3,"file":"src/clock.rs","node":{"position":113,"version":"f5742195","hash":"5ba67b5e"}}`.
+    PutCodeHere {
+        #[serde(default)]
+        at: Option<u64>,
+        file: String,
+        #[serde(default)]
+        node: Option<WireNode>,
+        #[serde(default)]
+        byte: Option<WireByteInFile>,
+    },
     /// Take a block out of a document. Read as JSON:
     /// `{"ask":"remove_block","document":"main","block":1}`.
     RemoveBlock { document: String, block: u64 },
@@ -270,7 +284,8 @@ pub enum Request {
         instruction: String,
     },
     /// Start an agent on a block of the document `notes`, a question or a task that is open or failed, by its number. The
-    /// agent is given its text as the core has it, with what stands above it. It is answered as `GiveTask` is. The role of the
+    /// agent is given its text as the core has it, with all that the person has in the editor. It is answered as `GiveTask`
+    /// is. The role of the
     /// block says from then on that an agent is at work, and later what came of it. Read as JSON:
     /// `{"ask":"give_block","block":3}`.
     ///
@@ -611,10 +626,21 @@ pub struct WireRole {
     /// How many definitions and files its agent had changed when it ended. Left out where that is none.
     #[serde(default, skip_serializing_if = "is_none_changed")]
     pub changed: usize,
+    /// How much its agent was told when it was last given. Left out where it never was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<WireSent>,
 }
 
 fn is_none_changed(changed: &usize) -> bool {
     *changed == 0
+}
+
+/// The bytes of all that an agent was told, and when, in whole seconds since the start of 1970, UTC:
+/// `{"bytes":5120,"at":1798571100}`. Nothing of the text is in any message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireSent {
+    pub bytes: usize,
+    pub at: u64,
 }
 
 /// Where in the code something was asked, as the file was then: `{"file":"src/a.rs","lines":[35,37]}`.

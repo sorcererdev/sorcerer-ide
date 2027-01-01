@@ -43,6 +43,7 @@ use crate::notes::commands::ask_from_code::ask_from_code;
 use crate::notes::commands::give_block::give_block;
 use crate::notes::commands::make_here::{MakeHereRequest, make_here};
 use crate::notes::commands::open_blocks::open_blocks;
+use crate::notes::commands::put_code::{PutCodeRequest, put_code};
 use crate::notes::commands::save_notes::save_notes;
 use crate::notes::commands::write_answers::write_answers;
 use crate::notes::{NotesRefusal, ToMake, notes_document};
@@ -59,8 +60,8 @@ use crate::protocol::messages::{
     WireDirection, WireDocument, WireEdit, WireEntry, WireEvent, WireFileInside, WireFolder,
     WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow,
     WireNodeToAdd, WirePlace, WirePlaceAsked, WireRefusal, WireReviewGroup, WireReviewRow,
-    WireRole, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireToMake,
-    WireUnsaved, WireWhat,
+    WireRole, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSent, WireSession,
+    WireToMake, WireUnsaved, WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -70,7 +71,7 @@ use crate::review::{
     AgentNow, Hunk, HunkNumber, ReviewRefusal, Row, RowIs, RowSeen, Seen, ToReview,
 };
 use crate::tasks::commands::forget_task::forget_task;
-use crate::tasks::commands::give_task::{About, GiveTaskRequest};
+use crate::tasks::commands::give_task::GiveTaskRequest;
 use crate::tasks::commands::stop_task::stop_task;
 use crate::tasks::queries::tasks_now::tasks_now;
 use crate::tasks::{Asked, Task, TaskNumber, TasksRefusal};
@@ -420,6 +421,12 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             Ok(saved(files))
         }
         Request::MakeBlockHere { at, what } => make_a_block_here(protocol, at, what),
+        Request::PutCodeHere {
+            at,
+            file,
+            node,
+            byte,
+        } => put_the_code_here(protocol, at, &file, node.as_ref(), byte.as_ref()),
         Request::LookAtTheDisk => {
             look_again(workspace).map_err(wire_refusal)?;
             ask_for_a_reading(&protocol.definitions);
@@ -696,7 +703,8 @@ fn give_a_task(
         place,
         instruction,
         asked,
-        about: About::ThePlace,
+        seen: String::new(),
+        goes_on_from: None,
     };
     let task = ask_from_code(&protocol.notes, &request).map_err(tasks_refusal)?;
     pass_told_on(protocol);
@@ -720,6 +728,29 @@ fn make_a_block_here(
         },
     };
     let added = make_here(&protocol.notes, &request).map_err(notes_refusal)?;
+    pass_told_on(protocol);
+    Ok(Answer::BlockAdded {
+        block: wire_block(protocol, added.block),
+        at: added.at,
+        was_there: added.was_there,
+    })
+}
+
+/// `PutCodeHere`: code as a block of the notes. It is told of as in `add_a_block`.
+fn put_the_code_here(
+    protocol: &Protocol,
+    at: Option<u64>,
+    file: &str,
+    node: Option<&WireNode>,
+    byte: Option<&WireByteInFile>,
+) -> Result<Answer, Refused> {
+    let request = PutCodeRequest {
+        at: at.map(BlockNumber),
+        file: path(file)?,
+        node: node.map(held_node).transpose()?,
+        byte: byte.map(byte_in_file).transpose()?,
+    };
+    let added = put_code(&protocol.notes, &request).map_err(notes_refusal)?;
     pass_told_on(protocol);
     Ok(Answer::BlockAdded {
         block: wire_block(protocol, added.block),
@@ -1221,6 +1252,7 @@ fn notes_refusal(refusal: NotesRefusal) -> Refused {
         NotesRefusal::Workspace(refusal) => return wire_refusal(refusal),
         NotesRefusal::Documents(refusal) => return documents_refusal(refusal),
         NotesRefusal::Tasks(refusal) => return tasks_refusal(refusal),
+        NotesRefusal::APartIsShown { .. } => "a_part_is_shown",
         NotesRefusal::AsksForNothing => "asks_for_nothing",
         NotesRefusal::AtWork { .. } => "at_work",
         NotesRefusal::DoneAlready => "done_already",
@@ -1389,6 +1421,7 @@ fn wire_role(role: Role, fold: Fold) -> WireRole {
         RoleKind::Code => ("code", None),
     };
     let changed = asking.as_ref().map_or(0, |it| it.changed);
+    let sent = asking.as_ref().and_then(|it| it.sent);
     let (state, place) = asking.map(|it| (it.state, it.place)).unzip();
     let (state, at, why) = state.map_or((None, None, None), wire_asking_state);
     WireRole {
@@ -1403,6 +1436,10 @@ fn wire_role(role: Role, fold: Fold) -> WireRole {
             lines: place.lines,
         }),
         changed,
+        sent: sent.map(|sent| WireSent {
+            bytes: sent.bytes,
+            at: in_seconds(sent.at),
+        }),
     }
 }
 
