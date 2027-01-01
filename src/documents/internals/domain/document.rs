@@ -224,7 +224,7 @@ impl Document {
     }
 
     /// The block of that number, shown or away.
-    pub(super) fn shown_or_away(&self, number: BlockNumber) -> Option<&Block> {
+    pub fn shown_or_away(&self, number: BlockNumber) -> Option<&Block> {
         self.blocks.iter().find(|block| block.number() == number)
     }
 

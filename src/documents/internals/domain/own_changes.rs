@@ -187,7 +187,7 @@ impl EditOfABlock {
         let had_it = reaching.iter().find(|held| self.lay_in(held.block));
         let another = match step {
             Step::Deleted | Step::PutBack => reaching.iter().find(|held| held.holds_inside(place)),
-            Step::Typed | Step::TookOut | Step::ByAnAgent(_) => {
+            Step::Typed | Step::TookOut | Step::Made | Step::ByAnAgent(_) => {
                 let ends_there = reaching.iter().find(|held| held.bytes.end == place);
                 ends_there.or(reaching.first())
             }

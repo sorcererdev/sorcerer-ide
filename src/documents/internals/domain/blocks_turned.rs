@@ -14,6 +14,7 @@ use super::document_name::DocumentName;
 use super::finding::FindingNumber;
 use super::groups::{BlocksAway, Group, Step, Way};
 use super::refusal::DocumentsRefusal;
+use super::role::Role;
 
 /// The text of each file that could be read.
 pub type Texts = BTreeMap<FilePath, FileText>;
@@ -35,7 +36,7 @@ impl Document {
     /// This document, just taken through the changes that turned `group`, with the blocks turned that the group
     /// has away. `texts` has the text of each of their files, to which the document was followed.
     ///
-    /// - An undo takes out those that an agent brought, and shows those again that went when the group was made.
+    /// - An undo takes out those that the group brought, and shows those again that went when it was made.
     /// - A redo takes those out once more, and shows again the ones that went for them when it was undone. For a
     ///   deleted definition it takes out whatever the deletion leaves blank this time, among `had_text`, the shown
     ///   blocks that had a text before it.
@@ -54,7 +55,7 @@ impl Document {
         }
         let taken_out = match group.step {
             Step::Deleted => self.without_those_left_blank(had_text, texts),
-            Step::Typed | Step::TookOut | Step::PutBack | Step::ByAnAgent(_) => {
+            Step::Typed | Step::TookOut | Step::PutBack | Step::Made | Step::ByAnAgent(_) => {
                 BlocksTurned::of(self).without_these(&away.once_made, texts)
             }
         };
@@ -155,6 +156,11 @@ impl Document {
     /// The document with who brought its block `number` and why.
     pub fn with_brought(self, number: BlockNumber, brought: &Brought) -> Document {
         self.with_block_changed(number, |block| block.brought_by(brought.clone()))
+    }
+
+    /// The document with the role `role` on its block `number`, shown or away.
+    pub fn with_role(self, number: BlockNumber, role: &Role) -> Document {
+        self.with_block_changed(number, |block| block.with_role(Some(role.clone())))
     }
 
     fn with_block_changed(

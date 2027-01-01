@@ -781,6 +781,21 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     taken. Under it one that was changed, renamed, deleted or saved since is measured again (`still_as_read`), as the new
     block would never hear of that. A file that nobody has open is still parsed under the command lock, so a key waits for
     one such file, and has its turn before the next.
+- **A block may have a role** (`Role`, `role.rs`): what it is in a document for work with agents, which is a note, a question,
+  a task, an answer or code, how deep it is below others, and the facts that its header is to show. A block of the code buffer
+  has none, and nothing else is another for it. No mark of it is in any text, and no window shows it yet.
+  - A question and a task have a state: open, at work, done or failed, with the time and the reason, and the place in the
+    code where it was asked, as the file was then.
+  - Nesting is the order of the list and the depth: what is under a block is the run of blocks after it that are deeper. No
+    block names the one that it is under. The depth is kept as it was given, so a block that goes and comes back changes no other.
+  - **`make_block`** adds lines as `add_block` does, with a role, and that is a step (`Step::Made`): an undo takes the block
+    out and shows those that made way for it, and a redo shows it once more. Adding a block with no role is still no step.
+    Where a block shows the lines already, it stays as it is and there is no step.
+  - **`set_role`** gives a block another role and changes no text. It is no step, as a state is a fact: no undo has an agent go
+    on that has ended. It tells of the block in full. A block that is away gets its role too, and nobody is told: the undo
+    shows a question that was answered meanwhile as answered.
+  - A block that takes the place of others by `add_block` has the role of the first of them, and each part of a divided
+    block has the role of the whole.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
   changes, and each connection has its own. So a command gives its caller nothing to pass on. It puts
   what is to be told in one line, while it holds the documents' lock, and the line has the order in which

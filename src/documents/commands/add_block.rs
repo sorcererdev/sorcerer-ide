@@ -3,7 +3,7 @@
 
 use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::internals::domain::adding::{BlocksInside, ByteInFile, Placed};
-use crate::documents::internals::domain::block::BlockNow;
+use crate::documents::internals::domain::block::{BlockNow, BlockNumber};
 use crate::documents::internals::domain::document::{Document, Place};
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::held_documents::Changed;
@@ -76,9 +76,21 @@ pub fn add_block(
     documents: &Documents,
     request: &AddBlockRequest,
 ) -> Result<Added, DocumentsRefusal> {
+    add_with(documents, request, |document, _| {
+        document.closed_to_agents()
+    })
+}
+
+/// The steps of `add_block`, and of `make_block`, which make something else of a document that has the new block: each
+/// gives it in `once_placed`, with the number of that block.
+pub(super) fn add_with(
+    documents: &Documents,
+    request: &AddBlockRequest,
+    once_placed: impl FnOnce(Document, BlockNumber) -> Document,
+) -> Result<Added, DocumentsRefusal> {
     lines_to_add(&documents.workspace, &request.file, request.node.as_ref())?;
     let added = documents.held.change(&request.document, |document| {
-        with_the_lines(documents, document, request)
+        with_the_lines(documents, document, request, once_placed)
     })?;
     keep_documents(documents);
     Ok(added)
@@ -89,6 +101,7 @@ fn with_the_lines(
     documents: &Documents,
     document: &Document,
     request: &AddBlockRequest,
+    once_placed: impl FnOnce(Document, BlockNumber) -> Document,
 ) -> Result<Changed<Added>, DocumentsRefusal> {
     let opened = lines_to_add(&documents.workspace, &request.file, request.node.as_ref())?;
     let sought = match &request.at {
@@ -98,7 +111,7 @@ fn with_the_lines(
     let last = opened.lines.last_change;
     let followed = followed_to(documents, document, &request.file, last)?;
     let (document, number, was_there) = match placed(&followed, request, &opened, sought)? {
-        Placed::New(document, number) => (document.closed_to_agents(), number, false),
+        Placed::New(document, number) => (once_placed(*document, number), number, false),
         Placed::ShownAlready(number) => (followed, number, true),
     };
     let block = document.block(number)?;

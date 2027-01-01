@@ -490,7 +490,8 @@ fn where_found(
                 if at == own {
                     blocks.push(block.clone().found_at(lines));
                 } else {
-                    blocks.push(Block::new(next_number, block.file().clone(), lines));
+                    let part = Block::new(next_number, block.file().clone(), lines);
+                    blocks.push(part.with_role(block.role().cloned()));
                     next_number = next_number.next();
                 }
             }

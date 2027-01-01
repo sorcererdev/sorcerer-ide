@@ -93,7 +93,7 @@ impl TypedChange {
 }
 
 /// What is undone and redone together: typed edits, the blocks that a person took out at once, a definition that went, or
-/// what an agent did to the list.
+/// a block that they made, or what an agent did to the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub number: GroupNumber,
@@ -116,6 +116,8 @@ pub enum Step {
     Deleted,
     /// They put text back in files, whichever blocks show it, as a reject of an agent's change does.
     PutBack,
+    /// They made a block with a role, such as a note or a question.
+    Made,
     /// Not a person but the agent of this session showed blocks, or took some out, in one call or more.
     ByAnAgent(SessionNumber),
 }
@@ -147,7 +149,7 @@ pub struct BlocksAway {
     pub once_made: Vec<BlockNumber>,
     /// Those that are away while it is undone.
     pub once_undone: Vec<BlockNumber>,
-    /// Those that the agent of the group brought. An undo takes them out. A step of a person has none.
+    /// Those that the agent of the group brought, or the one that a person made. An undo takes them out.
     pub brought: Vec<BlockNumber>,
 }
 
@@ -276,6 +278,22 @@ impl Groups {
             changes: Vec::new(),
             away: BlocksAway {
                 once_made: blocks,
+                ..BlocksAway::default()
+            },
+        })
+    }
+
+    /// The groups once `block` was made with a role, and the blocks `went` made way for it. That is a group of its own, as
+    /// `took_out` makes one. An undo takes the block out and shows those again.
+    pub fn made_a_block(self, block: BlockNumber, went: Vec<BlockNumber>) -> Groups {
+        let number = self.next_number();
+        self.with_one_more(Group {
+            number,
+            step: Step::Made,
+            changes: Vec::new(),
+            away: BlocksAway {
+                once_made: went,
+                brought: vec![block],
                 ..BlocksAway::default()
             },
         })

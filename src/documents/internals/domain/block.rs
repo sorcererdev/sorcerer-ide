@@ -23,6 +23,7 @@ use super::finding::{BytesFound, FindingNumber};
 use super::kept_lines::KeptLines;
 use super::passed::{AllPassed, FindingPassed, Moment, Passed, Step, StillToPass};
 use super::refusal::DocumentsRefusal;
+use super::role::Role;
 use super::stretch::{
     Edges, TypedIn, guess_on, has_a_text_typed_in_it, is_guessed_inside, overlap, through_edit,
 };
@@ -101,6 +102,8 @@ pub struct BlockNow {
     /// Who brought it and why, where that was an agent. A block that a person added has none, nor has one that a
     /// finding divided off.
     pub brought: Option<Brought>,
+    /// What it is in a document for work with agents, such as a question. `None` for a block of the code buffer.
+    pub role: Option<Role>,
 }
 
 /// A block as a document keeps it: its number, its file, and the whole lines of one node of the file,
@@ -124,6 +127,8 @@ pub struct Block {
     stands_for: Vec<BlockNumber>,
     /// Who brought it and why, where that was an agent.
     brought: Option<Brought>,
+    /// What it is in a document for work with agents.
+    role: Option<Role>,
     /// Where the block is now, and the mark of its node as it was last found.
     /// `measured.last_change` is the last change it has followed. The bytes and lines of a stretch that is
     /// nowhere are those of an older text.
@@ -200,6 +205,7 @@ impl Block {
             shown: Shown::Yes,
             stands_for: Vec::new(),
             brought: None,
+            role: None,
             whereabouts: Whereabouts::InTheText(Edges::Kept),
             finding: FindingNumber::default(),
             passed: AllPassed::default(),
@@ -220,6 +226,16 @@ impl Block {
     /// Who brought the block and why, where that was an agent.
     pub fn brought(&self) -> Option<&Brought> {
         self.brought.as_ref()
+    }
+
+    /// This block with the role `role`, whatever it had before.
+    pub fn with_role(self, role: Option<Role>) -> Block {
+        Block { role, ..self }
+    }
+
+    /// What the block is in a document for work with agents. A block of the code buffer has none.
+    pub fn role(&self) -> Option<&Role> {
+        self.role.as_ref()
     }
 
     /// Block `number` of `file` as an earlier core kept it: lost, until its node is looked for by `mark`.
@@ -932,6 +948,7 @@ impl Block {
             finding: self.finding,
             unsaved: file.unsaved,
             brought: self.brought.clone(),
+            role: self.role.clone(),
         }
     }
 
@@ -949,6 +966,7 @@ impl Block {
             finding: self.finding,
             unsaved: false,
             brought: self.brought.clone(),
+            role: self.role.clone(),
         }
     }
 

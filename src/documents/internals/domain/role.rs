@@ -1,0 +1,70 @@
+//! The role of a block: what it is in a document for work with agents, such as a question, and the facts that its header
+//! shows.
+
+use std::time::SystemTime;
+
+use crate::workspace::FilePath;
+
+/// What a block is, and how deep it is below others. A block of the code buffer has no role.
+///
+/// None of it is in a text: a key or the core sets it. The question `what draws the stars?`, asked below a note, is a
+/// `Question` at depth 1, and its answer is an `Answer` at depth 2.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Role {
+    pub kind: RoleKind,
+    /// 0 for a block that is below none. What is under a block is the run of blocks after it that are deeper: no block
+    /// names the one that it is under.
+    ///
+    /// It is kept as it was given, also where the block above is taken out. Whoever reads the list takes a block for at most
+    /// one deeper than the one above it. So a block that goes and comes back changes no other.
+    pub depth: usize,
+}
+
+/// The kinds of block. Only what was asked of an agent has a state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RoleKind {
+    /// Text of the person.
+    Note,
+    /// What is to be answered in words.
+    Question(Asking),
+    /// What is to be done to the code.
+    Task(Asking),
+    /// What an agent said.
+    Answer,
+    /// Lines of the repository's code.
+    Code,
+}
+
+/// The facts of a question or a task.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asking {
+    pub state: AskingState,
+    /// `None` where it was asked at no code.
+    pub place: Option<PlaceAsked>,
+}
+
+/// How far a question or a task is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AskingState {
+    /// No agent has it: it was not sent yet, or its agent was stopped.
+    Open,
+    AtWork {
+        since: SystemTime,
+    },
+    Done {
+        at: SystemTime,
+    },
+    Failed {
+        at: SystemTime,
+        /// For the person to read, such as "claude ended with no answer".
+        why: String,
+    },
+}
+
+/// Where in the code something was asked, as the file was then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaceAsked {
+    pub file: FilePath,
+    /// The first and the last line, counted from 1.
+    pub lines: (usize, usize),
+}

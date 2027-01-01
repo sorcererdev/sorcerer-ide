@@ -8,6 +8,7 @@ use crate::workspace::{FilePath, FileText, WholeLines};
 use super::block::{Block, BlockNumber};
 use super::document::{Document, Place};
 use super::refusal::DocumentsRefusal;
+use super::role::Role;
 
 /// A place in one text of a file: the byte 1,028 of the version `5613ed51` is the `s` of `self.time`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,8 +73,18 @@ impl Document {
             document.with_block_away(*number, Some(text))
         });
         let number = block.number();
-        let document = without.with_placed(block.standing_for(&inside), index);
+        let block = block
+            .standing_for(&inside)
+            .with_role(self.first_role_of(&inside));
+        let document = without.with_placed(block, index);
         Ok(Placed::New(Box::new(document), number))
+    }
+
+    /// The role of the first of `blocks` that has one. A block that takes the place of others has it: the whole file that is
+    /// opened from a function below a task is below that task too.
+    fn first_role_of(&self, blocks: &[BlockNumber]) -> Option<Role> {
+        let mut blocks = blocks.iter().filter_map(|number| self.block(*number).ok());
+        blocks.find_map(Block::role).cloned()
     }
 
     /// No block at all, where no shown one shares a byte with `block`. Else it is refused as `BlockOverlaps`, naming the

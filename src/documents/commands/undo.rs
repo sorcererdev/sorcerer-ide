@@ -344,7 +344,7 @@ impl Turning {
     fn changed_unseen(&self, followed: &Followed, shown: &[BlockNumber]) -> BTreeSet<BlockNumber> {
         match self.group.step {
             Step::Deleted => BTreeSet::new(),
-            Step::Typed | Step::TookOut | Step::PutBack | Step::ByAnAgent(_) => {
+            Step::Typed | Step::TookOut | Step::PutBack | Step::Made | Step::ByAnAgent(_) => {
                 followed.changed_unseen(shown)
             }
         }
@@ -358,7 +358,9 @@ impl Turning {
     ) -> BTreeSet<FilePath> {
         match self.group.step {
             Step::PutBack => followed.files_changed_unseen(shown),
-            Step::Typed | Step::TookOut | Step::Deleted | Step::ByAnAgent(_) => BTreeSet::new(),
+            Step::Typed | Step::TookOut | Step::Deleted | Step::Made | Step::ByAnAgent(_) => {
+                BTreeSet::new()
+            }
         }
     }
 }
@@ -368,7 +370,7 @@ impl Turning {
 fn gone_with_an_agent_s_step(group: &Group, blocks: &BlocksTurned) -> Vec<BlockNumber> {
     match group.step {
         Step::ByAnAgent(_) => blocks.gone_top_first(),
-        Step::Typed | Step::TookOut | Step::Deleted | Step::PutBack => Vec::new(),
+        Step::Typed | Step::TookOut | Step::Deleted | Step::PutBack | Step::Made => Vec::new(),
     }
 }
 
