@@ -406,7 +406,9 @@ movement = "none"
 `"smooth"` is what you get without it. The file is read when the window starts, and one with a fault is set aside with a
 notice in the status row. With "Reduce motion" on in the accessibility settings of macOS nothing moves either, whatever
 the file says; that is read again each time you come back to the window. How long the movement takes is in
-`window/src/timings.rs`. Both stop the stars of the start page too, which else change while the window is in front.
+`window/src/timings.rs`. Both stop the stars too, which else change while the window is in front: those of the start page,
+and the `✦` that stands where an agent is at work, or where the core takes more than 250 ms to answer.
+
 
 ## Tests
 

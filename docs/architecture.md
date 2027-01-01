@@ -1890,8 +1890,9 @@ for the view's tests); the core never names them.
   gives the view the function for it (`local_time.rs`), and `link/time_zone.rs` reads the zone from the system.
 
   **The versions of a definition are a panel over the document** (`history_panel.rs`, `history_rows.rs`, `view/past.rs`).
-  `history` opens it on the definition at the first cursor: at once, with `reading…` in its title and before anything is
-  asked. The request goes behind all else, as that for the tree does, and has the block, the version and the byte of the
+  `history` opens it on the definition at the first cursor: at once, with `history` as its title and before anything is
+  asked. A star comes behind the title where the answer takes more than 250 ms.
+  The request goes behind all else, as that for the tree does, and has the block, the version and the byte of the
   moment that the key had its turn. No row of actions pauses for it: what is pressed for the rows is kept in the panel
   itself and done once they are there, and `close_panel` closes it at any moment. Each opening has a number, and an answer
   for another one, or for none, changes nothing. An edit that is typed right after the panel closed waits for the answer
@@ -1904,7 +1905,7 @@ for the view's tests); the core never names them.
   is cut to the columns of the window (`columns.rs`). `today` is the day on which the list was read, and the days are those
   of the person's zone. A refusal stands in the title, or below the open row, also that of an older core, which does not know
   the request; what was read stays there when the connection closes. While it is read again after an answer with no version
-  the title says `reading…`, as the old reason may not hold any more.
+  the title is `history` again, as the old reason may not hold any more.
 
   `bring_back` is the one action in it that changes code. It pauses its row, so what is pressed behind it waits in line and
   is for the code. Where the panel still reads, it waits for that first and is then for the row that the cursor has got to
@@ -2184,13 +2185,24 @@ for the view's tests); the core never names them.
   - **The start page** (`start_page.rs`) is painted on the rows that the view gives it, with the widest of its lines in the
     middle of the window. Its rows are in their places, as those of a list are: it is no text, so nothing slides as it
     comes or goes.
-  - **The stars** (`messages.rs`, `follow_the_stars`) are the one thing that moves by itself. A timer gives the view one
-    input per step (`Input::StarsMoveOn`, every 700 ms: `STAR_STEP`), only while a star is in sight (`View::shows_stars`:
-    a list can cover the drawing, and a low window has none), the window is the
-    active one and movement is on. This is looked at after each input, and when the window becomes the active one or
+  - **The stars** (`messages.rs`, `follow_the_stars`) are the one thing that moves by itself: those of the start page, that
+    of an agent at work and that of a wait for the core. One timer gives the view one
+    input per step (`Input::StarsMoveOn`, every 700 ms: `STAR_STEP`), only while a star was painted last
+    (`Frame::has_a_star_in_sight`: a list can cover the drawing, and a low window has none), the window is the
+    active one and movement is on. This is looked at after each paint, and when the window becomes the active one or
     stops being so. A step that is timed goes on, so a key does not hold it up; at any other time there is no timer. The
-    view has no clock: it counts the steps, and the page follows from their number. Each turns one star bright and
-    another faint, and after 8 steps all is as it was. A step is painted once and asks for no frame of the display.
+    view has no clock: it counts the steps, and the page follows from their number. Each turns one star of the page bright
+    and another faint, and after 8 steps all is as it was. All other stars are bright and faint together
+    (`Frame::stars_are`). A step is painted once and asks for no frame of the display.
+  - **The wait for the core** (`messages.rs`, `follow_the_waits`). Most answers take milliseconds, and a sign that comes and
+    goes at once is a flicker. So nothing is shown of a wait for 250 ms (`CORE_WAIT`). The view names what it waits for
+    (`View::core_waits`, `core_wait.rs`): an answer, by the number of its request; the versions for the history, by the
+    opening and the question; and the first reading of the repository, by the opening of the list. The window times each
+    that it has not seen before and gives it back as `Input::CoreWaitedFor`. The timer of one that is over is dropped. Each
+    request has its own number, so one that goes out behind another has its own 250 ms. Then a star stands for the wait:
+    behind the title of the history or below its open version, before `reading the repository` in the search, and else in
+    the margin left of the status row, where it moves no text. There is none there where a long line of the prompt has its
+    letters in the margin.
   - **The wait for the menu** (`messages.rs`, `follow_the_keys`). After each input the window compares the wait
     that the view wants (`View::wait_wanted`) with the one it times. The same one goes on, so a pushed change does
     not begin it again. For another one the old timer is dropped, and after 250 ms the window gives the new one

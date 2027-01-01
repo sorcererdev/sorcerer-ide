@@ -266,6 +266,12 @@ The rules above are the core's. The two other crates have their own, short:
   the first paint are in place. At rest no frame is asked for, and a typed letter is in the first paint. Every timing is
   in `window/src/timings.rs`. The one switch is `cx.reduce_motion()`, which only `start.rs` sets, from the person's
   `window.toml` and from macOS; the tests' windows have it on, but for the tests of movement.
+- **A star stands for what is at work, and nothing for a wait of less than 250 ms.** A star (`✦`) is before the header of an
+  agent that works, and stands for a wait for the core once that lasts. The view has no clock: it names each wait
+  (`View::core_waits`), the window times it (`CORE_WAIT`) and gives it back (`Input::CoreWaitedFor`). No text says
+  `reading…`, and none moves for a star: that of an answer stands in the margin left of the status row. One timer turns all
+  stars (`STAR_STEP`), and only while one was painted, the window is the active one and movement is on.
+
 - **The core never names the view or the window.** The view's tests are in `view/tests/` and need
   no window; the window's are in `window/tests/` and run on macOS only. The two new crates declare
   `rust-version = "1.100"`; the core keeps 1.90.
