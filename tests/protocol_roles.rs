@@ -30,6 +30,7 @@ fn a_question(state: AskingState) -> Role {
             state,
             place: Some(place),
             begins: Begins::Anew,
+            changed: 0,
         }),
         depth: 1,
     }
@@ -67,6 +68,11 @@ fn a_role_on_the_wire() {
         state: AskingState::Open,
         place: None,
         begins: Begins::FromAbove,
+        changed: 0,
+    };
+    let that_changed_2 = Asking {
+        changed: 2,
+        ..asked_nowhere.clone()
     };
     let roles = [
         (a_role(RoleKind::Note), json!({"kind": "note", "depth": 0})),
@@ -78,6 +84,10 @@ fn a_role_on_the_wire() {
         (
             a_role(RoleKind::Task(asked_nowhere)),
             json!({"kind": "task", "depth": 0, "state": "open"}),
+        ),
+        (
+            a_role(RoleKind::Task(that_changed_2)),
+            json!({"kind": "task", "depth": 0, "state": "open", "changed": 2}),
         ),
         (
             a_question(AskingState::Open),

@@ -23,7 +23,7 @@ use crate::workspace::{FilePath, NodeMark, Rank};
 const KIND: StoreKind = StoreKind {
     file: "documents",
     what: "documents",
-    format: 6,
+    format: 7,
     oldest_format_read: 1,
 };
 

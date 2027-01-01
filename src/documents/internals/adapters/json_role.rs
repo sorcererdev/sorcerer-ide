@@ -39,6 +39,9 @@ struct JsonAsking {
     /// Not in a store of format 1 to 5, nor of one that begins anew.
     #[serde(default, skip_serializing_if = "JsonBegins::is_anew")]
     begins: JsonBegins,
+    /// Not in a store of format 1 to 6, nor of one whose agent changed nothing.
+    #[serde(default, skip_serializing_if = "is_none_changed")]
+    changed: usize,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +56,10 @@ impl JsonBegins {
     fn is_anew(&self) -> bool {
         *self == JsonBegins::Anew
     }
+}
+
+fn is_none_changed(changed: &usize) -> bool {
+    *changed == 0
 }
 
 /// Each time is in whole seconds since the start of 1970, UTC.
@@ -124,6 +131,7 @@ impl JsonAsking {
                 Begins::Anew => JsonBegins::Anew,
                 Begins::FromAbove => JsonBegins::FromAbove,
             },
+            changed: asking.changed,
         }
     }
 
@@ -135,6 +143,7 @@ impl JsonAsking {
                 JsonBegins::Anew => Begins::Anew,
                 JsonBegins::FromAbove => Begins::FromAbove,
             },
+            changed: self.changed,
         })
     }
 }

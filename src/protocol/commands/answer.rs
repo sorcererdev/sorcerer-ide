@@ -1379,6 +1379,7 @@ fn wire_role(role: Role, fold: Fold) -> WireRole {
         RoleKind::Answer => ("answer", None),
         RoleKind::Code => ("code", None),
     };
+    let changed = asking.as_ref().map_or(0, |it| it.changed);
     let (state, place) = asking.map(|it| (it.state, it.place)).unzip();
     let (state, at, why) = state.map_or((None, None, None), wire_asking_state);
     WireRole {
@@ -1392,6 +1393,7 @@ fn wire_role(role: Role, fold: Fold) -> WireRole {
             file: place.file.to_string(),
             lines: place.lines,
         }),
+        changed,
     }
 }
 

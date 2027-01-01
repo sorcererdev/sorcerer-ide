@@ -57,6 +57,9 @@ pub struct Asking {
     /// `None` where it was asked at no code.
     pub place: Option<PlaceAsked>,
     pub begins: Begins,
+    /// How many definitions and files its agent had changed when it ended. It is said once: what a person keeps or takes back
+    /// since changes nothing here. 0 for a question, and until an agent ends.
+    pub changed: usize,
 }
 
 /// What the agent of a question or a task begins with.
