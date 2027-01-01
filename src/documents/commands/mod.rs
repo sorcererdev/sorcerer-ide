@@ -25,6 +25,7 @@ pub mod remove_blocks;
 pub mod restore_documents;
 pub mod save_document;
 pub mod set_role;
+pub mod show_code_under;
 pub mod shrink_block;
 pub mod tell;
 pub mod type_in_blocks;

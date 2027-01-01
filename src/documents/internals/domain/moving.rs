@@ -124,6 +124,23 @@ impl Document {
         })
     }
 
+    /// The document with the shown block `number`, and all that is under it, as the last one right under `under`. Where it is
+    /// right under that already it stays where it is. `None` where it cannot be there, as `under` is not shown or is one of
+    /// those under it.
+    pub fn with_it_last_under(&self, number: BlockNumber, under: BlockNumber) -> Option<Document> {
+        let list = ShownList::of(self);
+        let at = list.index_of(number)?;
+        if list.spot_of(at).under == Some(under) {
+            return Some(self.clone());
+        }
+        let last = list.last_under(list.index_of(under)?);
+        let to = Spot {
+            under: Some(under),
+            behind: list.number_at(last),
+        };
+        self.with_it_moved(number, to)
+    }
+
     /// Where each of `blocks` stands that is shown and has a role, top first.
     pub fn where_they_stand(&self, blocks: &[BlockNumber]) -> Vec<Stood> {
         let list = ShownList::of(self);

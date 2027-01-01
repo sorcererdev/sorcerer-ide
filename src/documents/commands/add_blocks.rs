@@ -69,7 +69,7 @@ pub fn add_blocks(
     refuse_none_and_too_many(request.blocks.len())?;
     let named = request.blocks.iter();
     let opened: Vec<Result<LinesOpened, Refusal>> = named
-        .map(|asked| opened_after_a_key(documents, asked))
+        .map(|asked| opened_after_a_key(documents, &asked.file, asked.node.as_ref()))
         .collect();
     let answers = documents.held.change(&request.document, |held| {
         Ok(with_all_that_can_be(documents, held, request, opened))
@@ -90,12 +90,16 @@ pub fn refuse_none_and_too_many(named: usize) -> Result<(), DocumentsRefusal> {
     }
 }
 
-/// Opens the file that `asked` names and measures its lines, once a key that waits had its turn.
-fn opened_after_a_key(documents: &Documents, asked: &BlockToAdd) -> Result<LinesOpened, Refusal> {
+/// Opens `file` and measures the lines of `node`, or of all of it, once a key that waits had its turn.
+pub(super) fn opened_after_a_key(
+    documents: &Documents,
+    file: &FilePath,
+    node: Option<&HeldNode>,
+) -> Result<LinesOpened, Refusal> {
     // A file that nobody has open is parsed under the workspace's command lock, which a key takes too. Without this the
     // thread takes that lock again at once for the next file, and a key waits for all 20.
     std::thread::yield_now();
-    lines_to_add(&documents.workspace, &asked.file, asked.node.as_ref())
+    lines_to_add(&documents.workspace, file, node)
 }
 
 /// The document with each block that can be shown, what is told of that, and the answers. One whose file could not be
@@ -111,9 +115,12 @@ fn with_all_that_can_be(
         place: request.place,
         answers: Vec::new(),
     };
+    let as_it_is_now = |asked: &BlockToAdd, opened| {
+        as_the_file_is_now(documents, &asked.file, asked.node.as_ref(), opened)
+    };
     let named = request.blocks.iter().zip(opened);
     let added = named.fold(start, |adding, (asked, opened)| {
-        match opened.and_then(|opened| as_the_file_is_now(documents, asked, opened)) {
+        match opened.and_then(|opened| as_it_is_now(asked, opened)) {
             Ok(opened) => adding.and(documents, &request.agent, asked, &opened),
             Err(refusal) => adding.but_not(refusal.into()),
         }
@@ -124,19 +131,20 @@ fn with_all_that_can_be(
 /// The lines `opened`, where their file is still as it was when they were measured. Else they are measured again, in the
 /// file as it is now, or refused where it is gone. What came since may have been told of already: a change, a rename, a
 /// deletion or a save. The new block would never hear of it.
-fn as_the_file_is_now(
+pub(super) fn as_the_file_is_now(
     documents: &Documents,
-    asked: &BlockToAdd,
+    file: &FilePath,
+    node: Option<&HeldNode>,
     opened: LinesOpened,
 ) -> Result<LinesOpened, Refusal> {
     let as_read = StillAsReadRequest {
-        file: &asked.file,
+        file,
         read: &opened.text,
     };
     if still_as_read(&documents.workspace, &as_read)? {
         Ok(opened)
     } else {
-        lines_to_add(&documents.workspace, &asked.file, asked.node.as_ref())
+        lines_to_add(&documents.workspace, file, node)
     }
 }
 
