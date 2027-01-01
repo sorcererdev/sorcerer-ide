@@ -1297,11 +1297,12 @@ The rules behind it are in [the design](superpowers/specs/2026-12-31-buffer-of-b
 - **`notes`** has the person's notes: the document `notes`, whose blocks are questions, tasks, answers and plain notes. What a
   block is stands in its role, and no mark is in any text. The text of block file 3 is the whole of
   `.sorcerer-ide/blocks/3.md`, in a folder that a `.gitignore` in it ignores.
-- **`open_blocks`** has that document ready, when a window first looks at the notes, so no folder appears for a person who
-  never does. It makes blocks of the `notes.md` of an older core, once, and keeps that file as `notes-before-blocks.md`. The
+- **`open_blocks`** has that document ready. A window asks for it as it opens, so it makes no file and no folder: the first
+  block does, and the `.gitignore` with it. It makes blocks of the `notes.md` of an older core, once, and keeps that file as
+  `notes-before-blocks.md`. The
   rename is the last step, so a core that ended before it does all again, and a text can be there twice but is never missing.
   A file that no list names any more, as that of a block which was taken out and which no undo can show, goes to `removed/`.
-  Where the store had no list the files come back as plain notes. Where nothing is shown it makes an empty note.
+  Where the store had no list the files come back as plain notes.
 - **No text is lost.** A new file is on the disk before a list names it, and no file of a block is ever deleted.
 - **The notes are the person's.** Every tool of an agent that is given a path in `.sorcerer-ide/` refuses it as
   `editors_own`, and `find`, `search` and `unsaved_files` leave such files out for agents. None of them is among the files that
@@ -1325,7 +1326,7 @@ The rules behind it are in [the design](superpowers/specs/2026-12-31-buffer-of-b
   As the second one goes on from nothing it cannot be refused for that, so there is never a third. Where the second cannot
   start, as with 4 tasks at work, the block has failed and says why. One that the person stopped is open and is not given again.
 - **`ask_from_code`** gives what a person asks for in the code, through `give_task`, and has it stand at the end of the notes, with
-  where it was asked in its role. Where there are no notes it makes none, and the answer is with the task alone. What was given
+  where it was asked in its role. Where there are no notes yet it is the first block. What was given
   at no code has no place. The block came by itself and is no step: an undo in the notes is about what was done there.
 - **A task says which block asks for it** (`Noted`, `in_block` on the wire). Both commands say it (`say_its_block`), and what a block
   says of itself is never used for that: an earlier run of the core may have left it, whose tasks had the same numbers.
@@ -1717,10 +1718,12 @@ for the view's tests); the core never names them.
 
   **The columns of the window are shared out in that one place** (`Buffers::share_the_columns`). The window tells how many
   it has. Two panes take two of them for what is between, and the code gets half of the rest, rounded down: 59 of 121, and
-  the notes 60. Each view breaks its lines and scrolls by its own number. A pane has 40 columns at least. A window of fewer
-  than 82 shows one pane and says why, and has two again once it is wide enough. A click in the pane without the keys
+  the notes 60. Each view breaks its lines and scrolls by its own number. A pane has 40 columns at least. A window opens with
+  both (`Buffers::open_with_both`), the keys in the code, or with the code alone where it has fewer than 82, and nothing is
+  said of that. Where a key asked for both (`both_panes`) a window of fewer says why it shows one. Either has two
+  once it is wide enough. A click in the pane without the keys
   (`go_by_a_click`) gives it the keys first, and what was begun in the other one is given up. The wheel goes to the pane
-  under the pointer and leaves the keys where they are.
+  under the pointer.
 
   **No panel is seen without the keys.** The review and the tree are panels of the code's view, and stay in its pane.
   Whatever gives the notes the keys, a key or a click, closes an open one, and lets go of what is still in line for its
@@ -1812,12 +1815,16 @@ for the view's tests); the core never names them.
   **Whatever opens a prompt gives up an operator that waits, and then opens it** (`ToAnOperator` in `actions/run.rs`).
   What is typed after `d /` or `d space n` is for the line. Run as commands it would change the code.
 
-  **An empty document has a start page.** It is `Frame::start_page` (`start_page.rs`: a drawing with stars, a greeting
-  and five keys), and there are no rows and no cursor beside it. It shows while the document has been read and has no
-  block, but not behind a panel (`view/starting.rs`), so nothing opens it and nothing closes it. Its keys are those that
-  the mapping in force has for the five actions when nothing has been pressed, or `:find_file` where there is none. Where
-  it stands follows from the height of the window alone: a list that opens covers its end and does not move it. A
-  window too low for all of it has it without the drawing.
+  **A pane with no block has a page that says what it is for.** It is `Frame::start_page` (`start_page.rs`), and there are
+  no rows and no cursor beside it. That of the code has a drawing with stars and a greeting too. It shows while the document
+  has been read and has no block, but not behind a panel (`view/starting.rs`), so nothing opens it and nothing closes it. The
+  notes count as read once `open_note_blocks` is answered: notes that are on their way show no page first. The page names the
+  key that the mapping in force has for each of a few actions when nothing has been pressed, or `:find_file` where there is
+  none, and for the other pane the key that leads there from one pane or from two. What the pane is for stands back where
+  that does not have the keys. Where the page stands follows from the height of the window alone: a list that opens covers
+  its end and does not move it. A window too low for all of it has it without the drawing. It has 40 columns at most with the
+  built-in mapping, as the narrowest pane. On the page of the notes `first_note` makes the first one. With a block there it
+  cannot run, so its keys, `i`, `a` and `o`, do what they do in any text.
 
   **On the start page an instruction is about no code** (`AboutWhat::NoCode`). `give_task` and `ask_question` open the
   same prompt there, `task: ` or `question: `, and `prompt_accept` sends `give_at_no_code`. It stays about no code when a

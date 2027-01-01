@@ -117,19 +117,21 @@ short form.
   that was given a ticket ends the program that started it, unless its input was closed. One without a ticket never does.
 - **The notes are the person's, and a question is a block.** `notes` shows the document `notes`: each block is the whole of a
   small file in `.sorcerer-ide/blocks/`, and what it is, a note, a question, a task or an answer, is its role. No mark is in
-  any text, and nothing guesses from a text that it is for an agent. `open_blocks` has the list ready: it makes the
-  `.gitignore` that ignores the folder, makes blocks of the `notes.md` of an older core, once, and sets aside in `removed/` each
-  file that no list names. No text is lost: a new file is on the disk before a list names it, and none is deleted. No tool of
+  any text, and nothing guesses from a text that it is for an agent. `open_blocks` has the list ready, and makes no file where
+  there are no notes, as each window asks for it when it opens. It makes blocks of the `notes.md` of an older core, once, and
+  sets aside in `removed/` each file that no list names. The first block brings the folder and the `.gitignore` that ignores it.
+  No text is lost: a new file is on the disk before a list names it, and none is deleted. No tool of
   an agent takes a path in `.sorcerer-ide/` or names one, none of it is among the files to pick from, and nothing in it is ever
   to review. The tools of the buffer know the document `main` alone.
   `make_here` makes an empty block, a step that one undo takes back, or turns the empty one that the cursor is in.
-  `give_block` gives one through `give_task`, and `ask_from_code` gives what was asked in the code and puts it at the end, only
-  where there are notes. What is asked on the start page is about no code, also when a block comes while it is typed, and its
+  `give_block` gives one through `give_task`, and `ask_from_code` gives what was asked in the code and puts it at the end, also
+  as the first block there is. What is asked on the start page is about no code, also when a block comes while it is typed, and its
   block names no place. A task carries the block that asks for it (`say_its_block`, `Noted`). `write_answers`, on the thread that
   tells of the tasks and after an undo in the notes, writes the end of those tasks and no other: the role, and the answer as a
   block below. It is no step, and the end of a question that was taken out waits until an undo shows it. `notes` has one lock,
   which is taken before all others, and no state.
   A question's ticket has only the tools that read, `blocks` and `add_blocks`, and the core refuses its session every other.
+
 - **What is made on an exchange goes on from it, in a copy.** A question or a task that is made on a question, a task or an
   answer says so on its block (`Begins::FromAbove`). Given, it goes on from the nearest one above it that is as deep, under the
   same block and done (`goes_on_from`), and is told the notes from there on. No block names another, and nobody waits for one
@@ -254,11 +256,16 @@ The rules above are the core's. The two other crates have their own, short:
 - **The window has two views, and shows one or both side by side.** `view/src/buffers.rs` holds the view of `main` and that
   of `notes`, each on its own link, and says which has the keys: a key (`other_buffer`, `to_the_code`, `to_the_notes`) or a
   click gives them, and the wheel does not. It alone shares out the columns that the window tells; a pane has at least 40,
-  and a window too narrow for two shows one. Neither view reads the other's state: a view asks to go over
+  and a window too narrow for two shows one. A window opens with both (`open_with_both`) and the keys in the code; only where a
+  key asked for both is it said that there is no room. Neither view reads the other's state: a view asks to go over
   (`view/src/view/going_over.rs`), and the keys pressed behind that go along. No panel is seen without the keys: whatever
   gives them to the notes closes the one that is open in the code. The window keeps what moves for each pane
   (`window/src/pane_motion.rs`), and a pane that opens or closes slides nothing. `keep_here` and `take_back_here` decide
   only on the marks that were shown when the key was pressed.
+- **A pane with no block says what it is for.** That is the start page (`view/src/start_page.rs`), which has no rows, no cursor
+  and no state: it is there while the document was read, has no block and no panel is over it. It names the keys that the mapping
+  in force has. In empty notes `first_note` makes the first one; with a block there it cannot run.
+
 - **What an older core would do wrongly, it is to refuse.** The core that serves can be older than the window. A question is
   a request of its own (`ask_question`) and no field of `give_task`, which such a core would read past and have the code
   changed. So is what is given at no code (`give_at_no_code`). `view/src/older_core.rs` alone turns the refusal of an

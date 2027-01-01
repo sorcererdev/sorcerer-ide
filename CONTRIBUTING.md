@@ -142,7 +142,8 @@ sorcerer-ide-window src/platform/adapters/fixed_clock.rs   # in a second termina
 The window is titled with the repository's name. The file is optional. A file you name is put at the top of the
 document `main`; if a block of it is there already, nothing is added and the cursor goes to the first such
 block. With no file the window shows `main` as it is, and `space a`, `space f` and `space n` add to it. While `main` has
-no block the window shows a start page with these keys, as your own mapping has them. With no core serving it says
+no block its pane shows a start page with these keys, as your own mapping has them, and the pane of your notes has one too.
+With no core serving it says
 so and opens nothing; it never starts one. A file the core refuses (one that is not there, say) still opens the
 window, and the refusal is in its status row. `sorcerer-ide document` prints the same document in the terminal,
 `sorcerer-ide review` lists what agents changed and nobody has reviewed yet, and `sorcerer-ide history src/a.rs:36` lists
@@ -264,10 +265,12 @@ The list of what agents changed, and your notes, have keys of their own:
   `.sorcerer-ide/blocks/` in the repository, that Git ignores and no agent's tool is given. All keys for text work there,
   and they are saved whenever you leave them. What you take out is kept in `.sorcerer-ide/removed/`, and the one file that
   an older version had your notes in as `.sorcerer-ide/notes-before-blocks.md`. `git clean -x` deletes them all.
-- `space v` shows the code and your notes side by side, and one of them alone again. `ctrl-h` goes to the code on the left
-  and `ctrl-l` to the notes on the right, also while you type, and `space p` to the other one. A click goes there too, and
-  the wheel scrolls what is under the pointer. Going to the notes closes the list of changes or the tree. A window of fewer
-  than 82 columns has room for one, and the status row says so.
+- The window opens with the code on the left and your notes on the right. `space v` shows one of them alone, and both again.
+  `ctrl-h` goes to the code and `ctrl-l` to the notes, also while you type, and `space p` to the other one. A click goes
+  there too, and the wheel scrolls what is under the pointer. Going to the notes closes the list of changes or the tree. A
+  window of fewer than 82 columns has room for one: it opens with the code, and `space v` says so.
+- A pane with nothing in it says what it is for and names its first keys. In empty notes `i`, `a` and `o` begin the first
+  note. Until you write or ask something, no file is made for your notes.
 - In the notes `space o` makes a new block for a note, `space q` one for a question and `space t` one for a task, below where
   you are; an empty block becomes it. `backspace` in an empty block takes it out again, and `space x` takes out any.
   `enter` gives a question or a task to an agent, which is told that text and what stands above it, 8 KiB of that at most. Type
@@ -281,7 +284,6 @@ The list of what agents changed, and your notes, have keys of their own:
 - `space q` in the code asks a question about what `space t` would give a task about. What you ask or give in the code stands
   at the end of your notes too, with its place: `✦ question  src/clock.rs:35  since 15:40`. The status row says when the
   answer to a question is there. `enter` on such a block, once it is done, goes to what was changed, or else to that place.
-  If you never opened your notes there are none, and `space r` has the answer.
 - On the start page, where no code is shown, `space t` and `space q` are about none: type `show me the code of the start
   page` and the agent brings the blocks. One `u` takes them all back. Its block in your notes has no place, and `enter` on
   it, once the task is done, goes to what the agent changed, or else to the first block that it brought.

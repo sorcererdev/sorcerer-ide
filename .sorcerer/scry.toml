@@ -212,14 +212,16 @@ without a ticket, or one whose parent is another process by now, signals anybody
 id = "the-notes-are-the-persons"
 text = """
 `notes` shows the document `notes`: each block is the whole of a small file in `.sorcerer-ide/blocks/`, in a folder that
-ignores itself for Git (`open_blocks`). A tool of an agent that takes a path in `.sorcerer-ide/`, or that names a file in it,
+ignores itself for Git (`open_blocks`). To open notes that are not there makes no file and no folder: code that does is a
+finding. A tool of an agent that takes a path in `.sorcerer-ide/`, or that names a file in it,
 is a finding. So is such a file among those to pick from, or one that is to review. What a block is stands in its role, which a
 command gives it: a mark in a text, and code that guesses from a text that it is for an agent, are findings. Only
 `old_notes.rs` reads the marks of an older core, to make blocks of that text once. No text is lost: a file that is deleted, a
 list that names a file before it is on the disk, and a conversion that renames `notes.md` before all else is done, are
 findings. `make_here` makes a block or turns an empty one, `give_block` gives one through `give_task`, and `ask_from_code` gives
-what was asked in the code and puts it at the end of notes that are there. What was asked on the start page is about no code:
-code that gives it a place is a finding. Nothing but a request of a window calls one of the three. A task carries the block that
+what was asked in the code and puts it at the end of the notes, also as the first block there is. What was asked on the start
+page is about no code: code that gives it a place is a finding. Nothing but a request of a window calls one of the three. A task
+carries the block that
 asks for it (`say_its_block`, `Noted`). `write_answers` writes what became of each such task that is over, once and as no step
 of the history, and code that finds a task by what a block says of itself is a finding. So is a key that waits for the end of
 an agent. What is made on an exchange (`Begins::FromAbove`) goes on from the nearest question or task above it that is as deep,
@@ -430,7 +432,10 @@ has the keys and whether one or both are shown. It alone shares out the columns 
 or changes the other's state: a view asks to go over (`view/src/view/going_over.rs`), and what is left of its row and the
 keys pressed behind that go along. A cursor in the pane without the keys is a finding, and so is a wheel that gives a pane
 the keys, and movement kept for both panes in one place. What a link tells is for its own view, with the keys or not; code
-that gives it to the one that has the keys is a finding. So is a request for the notes before they were shown once.
+that gives it to the one that has the keys is a finding. So is a request for the notes before they were shown once. A window
+opens with both (`open_with_both`): a notice that it has no room for two, where no key asked for both, is a finding. A pane
+with no block has a page that says what it is for (`view/src/start_page.rs`): a key that is written there and not taken from
+the mapping in force is a finding, and so is an empty block that is made so that the notes have one.
 `keep_here` and `take_back_here` decide only on the marks that were shown when the key was pressed: code by which they
 accept or reject a change with no mark on those lines, one with lines that no block shows, or one of a text that changed
 since, is a finding. The core can be older than the window: a new field of an old request that such a core would read past,

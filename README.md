@@ -23,7 +23,10 @@ sorcerer-ide serve             # in one terminal, and leave it running
 sorcerer-ide-window            # in a second terminal
 ```
 
-What you see is one **buffer**. You fill it with **blocks**: a function, a type, a section of a document, or a whole
+The window opens with your code on the left and your notes on the right, and each says what it is for while it is empty.
+`ctrl-h` and `ctrl-l` go from one to the other.
+
+The code is one **buffer**. You fill it with **blocks**: a function, a type, a section of a document, or a whole
 file. You edit them there, and saving writes each back to its own file. The text has Vim's keys. Press `space` and wait
 to see what you can do next; `escape` gives up what you began.
 
@@ -73,8 +76,8 @@ This starts your own `claude` program, which has to be installed and logged in.
 | `space q` | asks a question, which changes no code |
 | `space r` | lists the tasks and what they changed: `a` accepts, `x` rejects, `enter` goes to the code |
 | `space k` and `space b` | keep the change at the cursor, or take it back |
-| `space p` | opens your notes, and goes back to the code |
-| `space v` | shows the code and your notes side by side |
+| `space p` | goes to your notes, and back to the code |
+| `space v` | shows the code or your notes alone, and both again |
 
 In your notes `space o` begins a note, `space q` a question and `space t` a task, each in a block of its own. `enter` gives
 the block to an agent, and what it says comes below. `alt-j`, `alt-k`, `alt-h` and `alt-l` move a block with all that is under
