@@ -248,6 +248,35 @@ fn enter_on_code_whose_lines_are_gone_goes_to_where_they_were() {
     assert_eq!(two.view(Buffer::Code).blocks().len(), 1);
 }
 
+/// A file that does not parse has no definition that could be added, and the whole of it would take the place of `at`.
+#[test]
+fn enter_on_code_that_does_not_parse_leaves_the_code_as_it_is() {
+    for keys in [&["i { escape", "enter"][..], &["i { escape enter"]] {
+        let mut two = on_the_notes("a wish\n");
+        two.press("space p space X space a a t enter");
+        let shown = |two: &TwoBuffers| -> Vec<(u64, String)> {
+            let blocks = two.view(Buffer::Code).blocks().iter();
+            blocks.map(|it| (it.number, it.kind.clone())).collect()
+        };
+        let before = shown(&two);
+        assert_eq!(before.len(), 1);
+        assert_ne!(before[0].1, "file");
+        two.press("space p");
+        two.press(PUT_NOW);
+
+        for keys in keys {
+            two.press(keys);
+        }
+        two.take_what_has_come();
+
+        assert_eq!(shown(&two), before);
+        assert_eq!(
+            two.view(Buffer::Code).status(),
+            "that line cannot be shown: its file does not parse now, or other blocks of it are in the way"
+        );
+    }
+}
+
 /// The test says what the core says.
 #[test]
 fn an_older_core_is_said_to_be_older() {

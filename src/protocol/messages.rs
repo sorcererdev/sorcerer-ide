@@ -284,7 +284,8 @@ pub enum Request {
         instruction: String,
     },
     /// Start an agent on a block of the document `notes`, a question or a task that is open or failed, by its number. The
-    /// agent is given its text as the core has it, with what stands above it. It is answered as `GiveTask` is. The role of the
+    /// agent is given its text as the core has it, with all that the person has in the editor. It is answered as `GiveTask`
+    /// is. The role of the
     /// block says from then on that an agent is at work, and later what came of it. Read as JSON:
     /// `{"ask":"give_block","block":3}`.
     ///

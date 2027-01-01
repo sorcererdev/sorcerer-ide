@@ -197,7 +197,8 @@ impl PlaceInAFile {
 
     /// Which of `nodes`, those of the file, is to be added for the place: the definition, or the file where it is in
     /// none. Where a block of the document is in the way of that, it is the smallest node with the line that can be
-    /// added. With none of these it is what was wanted: the core says why it cannot be added.
+    /// added. `None` where there is none of these, as in a file that does not parse now: the core would take the blocks in
+    /// the way out for it, and no undo brings those back.
     pub(crate) fn node_to_add(&self, nodes: &[WireNodeToAdd]) -> Option<WireNode> {
         let file = nodes.iter().find(|node| node.kind == WHOLE_FILE);
         let is_the_definition = |node: &&WireNodeToAdd| Some(node.lines) == self.definition;
@@ -209,7 +210,7 @@ impl PlaceInAFile {
             let others = nodes.iter().filter(can_be_added).filter(has_the_line);
             others.min_by_key(|node| node.lines.1 - node.lines.0)
         };
-        let node = Some(wanted).filter(can_be_added).or_else(smallest);
-        Some(node.unwrap_or(wanted).node.clone())
+        let node = Some(wanted).filter(can_be_added).or_else(smallest)?;
+        Some(node.node.clone())
     }
 }

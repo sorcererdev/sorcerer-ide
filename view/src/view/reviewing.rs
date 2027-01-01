@@ -26,6 +26,10 @@ use crate::view::given_indents::DoneWith;
 /// Shown when the core answers with something else than was asked for, which it never does.
 const NO_ANSWER_ABOUT_THE_REVIEW: &str = "the core did not say what is to review";
 
+/// Said where a place is in no block and no node with it can be added.
+const NOTHING_CAN_BE_ADDED: &str =
+    "that line cannot be shown: its file does not parse now, or other blocks of it are in the way";
+
 /// The most files that the status row names. More are counted.
 const MOST_FILES_NAMED: usize = 3;
 
@@ -195,7 +199,7 @@ impl View {
                         let step = ReviewStep::Add { place, node };
                         self.exchange.ask_about_the_review(step);
                     }
-                    None => self.stop_reviewing_saying(NO_ANSWER_ABOUT_THE_REVIEW.to_string()),
+                    None => self.stop_reviewing_saying(NOTHING_CAN_BE_ADDED.to_string()),
                 }
             }
             (ReviewStep::Add { place, .. }, Reply::Ok(Answer::BlockAdded { block, .. })) => {

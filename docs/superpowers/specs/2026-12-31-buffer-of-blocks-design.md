@@ -124,7 +124,8 @@ is, and `space o` is in this buffer only.
 - **The answer** is a block under the question. The cursor stays where it is. The agent is told to write plain text. From then
   on it is text like any other, and can be changed and asked about.
 - **A follow-up** starts the program with `--resume`. It starts with an id of the conversation today and never takes one up
-  again. Where that is refused, the blocks above are sent as a new conversation.
+  again. Where that is refused, it starts as a new conversation, which is told all that the person has as any other is.
+
 - **In the code buffer** `space q` and `space t` ask in one line as today, and make the same block at the end of this buffer, with
   the place in its header. There `enter` on a done one goes to the code.
 
