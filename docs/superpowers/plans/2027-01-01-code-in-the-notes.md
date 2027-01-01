@@ -44,7 +44,8 @@ that connects by itself (`/mcp`) is shown none of it. Tasks 2 and 3 are that.
 - No text is shown twice in a document, and putting code in takes no other block away.
 - Putting code in is one step: one undo takes it out. No file is changed or saved by it.
 - No agent is told of a file that Git ignores.
-- No new kind of block and no new fact on one: the store of the documents stays format 7.
+- No new kind of block. The one new fact on a block is how much its agent was sent (Task 3), so the store of the documents becomes
+  format 8. An older core leaves that store alone and starts with empty documents.
 - What an older core would do wrongly is a request of its own (`put_code_here`), which that core refuses.
 - Nobody waits: what is typed behind `enter` in the list is for the new block, as in the code.
 
@@ -153,6 +154,15 @@ seen is told before the instruction, and beside the place where there is one. `N
   code is told its place and the same; one that goes on from a conversation is told all as it is now, and so is one that is given
   anew because that is gone; what is asked on the start page before the notes were opened is told the code alone, and nothing fails.
 - [ ] The tests of today that count on "above" or "since" get the new text. None is taken out without one in its place.
+- [ ] How much was sent is a fact on the block, to judge the 256 KiB by after some weeks of use: `Asking::sent: Option<Sent>` with
+  `Sent { bytes: usize, at: SystemTime }`, the bytes of all that the program was given and when. With the time of the end it says
+  how long the answer took. It is set when the block is given, and anew when it is given again. It is numbers alone and never
+  text, and no header shows it. On the wire it is `sent`, `{"bytes":5120,"at":1798571100}`, and is left out where there is none.
+  Files: `src/documents/internals/domain/role.rs`, `src/documents/internals/adapters/{json_role,json_document_store}.rs`,
+  `src/protocol/messages.rs`, and `Task::told_bytes: usize` of `tasks`, which `give_task` sets.
+- [ ] Tests of that: it is the length of what the program got, for what is given in the notes and for what is asked in the code;
+  it is there after the end and after a restart; a store of format 7 is read, without it, and written as 8.
+  `cargo test --test documents_kept --test documents_roles --test protocol_roles --test program`.
 - [ ] `HOW_TO_WORK` says that what the person sees comes with the task, that it is for context and asks for nothing by itself, and
   that code is to be read with the tools before it is changed, as it may be another by then.
 - [ ] `cargo test --test notes_putting_code --test notes_going_on --test notes_blocks --test notes_code --test tasks --test
