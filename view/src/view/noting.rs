@@ -159,6 +159,7 @@ impl View {
         self.drop_what_waits();
         match self.what_to_do_with_the_block() {
             Ok(WhatToDo::Give(block)) => {
+                self.the_block_is_to_be_sent(block);
                 self.exchange
                     .ask_about_the_review(ReviewStep::GiveBlock(block));
                 Ran::Pauses

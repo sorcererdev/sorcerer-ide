@@ -324,4 +324,6 @@ pub enum CursorShape {
     #[default]
     Bar,
     Block,
+    /// A block with nothing in it, over a text that nobody types in. No mapping asks for it.
+    Hollow,
 }

@@ -62,7 +62,9 @@ pub struct Undone {
 /// 5. Move the group to those undone, holding the changes that undid it and the blocks that went for it.
 /// 6. When blocks came or went, find the nodes of their files again and keep the documents.
 ///
-/// A group that turns nothing is passed over, and the next one is turned: no undo is without an effect or a word.
+/// A group that turns nothing is passed over, and the next one is turned: no undo is without an effect or a word. What a group
+/// did in a text that is kept as it is now, such as a question that was sent, is no longer a part of it. One with nothing else
+/// is forgotten, and the next one is turned.
 ///
 /// With `(` and `)` typed into version A as group 1, it makes two changes and gives version A again.
 ///
@@ -155,22 +157,29 @@ fn taken_back(documents: &Documents, document: &Document, turn: Turn) -> Result<
             refusal: way.nothing_left(),
         });
     };
+    let Some(group) = document.what_can_be_turned_of(newest) else {
+        let before = document.clone();
+        let without_it = before
+            .clone()
+            .with_groups(|groups| groups.without_the_newest(way));
+        return turn_the_next(documents, before, &without_it, turn);
+    };
     let request = TakeBackRequest {
-        edits: newest
+        edits: group
             .changes
             .iter()
             .map(|change| typed_edit(change))
             .collect(),
         author: turn.author,
     };
-    let had_text = blocks_with_a_text(documents, document, newest);
-    let followed = last_changes_followed(document, newest);
+    let had_text = blocks_with_a_text(documents, document, &group);
+    let followed = last_changes_followed(document, &group);
     let turning = |turn, taken_back| Turning {
         turn,
         before: document.clone(),
-        group: Arc::clone(newest),
+        read: files_of_the_blocks_turned(documents, document, &group, way),
+        group,
         taken_back,
-        read: files_of_the_blocks_turned(documents, document, newest, way),
         had_text,
     };
     match take_back_telling_since(&documents.workspace, &request, &followed) {
@@ -197,7 +206,19 @@ fn go_on_over_nothing(documents: &Documents, turning: Turning) -> Result<Turning
     let without_it = before
         .clone()
         .with_groups(|groups| groups.passing_over_the_newest(way));
-    taken_back(documents, &without_it, turn).map_err(|refused| {
+    turn_the_next(documents, before, &without_it, turn)
+}
+
+/// The turn of the newest group of `without_it`, which is `before` without its own newest one. With none left the groups stay
+/// as they are in `before`.
+fn turn_the_next(
+    documents: &Documents,
+    before: Document,
+    without_it: &Document,
+    turn: Turn,
+) -> Result<Turning, Refused> {
+    let way = turn.way;
+    taken_back(documents, without_it, turn).map_err(|refused| {
         if refused.refusal == way.nothing_left() {
             let document = Box::new(before);
             Refused {

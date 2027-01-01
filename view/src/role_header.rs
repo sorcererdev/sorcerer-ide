@@ -49,6 +49,12 @@ pub(crate) fn is_code(role: &WireRole) -> bool {
     role.kind == "code"
 }
 
+/// Whether nobody types in a block with `role`: a question or a task that was sent and did not fail, and an answer. The core
+/// says the same of it, and refuses an edit there.
+pub(crate) fn is_kept_as_it_is(role: &WireRole) -> bool {
+    role.kind == "answer" || matches!(role.state.as_deref(), Some("at_work" | "done"))
+}
+
 fn sign_of(kind: &str, state: Option<&str>) -> Option<&'static str> {
     Some(match (kind, state?) {
         ("question", "open") => "○",

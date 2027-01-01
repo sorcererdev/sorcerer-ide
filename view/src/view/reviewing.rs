@@ -192,7 +192,9 @@ impl View {
             ) => {
                 self.decide_on_the_marked(decision, &marks, groups);
             }
-            (ReviewStep::GiveBlock(_), Reply::Ok(Answer::TaskGiven { .. })) => {}
+            (ReviewStep::GiveBlock(_), Reply::Ok(Answer::TaskGiven { .. })) => {
+                self.the_block_was_sent();
+            }
             (ReviewStep::NodesOf(place), Reply::Ok(Answer::NodesToAdd(nodes))) => {
                 match place.node_to_add(nodes) {
                     Some(node) => {

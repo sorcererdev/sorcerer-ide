@@ -20,6 +20,10 @@ pub(crate) const TREE_PANEL: &str = "tree";
 pub(crate) const HISTORY_PANEL: &str = "history";
 /// The context that says which buffer the view is of: the code or the notes.
 pub(crate) const BUFFER: &str = "buffer";
+/// The context that says whether the text that the cursor is in can be changed, or is kept as it is.
+pub(crate) const TEXT: &str = "text";
+pub(crate) const TO_CHANGE: &str = "to_change";
+pub(crate) const TO_READ: &str = "to_read";
 
 /// The mapping built into the program of that name, or `None`. Only `vim` is.
 pub fn built_in(name: &str) -> Option<Mapping> {
@@ -46,6 +50,7 @@ pub fn editor_contexts() -> Vec<DeclaredContext> {
         declared("list", ["closed", "open"].into_iter()),
         declared(PANEL, panels.into_iter()),
         declared(BUFFER, buffers.into_iter()),
+        declared(TEXT, [TO_CHANGE, TO_READ].into_iter()),
     ]
 }
 

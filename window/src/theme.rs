@@ -64,7 +64,8 @@ impl Palette {
     pub fn cursor(&self, shape: CursorShape) -> Hsla {
         match shape {
             CursorShape::Block => self.cursor_block,
-            CursorShape::Bar => self.cursor_bar,
+            // Only its edge is painted, which stands out as a bar does.
+            CursorShape::Bar | CursorShape::Hollow => self.cursor_bar,
         }
     }
 

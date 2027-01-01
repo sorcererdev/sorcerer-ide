@@ -47,4 +47,13 @@ impl Nesting {
         let depth = self.0[index];
         self.0[..index].iter().rposition(|other| *other < depth)
     }
+
+    /// The entries that the one at `index` is under, then that one and all that is under it, the topmost first. In the
+    /// list above those of `b` are `a`, `b` and `c`.
+    pub fn with_those_it_is_under(&self, index: usize) -> Vec<usize> {
+        let above = std::iter::successors(self.above(index), |above| self.above(*above));
+        let mut above: Vec<usize> = above.collect();
+        above.reverse();
+        above.into_iter().chain(self.run_of(index)).collect()
+    }
 }

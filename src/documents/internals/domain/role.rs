@@ -50,6 +50,32 @@ pub enum RoleKind {
     Code,
 }
 
+impl RoleKind {
+    /// Whether nobody types in a block of this kind, as its text is what was said between a person and an agent: a question
+    /// or a task from when it is sent until it fails, and an answer always. One whose agent was stopped is open again.
+    ///
+    /// `which clock?` can be changed until the person sends it. With an agent at work on it, and with the answer below it, a
+    /// change would reach nobody.
+    pub fn is_kept_as_it_is(&self) -> bool {
+        match self {
+            RoleKind::Question(asking) | RoleKind::Task(asking) => match asking.state {
+                AskingState::AtWork { .. } | AskingState::Done { .. } => true,
+                AskingState::Open | AskingState::Failed { .. } => false,
+            },
+            RoleKind::Answer => true,
+            RoleKind::Note | RoleKind::Code => false,
+        }
+    }
+
+    /// The facts of a question or a task. Nobody is asked by any other kind.
+    pub fn asking(&self) -> Option<&Asking> {
+        match self {
+            RoleKind::Question(asking) | RoleKind::Task(asking) => Some(asking),
+            RoleKind::Note | RoleKind::Answer | RoleKind::Code => None,
+        }
+    }
+}
+
 /// The facts of a question or a task.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Asking {

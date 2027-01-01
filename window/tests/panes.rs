@@ -291,6 +291,7 @@ fn a_window_opens_with_both_panes(cx: &mut TestAppContext) {
     assert_eq!(both.with_a_cursor(), [Buffer::Code]);
     let notes = both.painted_in(Buffer::Notes).expect("it is on the screen");
     let page = notes.frame.start_page.expect("the page is shown");
-    assert_eq!(page.lines[0][0].text, "notes: think here,");
+    let mut runs = page.lines.iter().flatten();
+    assert!(runs.any(|run| run.text == "notes: think here, give agents work"));
     assert!(notes.start_page_x.is_some());
 }

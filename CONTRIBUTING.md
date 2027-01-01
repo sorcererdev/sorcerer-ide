@@ -286,6 +286,10 @@ The list of what agents changed, and your notes, have keys of their own:
   under it. `alt-l` puts it under the one above, and `alt-h` takes it out again. `tab` folds away what is under a block, which
   then has `▸` in its header, and shows it again. `space x` takes out a block with all that is under it, and `u` undoes that and
   each move. `backspace` leaves an empty block alone that has others under it.
+- A question or a task that you have sent stays as it is, and so does an answer: the cursor is hollow there. You can read, search
+  and copy it, and `i`, `a` or `o` begins a note of your own below. One that failed or that you stopped can be changed and given
+  again. `space x` on a question or on its answer takes out both, with all that you asked on from there; your own notes stay.
+  `space X` clears the notes. What an agent is at work on stays, and one `u` brings all the rest back.
 - `space q` in the code asks a question about what `space t` would give a task about. What you ask or give in the code stands
   at the end of your notes too, with its place: `✦ question  src/clock.rs:35  since 15:40`. The status row says when the
   answer to a question is there. `enter` on such a block, once it is done, goes to what was changed, or else to that place.

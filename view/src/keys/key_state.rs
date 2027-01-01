@@ -205,6 +205,11 @@ impl KeyState {
         self.panel = panel;
     }
 
+    /// Has the context say whether the text that the cursor is in `is_kept` as it is.
+    pub(crate) fn set_what_the_cursor_is_in(&mut self, is_kept: bool) {
+        self.context = self.context.with_the_text(is_kept);
+    }
+
     /// Sets the mapping's context `name` to `value`. Where it cannot be set, the context stays as
     /// it was. That is so for the editor's own, `waiting`, `count`, `register`, `prompt`, `list` and `panel`: only
     /// what they tell of changes them, and no mapping may declare one.

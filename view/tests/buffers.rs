@@ -141,11 +141,11 @@ fn the_notes_are_left_with_no_core_too() {
 }
 
 #[test]
-fn space_x_in_the_notes_takes_one_block_out_and_no_key_takes_all() {
+fn space_x_in_the_notes_takes_one_block_out_and_the_keys_for_definitions_none() {
     let core = TestCore::with_version_a();
     core.disk.write(NOTES, "a wish\n- [ ] go\n");
     let mut two = TwoBuffers::over(core);
-    two.press("space p space X space z space d");
+    two.press("space p space z space d");
     assert_eq!(two.view(Buffer::Notes).blocks().len(), 2);
 
     two.press("space x");

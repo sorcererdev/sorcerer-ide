@@ -10,23 +10,30 @@ use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::keys::mapping::Mapping;
 use sorcerer_ide_view::keys::mapping_at_start::mapping_at_start;
 use sorcerer_ide_view::link::core_link::CoreLink;
-use sorcerer_ide_view::start_page::{StartPage, StartPart};
+use sorcerer_ide_view::start_page::{StartPage, StartPart, StartRun};
 use sorcerer_ide_view::view::View;
 use support::by_hand::{answered, refused};
 use support::two_buffers::{FIRST_NOTE, TwoBuffers};
 use support::{document, press};
 
 /// The page beside the code.
-const PICTURE: [&str; 9] = [
-    "notes: think here,",
-    "and give work to agents",
+const PICTURE: [&str; 16] = [
+    "             *       *",
+    "           .     *      .",
+    "              .     .   .",
+    "          ______  ______",
+    "         /  ~~  \\/  ~~  \\",
+    "        /_______||_______\\",
     "",
-    "i         write a note",
-    "space q   ask a question",
-    "space t   give a task",
-    "space a   put code here",
-    "ctrl-h    to the code",
-    "space ?   all keys",
+    "   open the sorcerer's spellbook",
+    "notes: think here, give agents work",
+    "",
+    "     i         write a note",
+    "     space q   ask a question",
+    "     space t   give a task",
+    "     space a   put code here",
+    "     ctrl-h    to the code",
+    "     space ?   all keys",
 ];
 
 /// The code and the notes side by side, with the keys in the notes, which have no block.
@@ -68,7 +75,7 @@ fn alone_the_page_names_the_key_that_goes_over() {
 
     let page = page_of(&two, Buffer::Notes).expect("the page is shown");
 
-    assert!(texts(&page).contains(&"space p   to the code".to_string()));
+    assert!(texts(&page).contains(&"     space p   to the code".to_string()));
 }
 
 /// Notes that are there are on their way then.
@@ -85,12 +92,72 @@ fn there_is_no_page_before_the_notes_have_come() {
 #[test]
 fn the_pane_without_the_keys_has_a_faint_purpose() {
     let mut two = on_the_empty_notes();
-    let first = |two: &TwoBuffers| page_of(two, Buffer::Notes).unwrap().lines[0][0].is;
-    assert_eq!(first(&two), StartPart::Purpose);
+    let purpose = |two: &TwoBuffers| page_of(two, Buffer::Notes).unwrap().lines[8][0].is;
+    assert_eq!(purpose(&two), StartPart::Purpose);
 
     two.press("ctrl-h");
 
-    assert_eq!(first(&two), StartPart::PurposeAside);
+    assert_eq!(purpose(&two), StartPart::PurposeAside);
+}
+
+/// Each line is on the same row in both: the greeting beside the greeting, and the first key beside the first.
+#[test]
+fn the_two_pages_are_level() {
+    for (rows, lines) in [(30, 16), (17, 16), (16, 16), (15, 9), (10, 9)] {
+        let mut two = on_the_empty_notes();
+        two.press("ctrl-h space X");
+        two.buffers.take(Input::Resize { rows });
+
+        let [code, notes] = [Buffer::Code, Buffer::Notes].map(|buffer| {
+            let page = page_of(&two, buffer).expect("the page is shown");
+            let parts: Vec<_> = page.lines.iter().map(|line| part_of(line)).collect();
+            (page.first_row, parts)
+        });
+
+        assert_eq!(code, notes, "{rows}");
+        assert_eq!(code.1.len(), lines, "{rows}");
+    }
+}
+
+/// Which part of the page `line` is of.
+fn part_of(line: &[StartRun]) -> &'static str {
+    match line.first().map(|run| run.is) {
+        None => "nothing",
+        Some(StartPart::Greeting) => "the greeting",
+        Some(StartPart::Purpose | StartPart::PurposeAside) => "the purpose",
+        Some(StartPart::Key | StartPart::Name) => "a key",
+        Some(StartPart::Drawing | StartPart::FaintStar | StartPart::BrightStar) => "the drawing",
+    }
+}
+
+/// With each step one spark more is bright, and it is no lower than the one before, until the next leaves the book.
+#[test]
+fn the_sparks_climb_out_of_the_book() {
+    let mut two = on_the_empty_notes();
+    let mut before = places_of_the_bright(&two);
+
+    let rows_of_the_new = [(); 8].map(|()| {
+        two.buffers.take(Input::StarsMoveOn);
+        let now = places_of_the_bright(&two);
+        let new: Vec<_> = now.iter().filter(|it| !before.contains(it)).collect();
+        assert_eq!(new.len(), 1);
+        let row = new[0].0;
+        before = now;
+        row
+    });
+
+    assert_eq!(rows_of_the_new, [2, 2, 2, 1, 1, 1, 0, 0]);
+}
+
+/// The row and the byte of each bright star of the notes' page.
+fn places_of_the_bright(two: &TwoBuffers) -> Vec<(usize, usize)> {
+    let page = page_of(two, Buffer::Notes).expect("the page is shown");
+    let lines = texts(&page).into_iter().enumerate();
+    let places = lines.flat_map(|(row, line)| {
+        let stars = line.match_indices('*').map(|(at, _)| (row, at));
+        stars.collect::<Vec<_>>()
+    });
+    places.collect()
 }
 
 #[test]
@@ -189,8 +256,9 @@ fn an_action_without_a_key_of_its_own_is_named_as_it_is_typed() {
     let page = notes.frame().start_page.expect("the page is shown");
 
     let lines = texts(&page);
+    let mut lines_of_keys = lines.iter().map(|line| line.trim_start());
     assert!(
-        lines.contains(&":other_buffer   to the code".to_string()),
+        lines_of_keys.any(|line| line == ":other_buffer   to the code"),
         "{lines:?}"
     );
 }

@@ -143,19 +143,19 @@ fn made_on_a_question_or_its_answer_it_goes_on_in_a_copy() {
     }
 }
 
-/// An agent is told what the person made of its answer, and what they wrote since.
+/// An agent is told what the person changed and wrote since the last answer.
 #[test]
 fn it_is_told_all_notes_as_they_are_now() {
     let core = with_an_answer();
     let made = makes(&core, AQuestion, 3, "and how often?");
     makes(&core, ANote, 2, "only at the start");
-    core.types(3, "Not true: ");
+    core.types(1, "what stands ");
 
     gives(&core, made);
 
     let told = told(&core, 1);
-    let notes = "note:\nabove\n\n\
-                 question:\nfirst?\n\n  answer:\n  Not true: It is fixed.\n\n\
+    let notes = "note:\nwhat stands above\n\n\
+                 question:\nfirst?\n\n  answer:\n  It is fixed.\n\n\
                  note:\nonly at the start\n\n\
                  question, which is the one that you are asked:\nand how often?\n";
     assert!(told.contains(notes), "{told}");
@@ -177,10 +177,9 @@ fn with_the_second_taken_out_the_third_goes_on_from_the_first() {
     let core = with_an_answer();
     let second = asks_on(&core, 3, "second?");
     is_answered(&core, 1, "Twice.");
-    let third = makes(&core, AQuestion, second, "third?");
     core.takes_out(second);
 
-    gives(&core, third);
+    asks_on(&core, 3, "third?");
 
     assert_eq!(goes_on_from(&core, 2), own(&core, 0));
 }
@@ -436,13 +435,13 @@ fn one_that_is_stopped_once_it_was_refused_is_not_given_again() {
     assert_eq!(programs_started(&core), 2);
 }
 
-/// What was typed since is for the next time.
+/// Nobody can type in it meanwhile.
 #[test]
 fn it_is_given_again_as_it_was_sent() {
     let core = with_an_answer();
     let second = asks_on(&core, 3, "second?");
-    core.types(second, "half typed ");
     is_refused(&core, 1);
+    assert!(core.try_to_type(second, "half typed ").is_err());
 
     write_answers(&core.notes);
 

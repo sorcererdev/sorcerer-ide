@@ -103,6 +103,15 @@ short form.
   step and is kept in the store. What is folded away is in no list and no text that a window is given, and `every_block` has it.
   What a person changes there is shown (`with_in_sight`), and an answer that comes opens nothing. The view draws the depth in
   one place (`inset_of`), and those blanks are no text.
+- **What was sent and what was answered stays as it is, and goes as one.** Nobody types in a question or a task that is at work or
+  done, nor in an answer (`may_be_typed_in`, `KeptAsItIs`); one that failed or was stopped can be changed again. An undo and a redo
+  leave what was typed there before: it is taken out of its group (`what_can_be_turned_of`), and a group with nothing else is
+  forgotten. `space x` on a question or its answer takes out both, with all that is under them and the exchanges that go on from
+  them (`goes_with`), which the times of the answers and the givings tell and not the place alone; a note beside them stays, and so
+  does a follow-up at work. `space X` clears the notes (`all_but_those_at_work`): an exchange at work stays, with what it is under.
+  The view says the same from the role, and from its own `enter` until the role comes (`was_sent_just_now`), so no key is sent to be
+  refused, and the context `text` (`to_change`, `to_read`) lets the mapping have `i` and its like begin a note below.
+
 - **Only a person reviews.** `review` keeps for each file its hunks: the lines that agents wrote and no person typed in
   or accepted, with the reviewed lines they stand for. Each change goes through them once, in order
   (`follow_changes`), by the rule of its author. An undo and the disk review nothing. The review's lock is taken before
@@ -291,7 +300,8 @@ The rules above are the core's. The two other crates have their own, short:
   only on the marks that were shown when the key was pressed.
 - **A pane with no block says what it is for.** That is the start page (`view/src/start_page.rs`), which has no rows, no cursor
   and no state: it is there while the document was read, has no block and no panel is over it. It names the keys that the mapping
-  in force has. In empty notes `first_note` makes the first one; with a block there it cannot run.
+  in force has. The pages of the code and of the notes have the same rows, so they are level, and each has a drawing of its own.
+  In empty notes `first_note` makes the first one; with a block there it cannot run.
 
 - **What an older core would do wrongly, it is to refuse.** The core that serves can be older than the window. A question is
   a request of its own (`ask_question`) and no field of `give_task`, which such a core would read past and have the code

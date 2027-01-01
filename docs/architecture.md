@@ -763,7 +763,13 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   which keeps all its bytes, and is divided once it is shown again. Nobody is told of an away block, and the store
   does not keep it. The removal is a step of the history, and the edits of the file may be unsaved (both below).
   The file stays held.
-- **`remove_all_blocks`** does the same to every shown block at once, the lost and the unreadable ones too. It is one
+- **An exchange goes as one.** Where the block of a `remove_block` is a question, a task or an answer, all of its exchange goes:
+  the question with all that is under it, and each exchange that goes on from it (`goes_with` in `domain/runs.rs`). No block names
+  the one it goes on from: it is the nearest above that had its answer as this one was given. So a new question that is put between
+  two exchanges takes none with it. A note that stands beside them stays, and so does a follow-up that an agent is at work on.
+
+- **`remove_all_blocks`** does the same to every shown block at once, the lost and the unreadable ones too, but for a question or a
+  task that an agent is at work on, which stays with what it is under and what is under it (`all_but_those_at_work`). It is one
   change of the list, told of once, and one group of the history, so one undo shows them all again, each at its place.
   In a document with no shown block it does nothing. All that is said below of `remove_block`, its request, its push and
   what the view does after it, holds for this one. A block that is lost at the undo stays away, as any other.
@@ -888,6 +894,13 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   afterwards, wherever an agent has put text since: a key at a block's end lands before an agent's
   line there. Two blocks may touch, or be empty at one byte: the document keeps which is above, so
   each has the text typed in it.
+- **What was sent stays as it is.** An edit in a question or a task that is at work or done, or in an answer, is refused as
+  `kept_as_it_is` (`may_be_typed_in` in `domain/kept_as_it_is.rs`), all the edits of that request with it. One that failed or was
+  stopped can be changed, and given again. Code that is shown under an answer can be changed as any code. An undo does not change a
+  kept text either: what the newest group typed in one is taken out of that group for good (`what_can_be_turned_of`), and the rest
+  of it is turned, as where one edit took out a part of a note and of the question below it. A group with nothing else, or one that
+  made a kept block, is forgotten, and the one below it is turned. A redo does the same.
+
 - **A key from before a finding.** A finding moves edges and changes no text, so it has no change number.
   Findings have a number of their own, from 1 in each document. A block carries the last one that moved an
   edge in its file (0 before the first, and always for a block of a whole file), and an edit names it. Each block
@@ -1773,6 +1786,12 @@ for the view's tests); the core never names them.
   unsaved (`save_notes`), and code that they show is not: only the save key saves that. Nothing waits for that save, and only
   a refusal of it is said.
 
+  **What was sent is to read.** The view tells from the role of a block whether its text is kept as it is
+  (`is_kept_as_it_is`), and asks the core for no edit there: the row ends, and the status row says why
+  (`view/kept_as_it_is.rs`). Before each key is looked up the context `text` is set to `to_read` or `to_change` by the block
+  that the cursor is in. The mapping has a layer for `to_read`, where `i`, `a`, `I`, `A`, `o` and `O` begin a note below the
+  exchange. A cursor that would be a block is hollow there (`CursorShape::Hollow`), which no mapping asks for.
+
 
   **The columns of the window are shared out in that one place** (`Buffers::share_the_columns`). The window tells how many
   it has. Two panes take two of them for what is between, and the code gets half of the rest, rounded down: 59 of 121, and
@@ -1887,16 +1906,18 @@ for the view's tests); the core never names them.
   **Whatever opens a prompt gives up an operator that waits, and then opens it** (`ToAnOperator` in `actions/run.rs`).
   What is typed after `d /` or `d space n` is for the line. Run as commands it would change the code.
 
-  **A pane with no block has a page that says what it is for.** It is `Frame::start_page` (`start_page.rs`), and there are
-  no rows and no cursor beside it. That of the code has a drawing with stars and a greeting too. It shows while the document
+    **A pane with no block has a page that says what it is for.** It is `Frame::start_page` (`start_page.rs`), and there are
+  no rows and no cursor beside it. Both pages have the same rows, so that they are level side by side: a drawing with stars, a
+  greeting, what the pane is for and six keys, each in the middle of the page. The code has a hat under a sky, and the notes a
+  spellbook that sparks climb out of. It shows while the document
   has been read and has no block, but not behind a panel (`view/starting.rs`), so nothing opens it and nothing closes it. The
   notes count as read once `open_note_blocks` is answered: notes that are on their way show no page first. The page names the
   key that the mapping in force has for each of a few actions when nothing has been pressed, or `:find_file` where there is
   none, and for the other pane the key that leads there from one pane or from two. What the pane is for stands back where
   that does not have the keys. Where the page stands follows from the height of the window alone: a list that opens covers
-  its end and does not move it. A window too low for all of it has it without the drawing. It has 40 columns at most with the
-  built-in mapping, as the narrowest pane. On the page of the notes `first_note` makes the first one. With a block there it
-  cannot run, so its keys, `i`, `a` and `o`, do what they do in any text.
+  its end and does not move it. In a window too low for all of it both have it without the drawing. It has 40 columns at most
+  with the built-in mapping, as the narrowest pane. On the page of the notes `first_note` makes the first one. With a block
+  there it cannot run, so its keys, `i`, `a` and `o`, do what they do in any text.
 
   **On the start page an instruction is about no code** (`AboutWhat::NoCode`). `give_task` and `ask_question` open the
   same prompt there, `task: ` or `question: `, and `prompt_accept` sends `give_at_no_code`. It stays about no code when a

@@ -441,7 +441,7 @@ fn the_keys_after_a_space_are_bound_where_characters_are_not_typed() {
 }
 
 #[test]
-fn the_editor_has_seven_contexts_of_its_own() {
+fn the_editor_has_eight_contexts_of_its_own() {
     let contexts = editor_contexts();
 
     let words: Vec<_> = contexts
@@ -461,6 +461,7 @@ fn the_editor_has_seven_contexts_of_its_own() {
             ("list", "closed open".to_string()),
             ("panel", "closed review tree history".to_string()),
             ("buffer", "code notes".to_string()),
+            ("text", "to_change to_read".to_string()),
         ]
     );
 }

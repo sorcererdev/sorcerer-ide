@@ -237,6 +237,18 @@ window reads the list of the tasks: one at no code has the empty file and the li
 `open_notes` is refused."""
 
 [[rule]]
+id = "what-was-sent-stays-as-it-is"
+text = """
+Nobody types in a question or a task that is at work or done, nor in an answer: `documents` refuses it (`may_be_typed_in`,
+`KeptAsItIs`), and an undo and a redo leave what was typed there before and turn the rest of its group (`what_can_be_turned_of`).
+Code under an answer can be changed. A way for a person or an agent to change such a text is a finding. Taking out a question or its
+answer takes out both, with all that is under them and the exchanges that go on from them (`goes_with`), and never a note that stands
+beside them, nor an exchange that was given before the one taken out had its answer. A follow-up that an agent is at work on stays
+then, and the clearing of the notes (`all_but_those_at_work`) leaves each exchange at work: only a person who names such a block takes
+it out. One undo brings all back. The view decides from the role (`is_kept_as_it_is`), and from its own `enter` until the role comes
+(`was_sent_just_now`), and says why nothing is typed: a key there that does nothing and says nothing is a finding."""
+
+[[rule]]
 id = "what-a-task-changed-is-under-its-answer"
 text = """
 As `write_answers` writes the end of a task, it asks `review` once what its session changed (`changed_by`), keeps the number on

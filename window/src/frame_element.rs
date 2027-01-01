@@ -6,9 +6,9 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId, Hsla,
+    App, BorderStyle, Bounds, ContentMask, Element, ElementId, Entity, GlobalElementId, Hsla,
     InspectorElementId, LayoutId, PathBuilder, Pixels, Point, ShapedLine, Size, Style, TextAlign,
-    Window, fill, point, px, size,
+    Window, fill, outline, point, px, size,
 };
 use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::frame::{CursorShape, Frame, Row};
@@ -33,6 +33,9 @@ use crate::theme::Palette;
 
 /// The width of a cursor drawn as a bar.
 const BAR_WIDTH: Pixels = px(2.);
+
+/// The width of the edge of a cursor that is hollow.
+const EDGE_OF_A_HOLLOW_CURSOR: Pixels = px(1.);
 
 /// How thick a mark in the margin is.
 const MARK_WIDTH: Pixels = px(3.);
@@ -788,7 +791,7 @@ fn cursor_in_the_text(frame: &Frame, lines: &[PlacedLine], space: Pixels) -> Opt
         x,
         width: match cursor.shape {
             CursorShape::Bar => BAR_WIDTH,
-            CursorShape::Block => (next_x - x).max(BAR_WIDTH),
+            CursorShape::Block | CursorShape::Hollow => (next_x - x).max(BAR_WIDTH),
         },
         shape: cursor.shape,
     })
@@ -1020,18 +1023,30 @@ fn paint_the_cursor(prepainted: &Prepainted, text: Bounds<Pixels>, window: &mut 
     let color = prepainted.palette.cursor(cursor.shape);
     if let Some(corners) = prepainted.painted.cursor_corners {
         let corners = corners.map(|corner| text.origin + corner);
-        paint_between(&corners, color, window);
+        let drawn = match cursor.shape {
+            CursorShape::Hollow => PathBuilder::stroke(EDGE_OF_A_HOLLOW_CURSOR),
+            CursorShape::Bar | CursorShape::Block => PathBuilder::fill(),
+        };
+        paint_between(&corners, drawn, color, window);
     } else if let Some(place) = prepainted.moving.cursor_bounds() {
         let covered = Bounds::new(text.origin + place.origin, place.size);
-        window.paint_quad(fill(covered, color));
+        window.paint_quad(match cursor.shape {
+            CursorShape::Hollow => outline(covered, color, BorderStyle::Solid),
+            CursorShape::Bar | CursorShape::Block => fill(covered, color),
+        });
     }
 }
 
-/// Fills the shape between `corners`. One with no area is not drawn: for a frame, a cursor that turns over is a line.
-fn paint_between(corners: &[Point<Pixels>], color: Hsla, window: &mut Window) {
-    let mut shape = PathBuilder::fill();
-    shape.add_polygon(corners, true);
-    if let Ok(shape) = shape.build() {
+/// Draws the shape between `corners`, filled or as its edge alone. One with no area is not filled: for a frame, a cursor
+/// that turns over is a line.
+fn paint_between(
+    corners: &[Point<Pixels>],
+    mut drawn: PathBuilder,
+    color: Hsla,
+    window: &mut Window,
+) {
+    drawn.add_polygon(corners, true);
+    if let Ok(shape) = drawn.build() {
         window.paint_path(shape, color);
     }
 }

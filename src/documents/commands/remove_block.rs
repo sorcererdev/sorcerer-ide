@@ -14,7 +14,8 @@ use crate::documents::queries::document_text::with_a_file_read;
 /// stays held.
 ///
 /// All that is under the block goes with it, as one step: a note with the questions below it, and a question with its
-/// answer. A block of the code buffer has nothing under it.
+/// answer. An answer goes with its question, and with both goes what was asked on from there (`Document::goes_with`). A block
+/// of the code buffer has nothing under it.
 ///
 /// The block is away from then on: it is not shown, and it goes on through the changes to its file. That it went
 /// is a group of the document's history, which holds no edit. The next `undo` shows it again at its place in the
@@ -34,7 +35,7 @@ pub fn remove_block(
     block: BlockNumber,
 ) -> Result<(), DocumentsRefusal> {
     documents.held.change(document, |held| {
-        without_the_blocks(documents, document, held, held.run_of(block))
+        without_the_blocks(documents, document, held, held.goes_with(block))
     })?;
     keep_documents(documents);
     Ok(())
