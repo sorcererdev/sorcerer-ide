@@ -784,11 +784,21 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     one such file, and has its turn before the next.
 - **A block may have a role** (`Role`, `role.rs`): what it is in a document for work with agents, which is a note, a question,
   a task, an answer or code, how deep it is below others, and the facts that its header is to show. A block of the code buffer
-  has none, and nothing else is another for it. No mark of it is in any text. The window shows all but the depth.
+  has none, and nothing else is another for it. No mark of it is in any text.
+
   - A question and a task have a state: open, at work, done or failed, with the time and the reason, and the place in the
     code where it was asked, as the file was then.
   - Nesting is the order of the list and the depth: what is under a block is the run of blocks after it that are deeper. No
     block names the one that it is under. The depth is kept as it was given, so a block that goes and comes back changes no other.
+  - **`remove_block`** of a block with a role takes out all that is under it too, as one step.
+  - **`move_block`** moves a block with all that is under it: up or down among those under the same block, out of that block, or
+    in under the one above. It changes what the moved block is under and what no other is under. It is a step
+    (`Step::Moved`), which remembers what the block was under and behind which one, and no place in the list. So an undo
+    takes along what came under the block since. Where there is no place that way it is refused as `NowhereToMove`.
+  - **`fold_block`** folds away all that is under a block, or shows it again (`Fold`). It is no step, and the store keeps it. What
+    is folded away stays in the document: it is saved and reviewed as before, and only the lists and the texts of a window are
+    without it. An undo, a redo, a move and a new block by a person open what is over the block that they change
+    (`with_in_sight`). An answer that comes opens nothing. With nothing under the block it is refused as `NothingUnderIt`.
   - **`make_block`** adds lines as `add_block` does, with a role, and that is a step (`Step::Made`): an undo takes the block
     out and shows those that made way for it, and a redo shows it once more. Adding a block with no role is still no step.
     Where a block shows the lines already, it stays as it is and there is no step.
@@ -1011,6 +1021,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   "at":1798571100,"place":{"file":"src/a.rs","lines":[35,37]}}`, with `why` where it failed. Times are in whole seconds since
   1970. What there is nothing to say of is left out, and the whole `role` of a block of the code buffer. The kinds and the
   states are words, so a window reads on where a newer core has one more.
+- **Moving and folding on the wire.** `{"ask":"move_block","document":"notes","block":3,"to":"up"}`, where `to` is `up`, `down`,
+  `out` or `in`, and `{"ask":"fold_block","document":"notes","block":3,"folded":true}`. Each is a request of its own, so an
+  older core refuses it. Each is answered with the block and followed by a `blocks_changed`. The role of a folded block has
+  `"folded":true`, and is without it otherwise. What is folded away is in no list and no reading.
 - **Deleting on the wire.** `definition_at` names a byte of a block as a typed edit does, and its reply has the
   definition around it or `null`:
   `{"file":…,"node":{…},"name":"now","word":"fn","lines":[35,37],"lines_hash":"…"}`. When the file
@@ -1298,8 +1312,10 @@ The rules behind it are in [the design](superpowers/specs/2026-12-31-buffer-of-b
   as `older_window`. `ask_question` has the fields of `give_task`, and its agent has only the tools that read. It is a
   request of its own, so that an older core refuses it: a field of `give_task` would go unread there, and the question
   would be a task that may change code. No tool and no command of the command line has them.
-- **With 500 blocks** a key takes less than 1 ms and a new block about 10 ms, also while the disk changes
-  (`benches/notes.rs`), so the file of each block is held open. Old notes of 500 questions take 2.6 s to become blocks, once.
+- **With 500 blocks** a key takes less than 1 ms, a move or a fold about 6 ms and a new block about 10 ms. A key takes no
+  longer while the disk changes (`benches/notes.rs`), so the file of each block is held open. Old notes of 500 questions take
+  2.6 s to become blocks, once.
+
 
 
 
@@ -1691,6 +1707,16 @@ for the view's tests); the core never names them.
   that was given in the code leads to the place it was given at, and any other to the first block that its
   agent brought and that is still shown. A question leads to the place in the code that it was asked at (`code_at`), as does a
   task of an earlier run of the core. One with no place says that its answer is below it.
+
+  **A block is moved and folded where it stands, with all that is under it.** `move_block` with `up`, `down`, `out` or `in`, and
+  `fold`, ask the core for it (`arrange_step.rs`). The document is read again after the answer, as after a block was taken
+  out, so a key pressed behind one finds the new order. The undo of a move is read so too, where its list has not come yet.
+  The cursor stays on its character. Where there is no place that way, or nothing to fold, the status row says so. A folded
+  block has `▸` at the end of its header. `delete_back` does not take out an empty block with others under it.
+
+  **The depth is drawn and is no text.** A block is 2 columns further in for each level, a third of the window at most
+  (`inset_of` in `row_starts.rs`), and its long lines are broken for the columns that are left. No cursor goes into these
+  blanks and nothing copies them.
 
   **A question is asked in the code as a task is given there.** `ask_question` opens the prompt of `give_task` with another
   label, and its agent has only the tools that read. As nothing in the code shows that such a question is over, the status

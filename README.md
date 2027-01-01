@@ -77,7 +77,9 @@ This starts your own `claude` program, which has to be installed and logged in.
 | `space v` | shows the code and your notes side by side |
 
 In your notes `space o` begins a note, `space q` a question and `space t` a task, each in a block of its own. `enter` gives
-the block to an agent, and what it says comes below.
+the block to an agent, and what it says comes below. `alt-j`, `alt-k`, `alt-h` and `alt-l` move a block with all that is under
+it, and `tab` folds that away.
+
 
 [CONTRIBUTING.md](CONTRIBUTING.md#running-the-window) has every key in detail, and how to change them.
 

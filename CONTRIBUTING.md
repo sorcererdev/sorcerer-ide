@@ -274,6 +274,10 @@ The list of what agents changed, and your notes, have keys of their own:
   on meanwhile: the header says `✦ question  since 15:40`, and then `● question  answered 15:52`, with the answer in a block
   below. `✗` says that it failed, and why; `enter` gives it again. The agent of a question has only the tools that
   read. `enter` on a task that is done goes to the code that it changed.
+- In the notes a block that is under another is drawn further in. `alt-j` and `alt-k` move a block down and up, with all that is
+  under it. `alt-l` puts it under the one above, and `alt-h` takes it out again. `tab` folds away what is under a block, which
+  then has `▸` in its header, and shows it again. `space x` takes out a block with all that is under it, and `u` undoes that and
+  each move. `backspace` leaves an empty block alone that has others under it.
 - `space q` in the code asks a question about what `space t` would give a task about. What you ask or give in the code stands
   at the end of your notes too, with its place: `✦ question  src/clock.rs:35  since 15:40`. The status row says when the
   answer to a question is there. `enter` on such a block, once it is done, goes to what was changed, or else to that place.

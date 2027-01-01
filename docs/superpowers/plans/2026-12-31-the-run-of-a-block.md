@@ -161,5 +161,7 @@ DocumentsRefusal::NothingUnderIt { block: BlockNumber }
 ## Task 6: The rules and the end
 
 - [ ] `CLAUDE.md`, `.sorcerer/scry.toml`, `docs/architecture.md`, the spec's status. A move and a fold among 500 blocks in
-  `benches/notes.rs`, held to the budget of a key.
+  `benches/notes.rs`, held to the budget of a new block. (Planned was that of a key, 2 ms. Measured were 6 ms, as the list is
+  written to the store before the reply.)
+
 - [ ] All checks, the Windows lint, one review of the whole branch, and its findings.

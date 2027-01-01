@@ -165,6 +165,18 @@ another role. It reaches a block that is away too, and tells nobody of that one.
 in the next one (`after_a_restart`), as no program of an agent outlives its core."""
 
 [[rule]]
+id = "a-block-goes-with-what-is-under-it"
+text = """
+What is under a block with a role is the run of deeper blocks after it. `remove_block`, `move_block` and `fold_block` act on
+that whole run: code that takes out or moves a block and leaves what is under it under another one is a finding. So is a move
+that changes what any other block is under. A move is one step (`Step::Moved`), which holds what the block was under and
+behind which one: a step that holds a place in the list is a finding. Folding (`Fold`) is no step of the history and is kept in
+the store. What is folded away stays in the document: a save, a review or a store that leaves it out is a finding, and so is a
+list or a text for a window that has it. An undo, a redo, a move or a new block by a person that changes something which is
+folded away opens what is over it (`with_in_sight`), and an answer that comes opens nothing. In the view the depth is drawn
+(`inset_of`): a blank for it in a text, in what is copied or under the cursor is a finding."""
+
+[[rule]]
 id = "only-a-person-reviews"
 text = """
 `review` keeps for each file its hunks: runs of lines that agents wrote and no person typed in or accepted, with the

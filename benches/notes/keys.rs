@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use sorcerer_ide::protocol::commands::{ask::ask, next_message::next_message};
 use sorcerer_ide::protocol::main::Watched;
-use sorcerer_ide::protocol::messages::{Answer, Request, WireBlock, WireBlockEdit, WireToMake};
+use sorcerer_ide::protocol::messages::{
+    Answer, Request, WireBlock, WireBlockEdit, WireDirection, WireToMake,
+};
 use tempfile::TempDir;
 
 use crate::harness::Result;
@@ -23,8 +25,8 @@ const BETWEEN_KEYS: Duration = Duration::from_millis(5);
 
 /// The same as for a key in the code.
 const A_KEY: Duration = Duration::from_millis(2);
-/// Less than one frame of the window.
-const A_NEW_BLOCK: Duration = Duration::from_millis(16);
+/// Less than one frame of the window. Another list of the blocks is written to the store before its reply.
+const ANOTHER_LIST: Duration = Duration::from_millis(16);
 
 pub fn measure_all() -> Vec<Result> {
     let openings = (0..OPENINGS).map(|_| {
@@ -45,6 +47,9 @@ pub fn measure_all() -> Vec<Result> {
     });
     let beside_the_disk = beside_the_disk.collect();
     let new_blocks = (0..NEW_BLOCKS).map(|_| notes.a_new_block()).collect();
+    let moves = (0..NEW_BLOCKS).map(|which| notes.a_move(which)).collect();
+    notes.moved(WireDirection::In);
+    let folds = (0..NEW_BLOCKS).map(|which| notes.a_fold(which)).collect();
     let again = time_of(|| open(&notes.watched));
     let mib = core.resident_bytes() / (1024 * 1024);
     println!("the core holds {mib} MiB with {BLOCKS} blocks and {NEW_BLOCKS} new ones");
@@ -57,7 +62,13 @@ pub fn measure_all() -> Vec<Result> {
             Some(A_KEY),
             beside_the_disk,
         ),
-        Result::of("a new block among 500", Some(A_NEW_BLOCK), new_blocks),
+        Result::of("a new block among 500", Some(ANOTHER_LIST), new_blocks),
+        Result::of("a block moved among 500", Some(ANOTHER_LIST), moves),
+        Result::of(
+            "what is under a block folded away",
+            Some(ANOTHER_LIST),
+            folds,
+        ),
     ]
 }
 
@@ -83,6 +94,8 @@ fn open(watched: &Watched) {
 struct NotesOpen {
     watched: Watched,
     block: WireBlock,
+    /// The number of the block above it.
+    above: u64,
     group: Option<u64>,
 }
 
@@ -98,6 +111,7 @@ impl NotesOpen {
         assert_eq!(document.blocks.len(), BLOCKS);
         NotesOpen {
             watched,
+            above: document.blocks[BLOCKS / 2 - 1].number,
             block: document.blocks.swap_remove(BLOCKS / 2),
             group: None,
         }
@@ -138,6 +152,41 @@ impl NotesOpen {
         };
         let (took, answer) = self.timed(&make);
         assert!(matches!(answer, Answer::BlockAdded { .. }), "{answer:?}");
+        took
+    }
+
+    /// Moves the block in the middle up, or back down after every other one.
+    fn a_move(&mut self, which: usize) -> Duration {
+        let to = if which.is_multiple_of(2) {
+            WireDirection::Up
+        } else {
+            WireDirection::Down
+        };
+        self.moved(to)
+    }
+
+    fn moved(&mut self, to: WireDirection) -> Duration {
+        self.rest();
+        let moves = Request::MoveBlock {
+            document: NOTES.to_string(),
+            block: self.block.number,
+            to,
+        };
+        let (took, answer) = self.timed(&moves);
+        assert!(matches!(answer, Answer::BlockMoved { .. }), "{answer:?}");
+        took
+    }
+
+    /// Folds the block in the middle away under the one above it, or shows it after every other one.
+    fn a_fold(&mut self, which: usize) -> Duration {
+        self.rest();
+        let folds = Request::FoldBlock {
+            document: NOTES.to_string(),
+            block: self.above,
+            folded: which.is_multiple_of(2),
+        };
+        let (took, answer) = self.timed(&folds);
+        assert!(matches!(answer, Answer::BlockFolded { .. }), "{answer:?}");
         took
     }
 
