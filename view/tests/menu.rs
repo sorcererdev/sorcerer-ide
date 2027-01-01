@@ -63,6 +63,7 @@ fn after_a_pause_the_menu_has_the_keys_that_go_on() {
         "space b",
         "space p",
         "space v",
+        "space c",
         "space w",
         "space s s",
         "space s p",
@@ -198,6 +199,7 @@ fn the_menu_has_the_names() {
         "take this change back",
         "your notes, and back",
         "code and notes side by side, or one",
+        "choose a color theme",
         "save",
         "search: lines",
         "search: all files",
@@ -208,11 +210,11 @@ fn the_menu_has_the_names() {
     assert_eq!(labels_after("g"), ["move first_line"]);
 }
 
-/// The menu takes 22 rows at most, and leaves the text 3 as the full list does.
+/// The menu takes 23 rows at most, and leaves the text 3 as the full list does.
 #[test]
-fn a_long_menu_has_22_rows() {
-    for (height, rows_of_keys) in [(40, 22), (25, 22), (24, 21), (20, 17)] {
-        let mut view = view_of(&with_23_keys());
+fn a_long_menu_has_23_rows() {
+    for (height, rows_of_keys) in [(40, 23), (26, 23), (25, 22), (20, 17)] {
+        let mut view = view_of(&with_24_keys());
         view.take(Input::Resize { rows: height });
         press(&mut view, "ctrl-k");
         assert_eq!(view.frame().key_rows, 0);
@@ -220,22 +222,22 @@ fn a_long_menu_has_22_rows() {
         pause(&mut view);
 
         let frame = view.frame();
-        assert_eq!(frame.keys.unwrap().len(), 23);
+        assert_eq!(frame.keys.unwrap().len(), 24);
         assert_eq!(frame.key_rows, rows_of_keys, "{height}");
         assert_eq!(frame.rows.len(), height - rows_of_keys, "{height}");
     }
 }
 
-/// All 22 keys that go on from `space` are in a window of 25 rows. The menu has room for no more.
+/// All 23 keys that go on from `space` are in a window of 26 rows. The menu has room for no more.
 #[test]
 fn the_menu_after_space_leaves_no_key_out() {
     let mut view = view_of(BUILT_IN);
-    view.take(Input::Resize { rows: 25 });
+    view.take(Input::Resize { rows: 26 });
     press(&mut view, "space");
     pause(&mut view);
 
     let frame = view.frame();
-    assert_eq!((frame.key_rows, frame.keys.unwrap().len()), (22, 22));
+    assert_eq!((frame.key_rows, frame.keys.unwrap().len()), (23, 23));
 }
 
 /// The text keeps 3 rows, and the line with the cursor is one of them. A window of 3 rows has no room for a menu.
@@ -255,11 +257,11 @@ fn in_a_small_window_the_line_with_the_cursor_is_seen_above_the_menu() {
     }
 }
 
-fn with_23_keys() -> String {
-    let bindings: String = ('a'..='w')
+fn with_24_keys() -> String {
+    let bindings: String = ('a'..='x')
         .map(|letter| format!("keys.\"ctrl-k {letter}\" = \"move left\"\n"))
         .collect();
-    format!("name = \"23 keys\"\n[[layer]]\n{bindings}")
+    format!("name = \"24 keys\"\n[[layer]]\n{bindings}")
 }
 
 /// Tells the view that the keys have waited, if it wants to know, as the window does after a short time.

@@ -20,11 +20,13 @@ use sorcerer_ide_view::link::reading::FromTheLink;
 use sorcerer_ide_view::view::View;
 
 use crate::built_in_themes::flatwhite;
+use crate::choosing_a_theme::{theme_named, themes_to_tell};
 use crate::coloring::Coloring;
 use crate::frame_element::{FrameElement, Painted};
 use crate::measuring::{Paint, tell_of_the_paint};
 use crate::messages::{Asked, Connection, TimedWait};
 use crate::pane_motion::PaneMotion;
+use crate::settings::WINDOW_FILE;
 use crate::theme::{Palette, Theme};
 
 /// The window's title for the repository folder named `repository`: for `sorcerer-ide`, it is
@@ -118,8 +120,11 @@ impl DocumentWindow {
         let code = Connection::of(Buffer::Code, link, messages, window, cx);
         let (asks_for_colors, answers) = coloring;
         let listens_for_colors = DocumentWindow::listen_for_colors(answers, window, cx);
+        let theme = flatwhite::theme();
+        let mut buffers = Buffers::of(view);
+        buffers.take(Input::Themes(themes_to_tell(&theme)));
         DocumentWindow {
-            buffers: Buffers::of(view),
+            buffers,
             code,
             notes: None,
             asks_for_colors,
@@ -134,7 +139,7 @@ impl DocumentWindow {
             the_click_moved_the_text: false,
             focus,
             last_key: None,
-            theme: flatwhite::theme(),
+            theme,
             appearance: window.appearance(),
             painted: Vec::new(),
             motion_of_the_code: PaneMotion::default(),
@@ -158,6 +163,7 @@ impl DocumentWindow {
     ) {
         self.buffers.take_in_the_notes(view);
         self.notes = Some(Connection::of(Buffer::Notes, link, messages, window, cx));
+        self.tell_of_the_themes();
         // The next frame tells the size of the window, to this view too.
         self.rows_told = None;
         self.columns_told = None;
@@ -178,6 +184,19 @@ impl DocumentWindow {
     ) {
         self.appearance = appearance;
         cx.notify();
+    }
+
+    /// The window paints in `theme` from now on, in its light or its dark palette as the system's setting says.
+    pub fn paint_in(&mut self, theme: Theme, cx: &mut Context<DocumentWindow>) {
+        self.theme = theme;
+        self.tell_of_the_themes();
+        cx.notify();
+    }
+
+    /// Tells the views which themes there are to choose from, and which one is shown.
+    fn tell_of_the_themes(&mut self) {
+        let themes = themes_to_tell(&self.theme);
+        self.buffers.take(Input::Themes(themes));
     }
 
     /// The window has become the active one: the core looks at the disk, as the person may have changed
@@ -246,8 +265,14 @@ impl DocumentWindow {
     pub(crate) fn frame_now(&self, pane: Buffer) -> (Frame, Palette) {
         (
             self.buffers.frame_of(pane),
-            self.theme.palette_for(self.appearance),
+            self.theme_now().palette_for(self.appearance),
         )
+    }
+
+    /// The theme that both panes are painted in: the one that the person tries on in the list, or that of the window.
+    fn theme_now(&self) -> Theme {
+        let tried_on = self.view().theme_to_try_on().and_then(theme_named);
+        tried_on.unwrap_or(self.theme)
     }
 
     /// How the window is shared out now.
@@ -510,6 +535,13 @@ impl DocumentWindow {
                 let text = cx.read_from_clipboard().and_then(|item| item.text());
                 self.buffers.take_for(asked_by, Input::Clipboard(text));
             }
+            Effect::PaintIn(name) => {
+                if let Some(theme) = theme_named(&name) {
+                    self.paint_in(theme, cx);
+                    let notice = Input::Notice(now_in_text(&theme));
+                    self.buffers.take_for(asked_by, notice);
+                }
+            }
             Effect::CloseWindow => window.remove_window(),
             // With no thread to take it, the block keeps the colors it has.
             Effect::ColorBlock(owed) => {
@@ -538,6 +570,13 @@ impl Drop for DocumentWindow {
             link.close();
         }
     }
+}
+
+/// What the status row says once a key changed the theme: its name first, as a narrow pane shows no more, and how to open
+/// with it the next time.
+fn now_in_text(theme: &Theme) -> String {
+    let name = theme.name;
+    format!("{name}: to open with it, put theme = \"{name}\" in {WINDOW_FILE}")
 }
 
 /// The view's press for a key as GPUI reports it. The `g` key with Shift is named `g` and types

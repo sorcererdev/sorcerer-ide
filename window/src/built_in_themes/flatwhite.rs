@@ -89,28 +89,28 @@ fn dark() -> Palette {
     }
 }
 
-/// The colors that a palette of flatwhite shows code in: letters alone, written `0xRRGGBB`, and letters
-/// with a color behind them.
-struct Hues {
-    plain: u32,
-    quiet: u32,
-    olive: u32,
-    sand: u32,
-    gold: u32,
-    coral: u32,
-    pink: u32,
-    purple: u32,
-    blue: u32,
-    teal: u32,
-    on_purple: CodeStyle,
-    on_green: CodeStyle,
-    on_blue: CodeStyle,
-    on_orange: CodeStyle,
-    on_teal: CodeStyle,
+/// The colors that a palette of flatwhite, or of a theme like it, shows code in: letters alone, written
+/// `0xRRGGBB`, and letters with a color behind them.
+pub(crate) struct Hues {
+    pub(crate) plain: u32,
+    pub(crate) quiet: u32,
+    pub(crate) olive: u32,
+    pub(crate) sand: u32,
+    pub(crate) gold: u32,
+    pub(crate) coral: u32,
+    pub(crate) pink: u32,
+    pub(crate) purple: u32,
+    pub(crate) blue: u32,
+    pub(crate) teal: u32,
+    pub(crate) on_purple: CodeStyle,
+    pub(crate) on_green: CodeStyle,
+    pub(crate) on_blue: CodeStyle,
+    pub(crate) on_orange: CodeStyle,
+    pub(crate) on_teal: CodeStyle,
 }
 
-/// Which code has which color, the same in light and in dark.
-fn code_in(hues: &Hues) -> CodeStyles {
+/// Which code has which color, the same in light and in dark, and in each theme that shows code as flatwhite does.
+pub(crate) fn code_in(hues: &Hues) -> CodeStyles {
     CodeStyles {
         plain: CodeStyle::letters(hues.plain),
         keyword: CodeStyle::letters(hues.purple),

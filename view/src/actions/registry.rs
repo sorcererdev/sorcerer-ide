@@ -410,6 +410,11 @@ static REGISTRY: &[Entry] = &[
         "Goes to the row of the tree that was clicked.",
     ),
     entry("close_panel", "", "Closes the panel."),
+    entry(
+        "choose_theme",
+        "",
+        "Opens the list of color themes, to choose the one that the window is shown in.",
+    ),
     entry("quit", "", "Closes the window."),
 ];
 

@@ -64,6 +64,17 @@ impl View {
         self.effects.push_back(effect);
     }
 
+    /// Opens the list of the window's color themes. The one that it paints in is chosen.
+    pub(crate) fn open_the_list_of_themes(&mut self) {
+        self.set_prompt(Some(Prompt::listing_themes(&self.themes)));
+    }
+
+    /// Closes the list and has the window paint in the theme called `name`.
+    pub(crate) fn take_the_theme(&mut self, name: String) {
+        self.set_prompt(None);
+        self.ask_the_window(Effect::PaintIn(name));
+    }
+
     /// The place in the text nearest to the pointer, while an action bound to a click or a drag
     /// runs. `None` otherwise, and where no text is shown.
     pub(crate) fn position_at_the_pointer(&self) -> Option<Position> {

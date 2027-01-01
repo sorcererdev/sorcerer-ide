@@ -377,6 +377,8 @@ pub enum Action {
     Panel(PanelAction),
     /// What is done about the agents in the text.
     Agent(AgentAction),
+    /// Opens the list of the window's color themes. `PromptAccept` has the window paint in the chosen one.
+    ChooseTheme,
     Quit,
 }
 
@@ -476,6 +478,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("toggle_row", Action::Panel(PanelAction::ToggleRow)),
     ("row_at_pointer", Action::Panel(PanelAction::RowAtPointer)),
     ("close_panel", Action::Panel(PanelAction::Close)),
+    ("choose_theme", Action::ChooseTheme),
     ("quit", Action::Quit),
 ];
 
@@ -790,6 +793,7 @@ impl Action {
             | Action::ScrollWithWheel
             | Action::Panel(_)
             | Action::Agent(_)
+            | Action::ChooseTheme
             | Action::Quit => self,
         }
     }

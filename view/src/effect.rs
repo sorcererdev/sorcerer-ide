@@ -13,6 +13,10 @@ pub enum Effect {
     /// [`Input::Clipboard`]: crate::input::Input::Clipboard
     ReadClipboard,
     CloseWindow,
+    /// Paint in the color theme of this name, one of those that the window told, and say so with an [`Input::Notice`].
+    ///
+    /// [`Input::Notice`]: crate::input::Input::Notice
+    PaintIn(String),
     /// Work out the colors of a long block, away from the keys, and give them to the view as one
     /// [`Input::Colored`]. Nothing waits for it: the block is shown meanwhile, in the colors it had. A
     /// later one for the same block takes the place of this one, which then needs no answer.

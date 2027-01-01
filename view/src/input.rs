@@ -6,6 +6,7 @@ use crate::color::colors::Span;
 use crate::core_wait::CoreWait;
 use crate::keys::key::KeyPress;
 use crate::keys::lookup::KeysWait;
+use crate::theme_list::Themes;
 
 /// One thing for the view to take: a message from the core, or something the window saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +35,11 @@ pub enum Input {
     ///
     /// [`Effect::ReadClipboard`]: crate::effect::Effect::ReadClipboard
     Clipboard(Option<String>),
+    /// What the window has to say to the person, such as the name of the theme that it paints in now. It is in the status
+    /// row until the next key.
+    Notice(String),
+    /// The color themes that the window has, and the one that it paints in now.
+    Themes(Themes),
     /// A moment has passed since the view asked for one (`View::wants_a_moment`).
     AMomentPassed,
     /// The keys that have begun have waited as long as the view asked (`View::wait_wanted`).

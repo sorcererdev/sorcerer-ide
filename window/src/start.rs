@@ -33,7 +33,7 @@ use crate::coloring::color_on_a_thread;
 use crate::document_window::{DocumentWindow, title_of};
 use crate::measuring::{MEASURE_TYPING, Measuring};
 use crate::messages::read_on_a_thread;
-use crate::settings::{Movement, WINDOW_FILE, movement_at_start};
+use crate::settings::{Movement, Settings, WINDOW_FILE, settings_at_start};
 use crate::stderr_log;
 use crate::system_motion;
 
@@ -87,7 +87,7 @@ fn measure_typing(arguments: &[String]) -> ExitCode {
 }
 
 /// Opens the window with the file `typed`, and with the keys of `own`, and gives it to `once_open`. It moves as the
-/// person's `window.toml` says, while typing is measured too.
+/// person's `window.toml` says, and has the theme named there, while typing is measured too.
 fn open_with(
     typed: Option<String>,
     own: Option<Result<String, String>>,
@@ -99,13 +99,13 @@ fn open_with(
         return ExitCode::from(2);
     };
     let show = typed.map(|typed| path_from_the_root(&standing, &here, &typed));
-    let (movement, fault) = movement_at_start(own_file_text(WINDOW_FILE));
+    let (settings, fault) = settings_at_start(own_file_text(WINDOW_FILE));
     let view = with_the_notice(fault, view_with_the_mapping(show, own.clone()));
     let Standing { root, repository } = standing;
     match settled(view, &root) {
         Ok(code) => {
             let notes = Opened::of_the_notes(notes_with_the_mapping(own), &root);
-            run_the_window(code, notes, repository, movement, once_open);
+            run_the_window(code, notes, repository, settings, once_open);
             ExitCode::SUCCESS
         }
         Err(error) => {
@@ -206,21 +206,21 @@ fn run_the_window(
     code: Opened,
     notes: Option<Opened>,
     repository: String,
-    movement: Movement,
+    settings: Settings,
     once_open: impl FnOnce(Entity<DocumentWindow>, &Window, &mut App) + 'static,
 ) {
     let coloring = color_on_a_thread(Box::new(GrammarColors::new()));
     application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
-            set_the_movement(movement, cx);
+            set_the_movement(settings.movement, cx);
             let options = window_options(&repository, cx);
             // The task must be detached: dropping it would cancel the opening.
             cx.open_window(options, move |window, cx| {
                 let document = cx.new(|cx| {
                     // The person can have been in the settings of macOS meanwhile.
                     cx.observe_window_activation(window, move |_, _, cx| {
-                        set_the_movement(movement, cx);
+                        set_the_movement(settings.movement, cx);
                     })
                     .detach();
                     let Opened {
@@ -237,6 +237,7 @@ fn run_the_window(
                         window,
                         cx,
                     );
+                    document.paint_in(settings.theme, cx);
                     if let Some(notes) = notes {
                         document.take_in_the_notes(
                             notes.view,

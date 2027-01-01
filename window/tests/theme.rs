@@ -4,7 +4,8 @@
 
 use gpui::{Hsla, Rgba, WindowAppearance};
 use sorcerer_ide_view::color::colors::Color;
-use sorcerer_ide_window::built_in_themes::{flatwhite, github};
+use sorcerer_ide_window::built_in_themes::flatwhite;
+use sorcerer_ide_window::choosing_a_theme::every_theme;
 
 #[test]
 fn the_palette_goes_by_the_system() {
@@ -20,7 +21,7 @@ fn the_palette_goes_by_the_system() {
 
 #[test]
 fn a_header_is_easy_to_read_on_both_its_bands_in_every_theme() {
-    for theme in [flatwhite::theme(), github::theme()] {
+    for theme in every_theme() {
         for (name, palette) in [("light", theme.light), ("dark", theme.dark)] {
             for band in [palette.header_band, palette.header_band_here] {
                 let contrast = contrast_of(palette.header, band);
@@ -37,7 +38,7 @@ fn a_header_is_easy_to_read_on_both_its_bands_in_every_theme() {
 
 #[test]
 fn the_two_bands_are_told_apart_and_from_the_background() {
-    for theme in [flatwhite::theme(), github::theme()] {
+    for theme in every_theme() {
         for palette in [theme.light, theme.dark] {
             assert_ne!(palette.header_band, palette.header_band_here);
             assert_ne!(palette.header_band, palette.background);
@@ -49,7 +50,7 @@ fn the_two_bands_are_told_apart_and_from_the_background() {
 /// The web's rules ask 3 of what is no text and says something.
 #[test]
 fn a_mark_in_the_margin_is_seen_on_the_background_in_every_theme() {
-    for theme in [flatwhite::theme(), github::theme()] {
+    for theme in every_theme() {
         for (name, palette) in [("light", theme.light), ("dark", theme.dark)] {
             let contrast = contrast_of(palette.to_review, palette.background);
 
@@ -62,7 +63,7 @@ fn a_mark_in_the_margin_is_seen_on_the_background_in_every_theme() {
 /// is the 3 that the web's rules ask of large text. Plain code has the 4.5.
 #[test]
 fn code_is_read_on_a_match_in_every_theme() {
-    for theme in [flatwhite::theme(), github::theme()] {
+    for theme in every_theme() {
         for (name, palette) in [("light", theme.light), ("dark", theme.dark)] {
             for behind in [palette.found, palette.found_here] {
                 let plain = contrast_of(palette.code.plain.letters, behind);
@@ -84,7 +85,7 @@ fn code_is_read_on_a_match_in_every_theme() {
 /// plain.
 #[test]
 fn letters_are_read_on_a_match_in_every_theme() {
-    for theme in [flatwhite::theme(), github::theme()] {
+    for theme in every_theme() {
         for (name, palette) in [("light", theme.light), ("dark", theme.dark)] {
             for letters in [palette.key_name, palette.code.plain.letters] {
                 let contrast = contrast_of(letters, palette.found);
@@ -96,7 +97,7 @@ fn letters_are_read_on_a_match_in_every_theme() {
 
 #[test]
 fn the_match_with_the_cursor_is_told_from_the_others_and_from_the_selection() {
-    for theme in [flatwhite::theme(), github::theme()] {
+    for theme in every_theme() {
         for palette in [theme.light, theme.dark] {
             for other in [palette.background, palette.selection, palette.cursor_block] {
                 assert_ne!(palette.found, other);

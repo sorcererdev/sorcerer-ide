@@ -10,6 +10,7 @@ use crate::code_of_a_task::{AboutWhat, CodeOfATask};
 use crate::finding::{Finding, WhatWasFound};
 use crate::frame::Choices;
 use crate::keys::mapping::Mapping;
+use crate::theme_list::{ThemeList, Themes};
 
 /// The line typed so far, without the key that opened the prompt. It is empty to begin with, but for a new file's.
 ///
@@ -34,6 +35,8 @@ enum AsksFor {
     AText,
     /// A line of the document. Its list is no part of the prompt, as it follows from the text of the document.
     ALine,
+    /// The color theme for the window to paint in.
+    ATheme(ThemeList),
     /// An instruction for an agent, and what it is about.
     ATask(WantedOfAnAgent, AboutWhat),
     /// The path of a file to make.
@@ -80,6 +83,14 @@ impl Prompt {
         }
     }
 
+    /// The prompt whose line narrows the list of `themes`. Nothing is typed yet.
+    pub(crate) fn listing_themes(themes: &Themes) -> Prompt {
+        Prompt {
+            line: String::new(),
+            asks_for: AsksFor::ATheme(ThemeList::of(themes)),
+        }
+    }
+
     /// The prompt whose line is an instruction for an agent, `about` some code or none. Nothing is typed yet.
     pub(crate) fn for_a_task(asked: WantedOfAnAgent, about: AboutWhat) -> Prompt {
         Prompt {
@@ -108,6 +119,7 @@ impl Prompt {
             AsksFor::ABlockToAdd(_)
             | AsksFor::APlaceInTheRepository(_)
             | AsksFor::ALine
+            | AsksFor::ATheme(_)
             | AsksFor::ATask(..)
             | AsksFor::ANewFile => "",
         }
@@ -134,7 +146,10 @@ impl Prompt {
     /// Whether the line narrows a list, whichever.
     pub(crate) fn has_a_list(&self) -> bool {
         match self.asks_for {
-            AsksFor::ABlockToAdd(_) | AsksFor::APlaceInTheRepository(_) | AsksFor::ALine => true,
+            AsksFor::ABlockToAdd(_)
+            | AsksFor::APlaceInTheRepository(_)
+            | AsksFor::ALine
+            | AsksFor::ATheme(_) => true,
             AsksFor::AnAction | AsksFor::AText | AsksFor::ATask(..) | AsksFor::ANewFile => false,
         }
     }
@@ -252,8 +267,9 @@ impl Prompt {
 
     /// The first row that can be is chosen in the list, as the rows are others now.
     fn with_the_line(self, line: String) -> Prompt {
+        let with_one_to_add = self.asks_for.with_the_list(|list| list.narrowed_by(&line));
         Prompt {
-            asks_for: self.asks_for.with_the_list(|list| list.narrowed_by(&line)),
+            asks_for: with_one_to_add.with_the_themes(|themes| themes.narrowed_by(&line)),
             line,
         }
     }
@@ -262,7 +278,9 @@ impl Prompt {
     pub(crate) fn with_the_next_chosen(self) -> Prompt {
         let with_one_to_add = self.asks_for.with_the_list(Choosing::next);
         Prompt {
-            asks_for: with_one_to_add.with_the_finding(Finding::next),
+            asks_for: with_one_to_add
+                .with_the_finding(Finding::next)
+                .with_the_themes(ThemeList::next),
             line: self.line,
         }
     }
@@ -271,7 +289,9 @@ impl Prompt {
     pub(crate) fn with_the_previous_chosen(self) -> Prompt {
         let with_one_to_add = self.asks_for.with_the_list(Choosing::previous);
         Prompt {
-            asks_for: with_one_to_add.with_the_finding(Finding::previous),
+            asks_for: with_one_to_add
+                .with_the_finding(Finding::previous)
+                .with_the_themes(ThemeList::previous),
             line: self.line,
         }
     }
@@ -316,12 +336,31 @@ impl Prompt {
 
     /// What the chosen row of its list stands for. `None` where the line asks for something else.
     pub(crate) fn accepted(&self) -> Option<Accepted> {
-        Some(self.list()?.accepted())
+        match &self.asks_for {
+            AsksFor::ABlockToAdd(list) => Some(list.accepted()),
+            AsksFor::ATheme(themes) => {
+                let chosen = themes.chosen().map(str::to_string);
+                Some(chosen.map_or(Accepted::Nothing, Accepted::ATheme))
+            }
+            _ => None,
+        }
     }
 
     /// What the window shows of its list. `None` where the line asks for something else.
     pub(crate) fn choices(&self) -> Option<Choices> {
-        Some(self.list()?.choices())
+        match &self.asks_for {
+            AsksFor::ABlockToAdd(list) => Some(list.choices()),
+            AsksFor::ATheme(themes) => Some(themes.choices()),
+            _ => None,
+        }
+    }
+
+    /// The theme that is chosen in the list of those. `None` where the line leaves none, or asks for something else.
+    pub(crate) fn chosen_theme(&self) -> Option<&str> {
+        match &self.asks_for {
+            AsksFor::ATheme(themes) => themes.chosen(),
+            _ => None,
+        }
     }
 
     /// The action the line asks for. It is the text of an action, such as `move line`, or a short
@@ -355,6 +394,14 @@ impl AsksFor {
             AsksFor::APlaceInTheRepository(finding) => {
                 AsksFor::APlaceInTheRepository(changed(finding))
             }
+            other => other,
+        }
+    }
+
+    /// The same with its list of themes as `changed` has it.
+    fn with_the_themes(self, changed: impl FnOnce(ThemeList) -> ThemeList) -> AsksFor {
+        match self {
+            AsksFor::ATheme(themes) => AsksFor::ATheme(changed(themes)),
             other => other,
         }
     }
