@@ -1,9 +1,12 @@
 //! Going over to the other pane: what a view leaves to the other one, and what the notes do as they come and go.
 
+use sorcerer_ide::protocol::messages::WireBlock;
+
 use crate::actions::action::{Action, PaneAction};
 use crate::buffers::{Buffer, HandedOver};
 use crate::exchange::InLine;
 use crate::opening::Opening;
+use crate::role_header::is_code;
 use crate::view::View;
 
 impl View {
@@ -82,13 +85,17 @@ impl View {
     }
 
     /// The person leaves the notes. They are saved where there is something to save and a core to save it, and only a refusal
-    /// of that is said: no key has asked for it.
+    /// of that is said: no key has asked for it. Code that they show is not saved with them, as only the save key does that.
     pub(crate) fn save_the_notes(&mut self) {
         self.is_left = true;
-        let is_unsaved = self.blocks().iter().any(|block| block.unsaved);
+        let is_code = |block: &WireBlock| block.role.as_ref().is_some_and(|role| is_code(role));
+        let is_unsaved = self
+            .blocks()
+            .iter()
+            .any(|block| block.unsaved && !is_code(block));
         // What is on its way to the core is not marked as unsaved yet.
         if self.has_opened() && (is_unsaved || !self.exchange.is_settled()) {
-            self.run(Action::Save);
+            self.run(Action::SaveNotes);
         }
     }
 

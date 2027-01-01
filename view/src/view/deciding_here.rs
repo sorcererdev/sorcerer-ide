@@ -6,6 +6,7 @@ use sorcerer_ide::protocol::messages::{
 
 use crate::actions::row::Ran;
 use crate::out_of_date::is_up_to_date;
+use crate::question::Question;
 use crate::review_step::{Decision, ReviewStep};
 use crate::to_review::{Margin, MarksOfABlock};
 use crate::view::View;
@@ -18,7 +19,7 @@ const NOTHING_HERE: &str = "nothing of an agent here";
 pub(super) const CHANGED_JUST_NOW: &str =
     "it changed just now: look again, and press the keys once more";
 
-/// Shown in a file that an agent made. To reject that is to delete the file, which the panel asks about.
+/// Shown in a file that an agent made and that no block shows all of, and where more than that file would be rejected.
 const THE_FILE_IS_NEW: &str = "the whole file is new: space r decides on it";
 
 /// Shown where a change has lines that no block shows. Nobody decides on what they cannot see.
@@ -58,6 +59,9 @@ impl View {
 
     /// Goes on with the `marks` that the person saw and the changes that the core has in `groups`, the list as it is now.
     /// Where somebody has changed the file since, nothing in it is decided: nobody has read what is there now.
+    ///
+    /// A file that an agent made is decided on as a whole, where all of it is shown. The person is asked before it is
+    /// deleted.
     pub(super) fn decide_on_the_marked(
         &mut self,
         decision: Decision,
@@ -70,22 +74,43 @@ impl View {
             .filter(|(row, hunk)| marks.iter().any(|mark| mark.is_of(row, hunk)))
             .collect();
         if marked.is_empty() {
-            self.stop_reviewing_saying(CHANGED_JUST_NOW.to_string());
-        } else if marked.iter().any(|(row, _)| row.what == WireRowIs::NewFile) {
-            self.stop_reviewing_saying(THE_FILE_IS_NEW.to_string());
-        } else if !marked
-            .iter()
-            .all(|(row, hunk)| self.shows_all_of(row, hunk))
-        {
-            self.stop_reviewing_saying(IT_GOES_ON_UNSEEN.to_string());
-        } else {
-            let rows = marked.into_iter().map(|(row, hunk)| alone(row, hunk));
-            let step = ReviewStep::Decide {
-                decision,
-                rows: rows.collect(),
-            };
-            self.exchange.ask_about_the_review(step);
+            return self.stop_reviewing_saying(CHANGED_JUST_NOW.to_string());
         }
+        if let Some(why) = self.why_not_here(decision, &marked) {
+            return self.stop_reviewing_saying(why.to_string());
+        }
+        match new_files(&marked).next() {
+            // To reject it is to delete it, and no undo brings it back.
+            Some(file) if decision == Decision::Reject => {
+                self.open_the_question(Question::about_a_new_file(file));
+            }
+            _ => {
+                let rows = rows_to_decide(&marked);
+                let step = ReviewStep::Decide { decision, rows };
+                self.exchange.ask_about_the_review(step);
+            }
+        }
+    }
+
+    /// Why a person decides on `marked` in the panel and not here: a part of it is in no block, or a new file would be
+    /// deleted together with something else, and the question is about one file.
+    fn why_not_here(
+        &self,
+        decision: Decision,
+        marked: &[(&WireReviewRow, &WireHunk)],
+    ) -> Option<&'static str> {
+        let is_in_part =
+            |row: &WireReviewRow| !row.hunks.iter().all(|hunk| self.shows_all_of(row, hunk));
+        let first = marked.first().map(|(row, _)| *row);
+        let are_more = marked.iter().any(|(row, _)| Some(*row) != first);
+        let mut files = new_files(marked);
+        if files.any(|row| is_in_part(row) || (are_more && decision == Decision::Reject)) {
+            return Some(THE_FILE_IS_NEW);
+        }
+        let all_is_shown = marked
+            .iter()
+            .all(|(row, hunk)| self.shows_all_of(row, hunk));
+        (!all_is_shown).then_some(IT_GOES_ON_UNSEEN)
     }
 
     /// Whether each new line of `hunk` is in a block that shows its file as it is now, in the window or scrolled out of
@@ -156,4 +181,31 @@ fn alone(row: &WireReviewRow, hunk: &WireHunk) -> WireRowSeen {
         hunks: vec![hunk.number],
         seen: hunk.seen.clone(),
     }
+}
+
+/// What of `marked` is to be decided on: each change alone, but a file that an agent made as a whole, and once.
+fn rows_to_decide(marked: &[(&WireReviewRow, &WireHunk)]) -> Vec<WireRowSeen> {
+    let (of_new_files, others): (Vec<_>, Vec<_>) =
+        marked.iter().partition(|(row, _)| is_a_new_file(row));
+    let others = others.into_iter().map(|(row, hunk)| alone(row, hunk));
+    others
+        .chain(new_files(&of_new_files).map(WireReviewRow::as_seen))
+        .collect()
+}
+
+/// The rows of the new files in `marked`, each once. The changes of one row come together.
+fn new_files<'a>(
+    marked: &[(&'a WireReviewRow, &'a WireHunk)],
+) -> impl Iterator<Item = &'a WireReviewRow> {
+    let mut rows: Vec<&WireReviewRow> = marked
+        .iter()
+        .map(|(row, _)| *row)
+        .filter(|row| is_a_new_file(row))
+        .collect();
+    rows.dedup();
+    rows.into_iter()
+}
+
+fn is_a_new_file(row: &WireReviewRow) -> bool {
+    row.what == WireRowIs::NewFile
 }

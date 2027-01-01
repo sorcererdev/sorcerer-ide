@@ -109,6 +109,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::Redo,
         Action::Repeat,
         Action::Save,
+        Action::SaveNotes,
         Action::ShowKeys,
         Action::HideKeys,
         Action::AskAction,

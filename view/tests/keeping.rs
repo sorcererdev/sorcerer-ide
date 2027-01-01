@@ -160,21 +160,58 @@ fn lines_that_were_taken_out_come_back_at_their_mark() {
     assert_eq!(text(&two), VERSION_A);
 }
 
-/// To reject all of a new file is to delete it, which only the panel does, after a question.
+/// To reject all of a new file is to delete it, and no undo brings it back.
 #[test]
-fn a_file_that_an_agent_made_is_for_the_panel() {
+fn a_file_that_an_agent_made_is_deleted_after_a_question() {
+    let mut two = with_a_file_by_an_agent("fn made() {}\n", "fn made() {}");
+
+    two.press("G");
+    two.press_at_once("space b y");
+    two.settle();
+    assert_eq!(
+        status(&two),
+        "delete made.rs, 1 line? y/n",
+        "the y came too soon"
+    );
+    two.press("n");
+    assert_eq!(changes_left(&two), 1);
+
+    two.press("space b y");
+    assert_eq!(changes_left(&two), 0);
+    let made = FilePath::new("made.rs").unwrap();
+    assert!(file_text(&two.core.workspace, &made).is_err());
+}
+
+#[test]
+fn a_file_that_an_agent_made_is_kept_where_all_of_it_is_shown() {
+    let mut two = with_a_file_by_an_agent("fn made() {}\n", "fn made() {}");
+    two.press("G space k");
+    assert_eq!(changes_left(&two), 0);
+    assert_eq!(two.view(Buffer::Code).blocks()[1].text, "fn made() {}\n");
+}
+
+/// Nobody decides on what they cannot see.
+#[test]
+fn a_new_file_that_is_shown_in_part_is_for_the_panel() {
+    for keys in ["space k", "space b"] {
+        let mut two = with_a_file_by_an_agent("fn made() {}\n\nfn more() {}\n", "fn more() {}");
+        two.press("G");
+        two.press(keys);
+        assert_eq!(status(&two), "the whole file is new: space r decides on it");
+        assert_eq!(changes_left(&two), 1, "{keys}");
+    }
+}
+
+/// An agent has made `made.rs` with `text`, and its node that begins with `first_line` is below version A.
+fn with_a_file_by_an_agent(text: &str, first_line: &str) -> TwoBuffers {
     let mut two = TwoBuffers::over_version_a();
-    two.core.agent_makes_a_file("made.rs", "fn made() {}\n");
-    two.core.add_at_the_bottom("made.rs", "fn made() {}");
+    two.core.agent_makes_a_file("made.rs", text);
+    two.core.add_at_the_bottom("made.rs", first_line);
     two.take_until(Buffer::Code, |code| code.blocks().len() == 2);
     two.take_until(Buffer::Code, |code| {
         code.frame().status.contains("to review")
     });
-
-    two.press("G space b");
-
-    assert_eq!(status(&two), "the whole file is new: space r decides on it");
-    assert_eq!(two.view(Buffer::Code).blocks()[1].text, "fn made() {}\n");
+    two
 }
 
 /// Three functions on touching lines, below version A in the code: a block for each of those that begin as in `shown`.

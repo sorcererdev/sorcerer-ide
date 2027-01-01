@@ -58,7 +58,7 @@ pub struct WatchedCore {
     pub tasks: Arc<Tasks>,
     /// The list of the repository. Nothing reads it but the test.
     pub definitions: Arc<Definitions>,
-    documents: Arc<Documents>,
+    pub documents: Arc<Documents>,
     review: Arc<Review>,
     announced: Announced,
 }

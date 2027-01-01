@@ -43,9 +43,21 @@ pub fn save_document(
     document: &DocumentName,
     author: Author,
 ) -> Result<Vec<SavedFile>, DocumentsRefusal> {
+    save_those_files(documents, document, author, |_| true)
+}
+
+/// The same for those files of the document that are `wanted`, and for no other: for the editor's own ones, the notes are
+/// saved and the code that they show is not.
+pub fn save_those_files(
+    documents: &Documents,
+    document: &DocumentName,
+    author: Author,
+    wanted: impl Fn(&FilePath) -> bool,
+) -> Result<Vec<SavedFile>, DocumentsRefusal> {
     documents.held.change(document, |document| {
         let files = document.files_to_save().into_iter();
         let saved: Vec<SavedFile> = files
+            .filter(|file| wanted(file))
             .filter_map(|file| save(documents, file, author))
             .collect();
         match saved.first() {

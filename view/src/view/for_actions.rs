@@ -344,6 +344,13 @@ impl View {
         Ran::Pauses
     }
 
+    /// Has the notes written to the disk, and no code that they show.
+    pub(crate) fn save_the_files_of_the_notes(&mut self) -> Ran {
+        self.drop_what_waits();
+        self.exchange.ask_to_save_the_notes();
+        Ran::Pauses
+    }
+
     // --- Adding a block ---
 
     /// Opens the list to add from, with no row until the core has given the files. What is pressed

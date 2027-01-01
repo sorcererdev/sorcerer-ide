@@ -87,6 +87,9 @@ pub enum Request {
     Redo { document: String },
     /// Write each file of a document that has unsaved edits to the disk.
     SaveDocument { document: String },
+    /// Write what is unsaved of the notes to the disk, and no source file whose code they show. It is answered with
+    /// `DocumentSaved`. Read as JSON: `{"ask":"save_notes"}`.
+    SaveNotes,
     /// Look at every file the core holds, as the disk may have changed. It is answered at once, and what
     /// the looks find is pushed to every client that watches. Read as JSON: `{"ask":"look_at_the_disk"}`.
     LookAtTheDisk,

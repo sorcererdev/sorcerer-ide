@@ -17,6 +17,9 @@ use crate::star::STAR;
 ///
 /// What was asked in the code has the place behind its kind: `● question  src/clock.rs:35  answered 12-31 15:31`. An end
 /// whose time nobody knows is told without one. A kind or a state that this window does not know is its word.
+///
+/// Where the agent of a task changed definitions or files their number is at the end, whatever became of it:
+/// `■ task  done 12-31 15:52 · 2 changed`.
 pub(crate) fn role_text(role: &WireRole, time: LocalTime) -> String {
     let kind = role.kind.as_str();
     let named = match sign_of(kind, role.state.as_deref()) {
@@ -29,12 +32,21 @@ pub(crate) fn role_text(role: &WireRole, time: LocalTime) -> String {
         .as_deref()
         .and_then(|state| state_text(role, state, time));
     let parts = [Some(named), place, said];
-    parts.into_iter().flatten().collect::<Vec<_>>().join("  ")
+    let text = parts.into_iter().flatten().collect::<Vec<_>>().join("  ");
+    match role.changed {
+        0 => text,
+        changed => format!("{text} · {changed} changed"),
+    }
 }
 
 /// Whether an agent is at work on a block with `role`. Its header begins with the star then.
 pub(crate) fn is_at_work(role: &WireRole) -> bool {
     role.state.as_deref() == Some("at_work")
+}
+
+/// Whether a block with `role` shows code of a file, and is no text of the notes.
+pub(crate) fn is_code(role: &WireRole) -> bool {
+    role.kind == "code"
 }
 
 fn sign_of(kind: &str, state: Option<&str>) -> Option<&'static str> {

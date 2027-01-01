@@ -95,6 +95,7 @@ enum Wanted {
     },
     Turns(Turns),
     Save,
+    SaveNotes,
     /// The files of the repository.
     Files,
     /// The nodes of `file` that may be added.
@@ -360,6 +361,7 @@ impl Exchange {
                 Some((request_to_turn(document, turns.way), Asked::Turned))
             }
             Some(Wanted::Save) => Some((request_to_save(document), Asked::Saved)),
+            Some(Wanted::SaveNotes) => Some((Request::SaveNotes, Asked::Saved)),
             Some(Wanted::Files) => Some((Request::Files, Asked::Files)),
             Some(Wanted::Nodes { file }) => Some((
                 request_for_the_nodes(document, &file),
@@ -478,6 +480,11 @@ impl Exchange {
     /// Has the files of the document saved.
     pub(crate) fn ask_to_save(&mut self) {
         self.wanted = Some(Wanted::Save);
+    }
+
+    /// Has the notes saved, and no code that they show.
+    pub(crate) fn ask_to_save_the_notes(&mut self) {
+        self.wanted = Some(Wanted::SaveNotes);
     }
 
     /// Has the files of the repository given, for the list to add from.
@@ -746,6 +753,7 @@ impl Exchange {
             Some(
                 Wanted::Turns(_)
                 | Wanted::Save
+                | Wanted::SaveNotes
                 | Wanted::Files
                 | Wanted::Nodes { .. }
                 | Wanted::Create { .. }

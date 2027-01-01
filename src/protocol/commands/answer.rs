@@ -43,6 +43,7 @@ use crate::notes::commands::ask_from_code::ask_from_code;
 use crate::notes::commands::give_block::give_block;
 use crate::notes::commands::make_here::{MakeHereRequest, make_here};
 use crate::notes::commands::open_blocks::open_blocks;
+use crate::notes::commands::save_notes::save_notes;
 use crate::notes::commands::write_answers::write_answers;
 use crate::notes::{NotesRefusal, ToMake, notes_document};
 use crate::protocol::commands::answer_history::{
@@ -414,6 +415,10 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             pass_told_on(protocol);
             Ok(Answer::NoteBlocksOpen)
         }
+        Request::SaveNotes => {
+            let files = save_notes(&protocol.notes).map_err(notes_refusal)?;
+            Ok(saved(files))
+        }
         Request::MakeBlockHere { at, what } => make_a_block_here(protocol, at, what),
         Request::LookAtTheDisk => {
             look_again(workspace).map_err(wire_refusal)?;
@@ -578,9 +583,13 @@ fn save_a_document(protocol: &Protocol, document: &str) -> Result<Answer, Refuse
     let name = document_name(document)?;
     let files =
         save_document(&protocol.documents, &name, Author::Person).map_err(documents_refusal)?;
-    Ok(Answer::DocumentSaved {
+    Ok(saved(files))
+}
+
+fn saved(files: Vec<SavedFile>) -> Answer {
+    Answer::DocumentSaved {
         files: files.into_iter().map(wire_saved_file).collect(),
-    })
+    }
 }
 
 /// `RemoveBlock`: the block taken out of the document. Every connection that watches the document is told
