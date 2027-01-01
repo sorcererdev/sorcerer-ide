@@ -1274,11 +1274,13 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   nothing in the editor its agent is told that it is at no code.
 
 - **A task asks for a change or for an answer** (`Asked`). For an answer the program gets the tools that change no file
-  and take nothing away: those that read, `blocks` and `add_blocks` (`Tool::READING`). It is told to change no file, and to
-  show the code that its answer speaks of. The flags of a program are not relied on: the ticket has the tools too
+  and take nothing away: those that read, `blocks` and `add_blocks` (`Tool::READING`). It is told to change no file. Either is told
+  to put no code in the person's buffer unless they ask for that: it says in its answer where the code is. That is asked of the
+  agent, and the core does not refuse the tool. The flags of a program are not relied on: the ticket has the tools too
   (`expect_session_with_at_most`), and once a session has shown it the core refuses it every other tool. The bridge shows
   the ticket before it passes on anything else. Before the instruction stands what the person has in the editor, as `notes`
   writes it, and then the place, where there is one (`Context`).
+
 
 - **A task is `Starting`**, then `Working` with the tool it called last, and at its end `Done`, `Stopped` or `Failed` with
   why. `Stopping` is between a stop and the end of the program, whatever comes meanwhile. What a task was first stopped
