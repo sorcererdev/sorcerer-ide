@@ -20,6 +20,12 @@ impl Document {
         })
     }
 
+    /// The block that the block `number` is right under. `None` for one at depth 0, and for one that is not shown.
+    pub fn above(&self, number: BlockNumber) -> Option<&Block> {
+        let index = self.blocks().position(|shown| shown.number() == number)?;
+        self.blocks().nth(self.nesting().above(index)?)
+    }
+
     /// The run of each of `blocks`, each block once.
     pub(super) fn runs_of(&self, blocks: &[BlockNumber]) -> Vec<BlockNumber> {
         let mut named = BTreeSet::new();

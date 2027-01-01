@@ -12,7 +12,7 @@ use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::folding::Fold;
 use crate::documents::internals::domain::held_documents::Changed;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
-use crate::documents::internals::domain::role::{Role, RoleKind};
+use crate::documents::internals::domain::role::{AskingState, Role, RoleKind};
 use crate::documents::main::Documents;
 use crate::documents::queries::document_text::blocks_now;
 use crate::workspace::commands::open_lines::LinesOpened;
@@ -41,6 +41,7 @@ pub struct CodeToShow {
 /// 2. Under that lock add one after the other. A document shows no line twice:
 ///    - Where a block of code has those very lines, as an earlier task changed them too, it goes there with all that is under
 ///      it. It stays where it is while the cursor of a window is in one of those, or may be.
+///      It stays too where a person put it: anywhere but right under an answer, or under a task that is not open.
 ///    - Where a block shows more than those lines, or a part of them, it stays as it is and nothing is added for them.
 /// 3. Fold `under`, where something came there. It stays as it was where anything but code was under it before, as no text
 ///    of a person goes out of sight, and while the cursor of a window is in what was there.
@@ -164,8 +165,9 @@ fn with_one(
         }
         Placed::ShownAlready(number) => {
             let shows_it = followed.block(number).ok()?;
-            let may_go =
-                is_this_code(shows_it, &opened) && people.are_in_none_of(&followed.run_of(number));
+            let may_go = is_this_code(shows_it, &opened)
+                && is_from_a_task(followed.above(number))
+                && people.are_in_none_of(&followed.run_of(number));
             may_go
                 .then(|| followed.with_it_last_under(number, under))
                 .flatten()
@@ -176,6 +178,17 @@ fn with_one(
 /// Whether `block` is code and has the lines `opened` and no other.
 fn is_this_code(block: &Block, opened: &LinesOpened) -> bool {
     is_code(block) && block.bytes_at(opened.text.version).as_ref() == Some(&opened.lines.bytes)
+}
+
+/// Whether the code is there because a task changed it: right under an answer, or under a task that was given and said
+/// nothing. Anywhere else a person put it.
+fn is_from_a_task(under: Option<&Block>) -> bool {
+    let kind = under.and_then(Block::role).map(|role| &role.kind);
+    match kind {
+        Some(RoleKind::Answer) => true,
+        Some(RoleKind::Task(asking)) => asking.state != AskingState::Open,
+        _ => false,
+    }
 }
 
 fn is_code(block: &Block) -> bool {
