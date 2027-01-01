@@ -100,15 +100,19 @@ fn the_cursor_stays_on_its_character() {
 /// Each is for the order that the one before leaves, also where nothing has come from the core yet.
 #[test]
 fn keys_pressed_at_once_find_the_order_that_the_last_left() {
-    let mut two = on_c();
-    two.press_at_once("alt-h alt-j");
-    two.settle();
-    assert_eq!(tree(&two), "a .b d c");
+    for (keys, left) in [
+        ("alt-h alt-j", "a .b d c"),
+        ("alt-k j i ! escape", "a .c .!b d"),
+        ("k alt-j u j i ! escape", "a .b .!c d"),
+        ("alt-h u k i ! escape", "a .!b .c d"),
+    ] {
+        let mut two = on_c();
 
-    let mut two = on_c();
-    two.press_at_once("alt-k j i ! escape");
-    two.settle();
-    assert_eq!(tree(&two), "a .c .!b d");
+        two.press_at_once(keys);
+        two.settle();
+
+        assert_eq!(tree(&two), left, "{keys}");
+    }
 }
 
 #[test]

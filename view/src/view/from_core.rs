@@ -387,14 +387,19 @@ impl View {
     /// Where it has `shown` blocks again, the cursor goes to the first byte of the first of them, or to the text above
     /// that which came back too: a comment above a deleted function may be in the block above, and it is there or not by
     /// when the core parsed. Of a block that `stayed_away` nothing is to be seen, so that is said.
+    ///
+    /// Where it shows a block, or names nothing, as for a block that is moved back, the list of the blocks is another. And
+    /// where none has come since it was asked for, the document is read again before the keys behind go on.
     fn take_what_was_turned(&mut self, turned: Turned) {
         let Turned { changes, shown, .. } = turned;
         let lists = self.exchange.lists_since_it_was_asked();
+        let is_before_its_list = lists.is_empty() && turned.has_another_list();
         let where_it_was_turned = turn_landed(changes, &lists, self.document.copy());
         let left = self.take_changes(changes);
         let where_it_is_shown = self.landing_in_what_is_shown_again(shown);
         let landings = Vec::from_iter(self.the_upper(where_it_is_shown, where_it_was_turned));
-        if left == Left::ToReadAgain || !self.document.copy().has_each(shown) {
+        if left == Left::ToReadAgain || is_before_its_list || !self.document.copy().has_each(shown)
+        {
             self.exchange.read_again_and_land(landings);
         } else {
             self.land_where_the_text_changed(landings);
@@ -1110,6 +1115,20 @@ impl Turned<'_> {
             }),
             _ => None,
         }
+    }
+
+    /// Whether the list of the blocks is another now. It is so where a block is shown again, which is said of one that is
+    /// moved back too, and where nothing is named, as for a block that was made and is gone.
+    fn has_another_list(&self) -> bool {
+        let Turned {
+            changes,
+            shown,
+            stayed_away,
+            went,
+            ..
+        } = self;
+        let names_nothing = changes.is_empty() && stayed_away.is_empty() && went.is_empty();
+        !shown.is_empty() || names_nothing
     }
 }
 
