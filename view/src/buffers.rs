@@ -173,6 +173,7 @@ impl Buffers {
             Input::Resize { .. }
             | Input::AMomentPassed
             | Input::StarsMoveOn
+            | Input::Themes(_)
             | Input::Colored(_) => {
                 if let Some(notes) = &mut self.notes {
                     notes.take(input.clone());

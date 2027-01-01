@@ -212,7 +212,7 @@ fn the_page_does_not_move_under_a_list() {
     // The page begins on the fifth row of the 24. Under the whole list of keys there is nothing left of it.
 
     for (keys, lines_left) in [
-        ("space", 3),
+        ("space", 2),
         ("escape", 15),
         ("space ?", 0),
         ("space ?", 15),

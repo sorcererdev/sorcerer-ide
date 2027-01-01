@@ -117,6 +117,27 @@ fn both_are_painted_and_one_has_the_cursor(cx: &mut TestAppContext) {
     assert_eq!(frames_until_it_rests(&mut both.cx), 0, "nothing moves");
 }
 
+/// The list is open in the pane that has the keys, and the other one goes along.
+#[gpui::test]
+fn a_theme_is_tried_on_in_both_panes(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let mut both = window_with_both(&core, cx);
+    let mut backgrounds = |keys: &str| {
+        both.cx.simulate_keystrokes(keys);
+        [Buffer::Code, Buffer::Notes].map(|pane| both.painted_in(pane).unwrap().background)
+    };
+
+    for to_the_pane in ["ctrl-h", "ctrl-l"] {
+        let before = backgrounds(to_the_pane);
+        let tried_on = backgrounds("space c ctrl-n");
+
+        assert_eq!(before[0], before[1], "{to_the_pane}");
+        assert_eq!(tried_on[0], tried_on[1], "{to_the_pane}");
+        assert_ne!(tried_on, before, "{to_the_pane}");
+        assert_eq!(backgrounds("escape"), before, "{to_the_pane}");
+    }
+}
+
 #[gpui::test]
 fn a_pane_that_opens_or_closes_slides_nothing(cx: &mut TestAppContext) {
     let core = TestCore::with_version_a();

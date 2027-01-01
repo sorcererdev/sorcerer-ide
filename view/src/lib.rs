@@ -43,6 +43,7 @@ pub mod star;
 pub mod start_page;
 pub mod task_header;
 pub mod tasks;
+pub mod theme_list;
 pub mod to_review;
 pub mod tree;
 pub mod tree_rows;

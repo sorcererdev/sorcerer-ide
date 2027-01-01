@@ -2,6 +2,7 @@ name = "vim"
 context.mode = ["normal", "insert", "visual", "visual_line"]
 names.q = "quit"
 names.w = "save"
+names.theme = "choose_theme"
 
 # Always, also while a line is typed in the prompt: how the cursor looks and rests, the wheel, and
 # the clipboard's text typed at the cursor.
@@ -68,6 +69,7 @@ keys."space k" = { do = "keep_here", name = "keep this change" }
 keys."space b" = { do = "take_back_here", name = "take this change back" }
 keys."space p" = { do = "other_buffer", name = "your notes, and back" }
 keys."space v" = { do = "both_panes", name = "code and notes side by side, or one" }
+keys."space c" = { do = "choose_theme", name = "choose a color theme" }
 keys."space w" = { do = "save", name = "save" }
 keys."space s s" = { do = "search_lines", name = "search: lines" }
 keys."space s p" = { do = "find_text", name = "search: all files" }

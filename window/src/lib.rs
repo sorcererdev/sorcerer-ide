@@ -1,5 +1,6 @@
 // spellbook:region window-top-level-files (from window/src/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod away;
+pub mod choosing_a_theme;
 pub mod coloring;
 pub mod document_window;
 pub mod frame_element;

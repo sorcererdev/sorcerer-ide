@@ -2126,7 +2126,7 @@ for the view's tests); the core never names them.
   keeps the mark, so an open menu narrows at once, and the mark goes with the sequence. Keys that are text do not
   wait: the `j` of `j k` where a person types has no menu. A binding may have a `name` in the mapping file, which
   the list shows in place of the text of its actions. A list opened by hand (`show_keys`) takes the rows it needs
-  and leaves the text at least 3; so does the menu, which takes at most 22. The view works that out
+  and leaves the text at least 3; so does the menu, which takes at most 23. The view works that out
   (`KeyListState::most_rows`)
   and the frame says it (`key_rows`), so the window has no limit of its own. `hide_keys` closes a list opened by
   hand and cannot run without one, so the built-in mapping has it on `escape`, above what `escape` does otherwise.
@@ -2237,13 +2237,21 @@ for the view's tests); the core never names them.
   with the button held a drag, sent only when the character under the pointer changes. A drag begins once the pointer
   is more than 3 px from where the button went down, so the shake of a hand after a click selects nothing.
   `document_window.rs` passes every input to the view, then carries out the effects it gives (the
-  clipboard through GPUI, closing the window) and follows the system's light or dark setting. It decides
+  clipboard through GPUI, another theme, closing the window) and follows the system's light or dark setting. It decides
   nothing about what a key means. A **theme** (`theme.rs`) is data: a name and two palettes, one for a
   light system and one for a dark one. A palette has every color of the window, and for each kind of code
   the color of its letters and, if the theme wants one, a color behind them. What paints is given the
-  palette alone. The themes that come with the window have a file each in `built_in_themes/`; the window
-  uses flatwhite, and there is no way to choose another yet.
+  palette alone. The themes that come with the window have a file each in `built_in_themes/`. Everforest, zenburn and
+  catppuccin show each kind of code as flatwhite does (`code_in` in `flatwhite.rs`), in colors of their own.
+  `choosing_a_theme.rs` has the themes in order. A window opens in the one that the person's `window.toml` names, else
+  in flatwhite. The view knows the themes by name alone, which the window tells it with the one that is shown
+  (`Input::Themes`), so the list of `choose_theme` (`view/src/theme_list.rs`) opens at once. The view asks for the one that
+  is taken (`Effect::PaintIn`), and the window gives back what to say of it (`Input::Notice`). It writes no file, so the
+  next window opens in the theme of the settings again.
 
+  - **A theme is tried on while it is chosen.** As long as the list of themes is open, both panes are painted in the
+    chosen one (`View::theme_to_try_on`), and the window's own stays as it is. So nothing is put back when the list
+    closes, however it does.
   - **Four threads.** One reads the link for as long as the window is there (`messages.rs`,
     `read_on_a_thread`), and connects again once a second when the core has closed it. One writes what
     is asked (`AskedOnAThread`). One works out the colors of long blocks (below). The window's own thread

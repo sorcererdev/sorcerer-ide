@@ -45,6 +45,7 @@ use crate::shown_document::ShownDocument;
 use crate::star::{STAR, Star};
 use crate::start_page::StartKey;
 use crate::tasks::Tasks;
+use crate::theme_list::Themes;
 use crate::tree::Tree;
 use crate::view::given_indents::DoneWith;
 use crate::view::reviewing::Rejects;
@@ -128,6 +129,8 @@ pub struct View {
     /// The rejects made here, for the status row to name one that is taken back.
     pub(super) rejects: Rejects,
     pub(super) local_time: LocalTime,
+    /// The color themes that the window has. None until it has told.
+    pub(super) themes: Themes,
     /// The tasks of agents, as the core told of them on this connection.
     pub(super) tasks: Tasks,
     /// The tree of the files, which is kept while it is closed.
@@ -215,6 +218,7 @@ impl View {
             composition: None,
             rejects: Vec::new(),
             local_time: LocalTime::default(),
+            themes: Themes::default(),
             tasks: Tasks::default(),
             tree: Tree::default(),
             openings_of_the_history: 0,
@@ -242,6 +246,13 @@ impl View {
             document: self.document.with_local_time(local_time),
             ..self
         }
+    }
+
+    /// The name of the theme to paint in while the person has the list of themes open: the chosen one, to see what it is
+    /// like. `None` at any other time, and the window then paints in its own. So however the list closes, nothing is to
+    /// be put back.
+    pub fn theme_to_try_on(&self) -> Option<&str> {
+        self.prompt()?.chosen_theme()
     }
 
     /// Takes one input. A reply from the core changes the copy and the status, and moves the
@@ -303,6 +314,8 @@ impl View {
             Input::Width { columns } => self.take_the_width(columns),
             Input::Clipboard(text) => self.take_the_clipboard(text),
             Input::KeysHaveWaited(wait) => self.keys.end_the_wait(wait),
+            Input::Notice(text) => self.give_notice(text),
+            Input::Themes(themes) => self.themes = themes,
             Input::AMomentPassed => self.read_what_waited_a_moment(),
             Input::BecameActive => self.have_the_disk_looked_at(),
             Input::StarsMoveOn => self.move_the_stars_on(),

@@ -131,6 +131,7 @@ fn one_of_every_action() -> Vec<Action> {
         Action::PlaceCursor,
         Action::DragSelection,
         Action::ScrollWithWheel,
+        Action::ChooseTheme,
         Action::Quit,
     ];
     actions.push(Action::NewFile);

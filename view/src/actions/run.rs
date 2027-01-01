@@ -98,6 +98,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::ChoosePrevious
         | Action::Panel(_)
         | Action::Agent(_)
+        | Action::ChooseTheme
         | Action::Quit => !action.wants_a_character(),
     }
 }
@@ -189,6 +190,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::AddToDocument
         | Action::Find(_)
         | Action::NewFile
+        | Action::ChooseTheme
         | Action::Pane(_) => view.prompt().is_none(),
         Action::WholeFile | Action::DeleteDefinition | Action::GiveTask => {
             view.prompt().is_none() && view.buffer() == Buffer::Code
@@ -315,6 +317,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::DragSelection
         | Action::ScrollWithWheel
         | Action::Pane(_)
+        | Action::ChooseTheme
         | Action::Quit => false,
     }
 }
@@ -536,6 +539,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::ScrollWithWheel
         | Action::Panel(_)
         | Action::Agent(_)
+        | Action::ChooseTheme
         | Action::Quit => ToTheHeads::NoMatter,
     }
 }
@@ -607,6 +611,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::ScrollWithWheel
         | Action::Panel(_)
         | Action::Agent(_)
+        | Action::ChooseTheme
         | Action::Quit => ToARecord::NeverInOne,
     }
 }
@@ -704,6 +709,7 @@ impl ToAnOperator<'_> {
             | Action::AddToDocument
             | Action::Find(_)
             | Action::NewFile
+            | Action::ChooseTheme
             | Action::GiveTask
             | Action::Agent(AgentAction::AskQuestion)
             | Action::Pane(_)
@@ -824,6 +830,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::ScrollWithWheel => view.scroll_with_the_wheel(),
         Action::Panel(action) => return view.run_in_the_panel(*action),
         Action::Agent(action) => return view.run_about_the_agents(action),
+        Action::ChooseTheme => view.open_the_list_of_themes(),
         Action::Quit => view.ask_the_window(Effect::CloseWindow),
     }
     Ran::GoesOn
@@ -891,6 +898,10 @@ fn accept_the_prompt(view: &mut View) -> Ran {
         Some(Accepted::Nothing) => Ran::GoesOn,
         Some(Accepted::AFile(file)) => view.list_the_nodes_of(file),
         Some(Accepted::ANode { file, node }) => view.add_the_node(file, node),
+        Some(Accepted::ATheme(name)) => {
+            view.take_the_theme(name);
+            Ran::GoesOn
+        }
     }
 }
 

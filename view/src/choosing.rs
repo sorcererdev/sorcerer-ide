@@ -54,6 +54,8 @@ pub(crate) enum Accepted {
         file: String,
         node: WireNode,
     },
+    /// A color theme, by its name, from the list of those.
+    ATheme(String),
     /// No row is chosen.
     Nothing,
 }

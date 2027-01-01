@@ -416,6 +416,21 @@ the file says; that is read again each time you come back to the window. How lon
 `window/src/timings.rs`. Both stop the stars too, which else change while the window is in front: those of the start page,
 and the `✦` that stands where an agent is at work, or where the core takes more than 250 ms to answer.
 
+## Colors of the window
+
+`space c`, or `:theme`, opens the list of themes: flatwhite, everforest, zenburn, catppuccin and github. Type a part of
+a name or move with the arrows: the window is painted in the chosen one at once, to see what it is like. `enter` keeps
+it, and `escape` goes back to the one before. Each theme has a light and a dark palette, and the window takes the one that
+macOS is set to. The list changes the open window only. To open with a theme, write its name in `window.toml`:
+
+```toml
+theme = "everforest"
+```
+
+Everforest, zenburn and catppuccin show each kind of code as flatwhite does, in colors of their own
+(`code_in` in `window/src/built_in_themes/flatwhite.rs`). A new theme is a file in that folder and a line in
+`window/src/choosing_a_theme.rs`; the tests then ask of it that its letters can be read.
+
 
 ## Tests
 
