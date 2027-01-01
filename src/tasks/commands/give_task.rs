@@ -9,7 +9,7 @@ use crate::agents::commands::stop_program::stop_program;
 use crate::agents::main::{Agents, StartedProgram};
 use crate::agents::queries::session_of_ticket::session_of_ticket;
 use crate::agents::queries::sessions::sessions;
-use crate::agents::{Grant, Heard, ProgramSaid, Ticket};
+use crate::agents::{ConversationId, Grant, Heard, ProgramSaid, Ticket};
 use crate::documents::queries::place_in_block::{PlaceInBlockRequest, PlaceInFile, place_in_block};
 use crate::platform::ports::clock::Clock;
 use crate::tasks::internals::domain::asked::Asked;
@@ -39,6 +39,21 @@ pub enum About {
     ThePlace,
     /// These notes, and not where they are: no tool of an agent gives their file.
     TheNotesAbove(String),
+    /// What these notes say since an earlier task, whose conversation it goes on from. Where that is not there any more the
+    /// task fails as `NotTakenUp`, and nothing was done.
+    GoingOn {
+        conversation: ConversationId,
+        since: String,
+    },
+}
+
+impl About {
+    fn conversation(&self) -> Option<&ConversationId> {
+        match self {
+            About::GoingOn { conversation, .. } => Some(conversation),
+            About::ThePlace | About::TheNotesAbove(_) => None,
+        }
+    }
 }
 
 /// The `give_task` command: starts one agent on one instruction, and gives the task.
@@ -57,7 +72,12 @@ pub fn give_task(tasks: &Tasks, request: &GiveTaskRequest) -> Result<Task, Tasks
     let place = place.transpose()?;
     let told = told_to_the_agent(&instruction, request, place.as_ref());
     let slot = Slot::taken(tasks, &instruction, request.asked, place)?;
-    let program = slot.start(told, tasks.tools.to_do(request.asked))?;
+    let program = slot.start(StartProgramRequest {
+        instruction: told,
+        ticket: slot.ticket.clone(),
+        tools: tasks.tools.to_do(request.asked).to_vec(),
+        goes_on_from: request.about.conversation().cloned(),
+    })?;
     slot.show(program)
 }
 
@@ -74,6 +94,7 @@ fn told_to_the_agent(
         GivenAt::TheCursor
     };
     match (&request.about, place) {
+        (About::GoingOn { since, .. }, _) => instruction.going_on(asked, since),
         (About::TheNotesAbove(notes), _) => instruction.with_the_notes(asked, notes),
         (About::ThePlace, Some(place)) => instruction.with_its_place(asked, place, given_at),
         (About::ThePlace, None) => instruction.with_no_place(asked),
@@ -129,12 +150,7 @@ impl<'a> Slot<'a> {
         })
     }
 
-    fn start(&self, told: String, tools: &[String]) -> Result<StartedProgram, TasksRefusal> {
-        let request = StartProgramRequest {
-            instruction: told,
-            ticket: self.ticket.clone(),
-            tools: tools.to_vec(),
-        };
+    fn start(&self, request: StartProgramRequest) -> Result<StartedProgram, TasksRefusal> {
         let started = start_program(&self.tasks.agents, request, self.heard())?;
         Ok(started)
     }

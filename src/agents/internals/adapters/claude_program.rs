@@ -112,7 +112,7 @@ impl AgentPrograms for ClaudeProgram {
         heard: Heard,
     ) -> Result<Arc<dyn RunningProgram>, NotStarted> {
         let command = self.command_for(start)?;
-        let instruction = start.instruction.clone();
+        let start = start.clone();
         let starting = Arc::clone(&self.starting);
         let (happens, happened) = channel();
         let (tell_started, started) = channel();
@@ -126,7 +126,7 @@ impl AgentPrograms for ClaudeProgram {
             let _ = tell_started.send(outcome);
             if let Some(process) = process {
                 heard(ProgramSaid::Ended(end_of(|| {
-                    process.run(instruction, &of_the_threads, &happened, &heard)
+                    process.run(&start, &of_the_threads, &happened, &heard)
                 })));
             }
         };
@@ -185,14 +185,14 @@ impl Process {
     /// Hears the program until it is gone, and gives how it ended.
     fn run(
         mut self,
-        instruction: String,
+        start: &ProgramStart,
         happens: &Sender<Happened>,
         happened: &Receiver<Happened>,
         heard: &Heard,
     ) -> ProgramEnd {
-        self.write_and_read_beside(instruction, happens);
+        self.write_and_read_beside(start.instruction.clone(), happens);
         let mut hearing = Hearing {
-            output: ClaudeOutput::default(),
+            output: ClaudeOutput::of(start),
             open: true,
             heard,
         };

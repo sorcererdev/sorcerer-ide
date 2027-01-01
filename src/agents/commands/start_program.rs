@@ -14,9 +14,12 @@ pub struct StartProgramRequest {
     pub ticket: Ticket,
     /// The names of the core's tools, such as `read_node`. It gets these and no other.
     pub tools: Vec<String>,
+    /// The conversation that it goes on from, or `None` for a new one.
+    pub goes_on_from: Option<ConversationId>,
 }
 
-/// The `start_program` command: starts a program that works on the instruction in a new conversation, and then ends.
+/// The `start_program` command: starts a program that works on the instruction in a conversation of its own, and then ends.
+/// That one is new, or a copy of the one that it goes on from.
 ///
 /// `heard` is told what it says, one thing after the other, on a thread of the program's own and maybe before this has
 /// returned. The last thing told, always and once, is `ProgramSaid::Ended`. When no program starts nothing is told.
@@ -28,6 +31,7 @@ pub fn start_program(
     let start = ProgramStart {
         instruction: request.instruction,
         ticket: request.ticket,
+        goes_on_from: request.goes_on_from,
         conversation: ConversationId::of(agents.random.sixteen()),
         tools: request.tools,
     };

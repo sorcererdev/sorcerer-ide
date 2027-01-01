@@ -23,6 +23,13 @@ saved. The person reads code in a buffer of blocks, each a definition or a file.
 puts code there with a few words that say why. Do not show what you only read to find your way. You cannot run programs \
 or tests. Nobody answers questions while you work.";
 
+/// What an agent is told first that goes on from an earlier conversation. That one may have been about an answer alone, so how
+/// to change or to answer is told anew.
+const HOW_TO_GO_ON: &str = "\
+The person goes on from this conversation. What you were told of how to work still holds, but for what you may change: that is \
+told anew here. The code may have changed since, by the person or by another agent: read it again before you speak of it or \
+change it.";
+
 /// What an agent is told next that is to change something.
 const HOW_TO_CHANGE: &str = "\
 Change files only through these tools, and read the code before you change it. The person reviews each change that you \
@@ -104,13 +111,28 @@ impl Instruction {
         self.told(asked, &about)
     }
 
+    /// The same for one that goes on from an earlier conversation: what the person's notes say from there on, as they are now.
+    /// How to work is not told again.
+    pub fn going_on(&self, asked: Asked, since: &str) -> String {
+        let since = since.trim();
+        let about = format!(
+            "The person's notes from there on, as they are now, for context only:\n{since}\n\n"
+        );
+        self.told_after(HOW_TO_GO_ON, asked, &about)
+    }
+
     /// `about` is empty, or ends with a blank line.
     fn told(&self, asked: Asked, about: &str) -> String {
+        self.told_after(HOW_TO_WORK, asked, about)
+    }
+
+    /// `first` is what the agent is told of its work before all else.
+    fn told_after(&self, first: &str, asked: Asked, about: &str) -> String {
         let (how, name) = match asked {
             Asked::AChange => (HOW_TO_CHANGE, "The task"),
             Asked::AnAnswer => (HOW_TO_ANSWER, "The question"),
         };
-        format!("{HOW_TO_WORK} {how}\n\n{about}{name}:\n{}\n", self.0)
+        format!("{first} {how}\n\n{about}{name}:\n{}\n", self.0)
     }
 }
 

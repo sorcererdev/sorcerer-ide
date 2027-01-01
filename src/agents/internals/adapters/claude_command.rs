@@ -23,8 +23,10 @@ pub const TOOLS_OF_THE_CORE: &str = "mcp__sorcerer__";
 /// - `--settings` turns off the hooks, which are commands of the person's that would run at each step, and the services
 ///   that are connected to their account.
 /// - `dontAsk` with `none` refuses every call that is not one of the core's tools, and waits for nobody.
+/// - `--resume` with `--fork-session` has it go on in a copy of an earlier conversation. Which tools it has is said anew by
+///   the flags above, and not by that conversation.
 pub fn arguments(start: &ProgramStart, core: &str) -> Vec<String> {
-    [
+    let of_every_start = [
         "-p",
         "--output-format",
         "stream-json",
@@ -51,8 +53,17 @@ pub fn arguments(start: &ProgramStart, core: &str) -> Vec<String> {
         "--session-id",
         &start.conversation.to_string(),
     ]
-    .map(str::to_string)
-    .to_vec()
+    .map(str::to_string);
+    of_every_start.into_iter().chain(going_on(start)).collect()
+}
+
+/// What has the program go on from an earlier conversation, in a copy of it that has the name of `--session-id`.
+fn going_on(start: &ProgramStart) -> Vec<String> {
+    let Some(from) = &start.goes_on_from else {
+        return Vec::new();
+    };
+    let fork = "--fork-session".to_string();
+    vec!["--resume".to_string(), from.to_string(), fork]
 }
 
 /// The one server of tools: the bridge to this core, run from the core's own program, as another version may be in PATH.

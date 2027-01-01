@@ -10,7 +10,9 @@ use sorcerer_ide::agents::commands::expect_session::expect_session;
 use sorcerer_ide::agents::commands::start_program::{StartProgramRequest, start_program};
 use sorcerer_ide::agents::commands::stop_program::stop_program;
 use sorcerer_ide::agents::main::{Agents, StartedProgram, TestPrograms};
-use sorcerer_ide::agents::{NotStarted, ProgramEnd, ProgramSaid, StopHow, ToolCalled, WhyFailed};
+use sorcerer_ide::agents::{
+    ConversationId, NotStarted, ProgramEnd, ProgramSaid, StopHow, ToolCalled, WhyFailed,
+};
 use support::MovedClock;
 
 /// What a program prints first of all: folders, and the kind of the person's account.
@@ -38,10 +40,23 @@ fn room() -> Room {
 
 impl Room {
     fn starts(&self, instruction: &str) -> Result<StartedProgram, NotStarted> {
+        self.starts_from(None, instruction)
+    }
+
+    fn goes_on_from(&self, conversation: &ConversationId) -> StartedProgram {
+        self.starts_from(Some(conversation.clone()), "x").unwrap()
+    }
+
+    fn starts_from(
+        &self,
+        goes_on_from: Option<ConversationId>,
+        instruction: &str,
+    ) -> Result<StartedProgram, NotStarted> {
         let request = StartProgramRequest {
             instruction: instruction.to_string(),
             ticket: expect_session(&self.agents, "task 1"),
             tools: vec!["nodes".to_string(), "read_node".to_string()],
+            goes_on_from,
         };
         let heard = Arc::clone(&self.heard);
         let hear = Box::new(move |said| heard.lock().unwrap().push(said));
@@ -149,6 +164,63 @@ fn the_instruction_is_no_argument() {
     assert_eq!(started.input, instruction);
     let about_it = |argument: &&String| argument.contains("Bash") || argument.contains("$(id)");
     assert_eq!(started.arguments.iter().find(about_it), None);
+}
+
+/// It goes on in a copy, which has a name of its own.
+#[test]
+fn one_that_goes_on_names_the_earlier_conversation() {
+    let room = room();
+    let first = room.starts("x").unwrap();
+    let second = room.goes_on_from(&first.conversation);
+
+    let started = room.programs.started();
+    let (flags, of_the_first) = (started[1].arguments.len(), started[0].arguments.len());
+    assert_eq!(flags, of_the_first + 3);
+    assert_ne!(second.conversation, first.conversation);
+    assert_eq!(
+        started[1].arguments[of_the_first - 2..],
+        [
+            "--session-id",
+            &second.conversation.to_string(),
+            "--resume",
+            "00000000-0000-4000-8000-000000000002",
+            "--fork-session",
+        ]
+    );
+}
+
+/// What is heard of a program that was to go on from an earlier conversation, prints `output` and ends.
+fn heard_of_one_that_goes_on(output: impl AsRef<[u8]>) -> Vec<ProgramSaid> {
+    let room = room();
+    let earlier = ConversationId::read("9f0c4e00-0000-4000-8000-000000000001").unwrap();
+    let _program = room.goes_on_from(&earlier);
+    room.programs.prints(0, output);
+    room.programs.ends(0);
+    room.heard()
+}
+
+/// A conversation that is not there any more is refused before the first line that every other run has.
+#[test]
+fn a_conversation_that_is_gone_is_not_taken_up() {
+    let refused = line(
+        &json!({"type": "result", "subtype": "error_during_execution", "is_error": true,
+        "errors": ["No conversation found with session ID: x"]}),
+    );
+    let not_taken_up = [failed(WhyFailed::NotTakenUp)];
+    assert_eq!(heard_of_one_that_goes_on(&refused), not_taken_up);
+    assert_eq!(heard_of_one_that_goes_on(""), not_taken_up);
+
+    let begun = [FIRST_MESSAGE, &refused].concat();
+    let of_the_service = [failed(WhyFailed::ServiceFailed)];
+    assert_eq!(heard_of_one_that_goes_on(&begun), of_the_service);
+    let no_answer = [failed(WhyFailed::NoAnswer)];
+    assert_eq!(heard_of_one_that_goes_on(FIRST_MESSAGE), no_answer);
+    let limit = line(&json!({"type": "assistant", "error": "rate_limit"}));
+    let limit = [limit, refused.clone()].concat();
+    let reached = [failed(WhyFailed::LimitReached)];
+    assert_eq!(heard_of_one_that_goes_on(limit), reached);
+
+    assert_eq!(heard_of(refused), of_the_service, "it began anew");
 }
 
 #[test]

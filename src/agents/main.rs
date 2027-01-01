@@ -41,7 +41,7 @@ pub struct Agents {
 #[derive(Clone)]
 pub struct StartedProgram {
     pub(super) running: Arc<dyn RunningProgram>,
-    /// The name of its conversation, by which a later program could go on with it.
+    /// The name of its conversation, by which a later program can go on from it.
     pub conversation: ConversationId,
 }
 

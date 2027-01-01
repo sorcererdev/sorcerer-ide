@@ -40,6 +40,9 @@ pub enum WhyFailed {
     ServiceFailed,
     /// It ended and gave no answer.
     NoAnswer,
+    /// It was to go on from a conversation, and ended before it had begun to: most of the time that one is gone, as the
+    /// program keeps none for ever. A program that begins anew never fails so.
+    NotTakenUp,
 }
 
 /// How a program is stopped.

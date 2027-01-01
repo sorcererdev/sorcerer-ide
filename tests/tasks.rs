@@ -14,7 +14,7 @@ use sorcerer_ide::review::commands::follow_changes::follow_changes;
 use sorcerer_ide::review::queries::to_review::to_review;
 use sorcerer_ide::tasks::commands::end_news::end_news;
 use sorcerer_ide::tasks::commands::forget_task::forget_task;
-use sorcerer_ide::tasks::commands::give_task::give_task;
+use sorcerer_ide::tasks::commands::give_task::{About, GiveTaskRequest, give_task};
 use sorcerer_ide::tasks::commands::stop_every_task::stop_every_task;
 use sorcerer_ide::tasks::commands::stop_task::stop_task;
 use sorcerer_ide::tasks::commands::wait_for_news::wait_for_news;
@@ -92,6 +92,39 @@ fn what_the_agent_is_told() {
     let lines = "- lines: 36-36, which the person selected\n";
     assert!(told[1].contains(lines), "{}", told[1]);
     assert!(!told[0].contains("SystemTime {"), "no code is sent");
+}
+
+#[test]
+fn what_an_agent_is_told_that_goes_on() {
+    let core = TaskCore::new();
+    let first = core.gives("x").conversation.unwrap();
+    for asked in [Asked::AChange, Asked::AnAnswer] {
+        let about = About::GoingOn {
+            conversation: first.clone(),
+            since: "answer:\nIt is fixed.\n".to_string(),
+        };
+        let request = GiveTaskRequest {
+            about,
+            ..at_no_code(asked, "/clear")
+        };
+        give_task(&core.tasks, &request).unwrap();
+    }
+
+    let started = core.programs.started();
+    for program in &started[1..] {
+        let from = ["--resume".to_string(), first.to_string()];
+        assert!(program.arguments.windows(2).any(|two| two == from));
+        let told = &program.input;
+        assert!(told.starts_with("The person goes on from this"), "{told}");
+        assert!(told.contains("The code may have changed since"), "{told}");
+        assert!(!told.contains("You work on one task"), "{told}");
+        let since = "from there on, as they are now, for context only:\nanswer:\nIt is fixed.\n\n";
+        assert!(told.contains(since), "{told}");
+    }
+    assert!(started[1].input.contains("Change files only through"));
+    assert!(started[1].input.ends_with("\n\nThe task:\n/clear\n"));
+    assert!(started[2].input.contains("so change no file"));
+    assert!(started[2].input.ends_with("\n\nThe question:\n/clear\n"));
 }
 
 #[test]

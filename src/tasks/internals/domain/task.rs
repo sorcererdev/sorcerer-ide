@@ -41,7 +41,7 @@ pub struct Task {
     pub session: Option<SessionNumber>,
     /// The block of the person's notes that asks for it, so that what becomes of it is written there.
     pub noted: Noted,
-    /// By this a later version could go on with the conversation. It is told to nobody.
+    /// By this a later task can go on from the conversation. No window and no agent is told of it.
     pub conversation: Option<ConversationId>,
 }
 
@@ -118,6 +118,9 @@ impl Why {
             Why::TheProgram(WhyFailed::LimitReached) => "the usage limit of the account is reached",
             Why::TheProgram(WhyFailed::ServiceFailed) => "the service behind claude failed",
             Why::TheProgram(WhyFailed::NoAnswer) => "claude ended with no answer",
+            Why::TheProgram(WhyFailed::NotTakenUp) => {
+                "claude did not take the conversation up again"
+            }
             Why::NoTools => "the agent lost, or never had, the tools of the core",
             Why::OtherTool(tool) => {
                 return format!("the agent called {tool}, which is not a tool of the core");

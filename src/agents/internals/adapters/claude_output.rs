@@ -6,6 +6,8 @@ use crate::agents::internals::domain::program_said::{
     ProgramEnd, ProgramSaid, ToolCalled, WhyFailed,
 };
 
+use crate::agents::internals::domain::program_start::ProgramStart;
+
 use super::claude_command::TOOLS_OF_THE_CORE;
 
 /// The most that a line may hold: 16 MiB, as a message to the core's tools. A longer one is dropped as it comes.
@@ -17,14 +19,17 @@ const HARMLESS: [&str; 3] = ["ToolSearch", "WaitForMcpServers", "EndConversation
 /// The output of one program, read as it comes, in pieces of any size.
 ///
 /// Two kinds of line count: `assistant`, with what the agent said and the tools it called, and `result`, with how it ended.
-/// Any other is skipped, also one that is no JSON. The first line of all is one of those: it names folders and the kind of
-/// the person's account.
+/// Any other is skipped, also one that is no JSON. Of the first line of all only that it came is kept, as it names folders and
+/// the kind of the person's account.
 #[derive(Default)]
 pub struct ClaudeOutput {
     line: Line,
     /// The last fault that a line named, for when the end is a failure.
     fault: Option<WhyFailed>,
     end: Option<ProgramEnd>,
+    /// Why the program failed if it ends now with no other reason. It is set for one that goes on from a conversation, until
+    /// it has begun to.
+    if_it_ends_now: Option<WhyFailed>,
 }
 
 /// The line that has begun.
@@ -40,6 +45,15 @@ impl Default for Line {
 }
 
 impl ClaudeOutput {
+    /// The output of the program that is started with `start`, of which nothing was read yet.
+    pub fn of(start: &ProgramStart) -> ClaudeOutput {
+        let goes_on = start.goes_on_from.is_some();
+        ClaudeOutput {
+            if_it_ends_now: goes_on.then_some(WhyFailed::NotTakenUp),
+            ..ClaudeOutput::default()
+        }
+    }
+
     /// Reads `bytes`, which go on where the last ones stopped, and gives what the lines that ended in them say.
     pub fn take(&mut self, bytes: &[u8]) -> Vec<ProgramSaid> {
         let mut pieces = bytes.split(|byte| *byte == b'\n');
@@ -62,7 +76,8 @@ impl ClaudeOutput {
     /// How the program ended, once it prints no more. With no `result` line it gave no answer.
     pub fn ended(mut self) -> ProgramEnd {
         self.end_the_line();
-        self.end.unwrap_or(ProgramEnd::Failed(WhyFailed::NoAnswer))
+        let no_answer = self.if_it_ends_now.unwrap_or(WhyFailed::NoAnswer);
+        self.end.unwrap_or(ProgramEnd::Failed(no_answer))
     }
 
     fn end_the_line(&mut self) -> Vec<ProgramSaid> {
@@ -71,6 +86,11 @@ impl ClaudeOutput {
         };
         let message: Value = serde_json::from_slice(&line).unwrap_or_default();
         match message["type"].as_str() {
+            // A conversation that is not there is refused before this line, in words that a later version may change.
+            Some("system") if message["subtype"] == "init" => {
+                self.if_it_ends_now = None;
+                Vec::new()
+            }
             Some("assistant") => self.said_by_the_agent(&message),
             Some("result") => {
                 self.end = Some(self.end_in(&message));
@@ -95,7 +115,10 @@ impl ClaudeOutput {
     fn end_in(&self, message: &Value) -> ProgramEnd {
         match (message["is_error"].as_bool(), message["result"].as_str()) {
             (Some(false), Some(words)) => ProgramEnd::Answered(words.to_string()),
-            _ => ProgramEnd::Failed(self.fault.unwrap_or(WhyFailed::ServiceFailed)),
+            _ => {
+                let why = self.fault.or(self.if_it_ends_now);
+                ProgramEnd::Failed(why.unwrap_or(WhyFailed::ServiceFailed))
+            }
         }
     }
 }

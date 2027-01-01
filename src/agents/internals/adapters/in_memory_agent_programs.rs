@@ -115,7 +115,7 @@ impl AgentPrograms for TestPrograms {
         if let Some(refusal) = held.refusal.take() {
             return Err(refusal);
         }
-        let output = ClaudeOutput::default();
+        let output = ClaudeOutput::of(start);
         let program = Arc::new(TestProgram {
             started: StartedAs {
                 arguments: arguments(start, CORE),

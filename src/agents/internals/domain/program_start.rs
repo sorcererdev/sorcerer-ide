@@ -12,7 +12,10 @@ pub struct ProgramStart {
     pub instruction: String,
     /// What its bridge shows to the core.
     pub ticket: Ticket,
-    /// The name of its conversation, by which a later program could go on with it.
+    /// The conversation that it goes on from, with all that was said in it. That one stays as it is, so two programs can go on
+    /// from it at one time. `None` begins with nothing.
+    pub goes_on_from: Option<ConversationId>,
+    /// The name of its own conversation, by which a later program can go on from it.
     pub conversation: ConversationId,
     /// The names of the core's tools, such as `read_node`. It may call these and nothing else.
     pub tools: Vec<String>,
@@ -37,6 +40,25 @@ impl ConversationId {
             &digits[20..],
         ];
         ConversationId(parts.join("-"))
+    }
+    /// The name that is written as `text`, or `None` when that is no UUID in small letters. It becomes an argument of a program,
+    /// so nothing else may pass for one.
+    ///
+    /// ```
+    /// use sorcerer_ide::agents::ConversationId;
+    /// let text = "9f0c4e00-0000-4000-8000-000000000001";
+    /// assert_eq!(ConversationId::read(text).unwrap().to_string(), text);
+    /// for other in ["", "--help", &text.to_uppercase(), &format!("{text}0")] {
+    ///     assert_eq!(ConversationId::read(other), None);
+    /// }
+    /// ```
+    pub fn read(text: &str) -> Option<ConversationId> {
+        let is_right = |(at, letter): (usize, u8)| match at {
+            8 | 13 | 18 | 23 => letter == b'-',
+            _ => matches!(letter, b'0'..=b'9' | b'a'..=b'f'),
+        };
+        let is_one = text.len() == 36 && text.bytes().enumerate().all(is_right);
+        is_one.then(|| ConversationId(text.to_string()))
     }
 }
 
