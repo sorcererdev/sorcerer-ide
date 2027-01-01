@@ -9,6 +9,7 @@ use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::sorcerer_ide;
 use sorcerer_ide_view::to_review::Margin;
+use std::sync::Arc;
 use support::two_buffers::TwoBuffers;
 use support::{A_PATH, TestCore, VERSION_A};
 
@@ -177,7 +178,10 @@ fn a_file_that_an_agent_made_is_deleted_after_a_question() {
     assert_eq!(changes_left(&two), 1);
 
     two.press("space b y");
-    assert_eq!(changes_left(&two), 0);
+
+    // The review hears of the deletion on another thread than the one that answers, and is told of once it has.
+    let review = Arc::clone(&two.core.review);
+    two.take_until(Buffer::Code, |_| to_review(&review).groups.is_empty());
     let made = FilePath::new("made.rs").unwrap();
     assert!(file_text(&two.core.workspace, &made).is_err());
 }
