@@ -9,7 +9,7 @@ use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::documents::commands::add_block::AddBlockRequest;
 use sorcerer_ide::documents::commands::add_blocks::{AddBlocksRequest, AddedOrNot, add_blocks};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
-use sorcerer_ide::documents::commands::make_block::{MakeBlockRequest, make_block};
+use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use sorcerer_ide::documents::commands::remove_blocks::{
     RemoveBlocksRequest, RemovedOrNot, remove_blocks,
 };
@@ -194,7 +194,8 @@ impl WatchedCore {
             at: None,
             place: Place::Bottom,
         };
-        make_block(&self.documents, &MakeBlockRequest { add, role }).unwrap();
+        let made_by = MadeBy::ThePerson;
+        make_block(&self.documents, &MakeBlockRequest { add, role, made_by }).unwrap();
     }
 
     /// Gives a block of `main` another role. The caller passes on what is told.

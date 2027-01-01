@@ -11,6 +11,7 @@ pub mod end_told;
 pub mod find_again;
 pub mod follow_changes;
 pub mod keep_documents;
+pub mod lay_out_blocks;
 pub mod make_block;
 pub mod note_cursor;
 pub mod open_document;

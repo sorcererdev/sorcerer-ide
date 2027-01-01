@@ -50,7 +50,7 @@ fn the_block(core: &WatchedCore) -> WireBlock {
 fn a_role_on_the_wire() {
     let place = json!({"file": A_PATH, "lines": [35, 37]});
     let failed = AskingState::Failed {
-        at: at(1_798_571_100),
+        at: Some(at(1_798_571_100)),
         why: "claude ended with no answer".to_string(),
     };
     let asked_nowhere = Asking {
@@ -77,7 +77,7 @@ fn a_role_on_the_wire() {
             json!({"kind": "question", "depth": 1, "state": "at_work", "at": 60, "place": place}),
         ),
         (
-            a_question(AskingState::Done { at: at(120) }),
+            a_question(AskingState::Done { at: Some(at(120)) }),
             json!({"kind": "question", "depth": 1, "state": "done", "at": 120, "place": place}),
         ),
         (
@@ -120,7 +120,7 @@ fn a_window_is_told_of_another_role() {
         pass_told_on(&core.protocol);
         let watched = core.watching("main");
 
-        core.set_role(1, a_question(AskingState::Done { at: at(120) }));
+        core.set_role(1, a_question(AskingState::Done { at: Some(at(120)) }));
         pass_told_on(&core.protocol);
 
         let Message::Push(Push::BlocksChanged { order, blocks, .. }) = next(&watched) else {

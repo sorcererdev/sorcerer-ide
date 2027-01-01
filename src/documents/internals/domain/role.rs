@@ -75,10 +75,12 @@ pub enum AskingState {
         since: SystemTime,
     },
     Done {
-        at: SystemTime,
+        /// `None` where nobody knows it any more, as in notes from before there were blocks.
+        at: Option<SystemTime>,
     },
     Failed {
-        at: SystemTime,
+        /// As for one that is done.
+        at: Option<SystemTime>,
         /// For the person to read, such as "claude ended with no answer".
         why: String,
     },

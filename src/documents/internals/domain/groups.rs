@@ -345,6 +345,14 @@ impl Groups {
         }
     }
 
+    /// No group at all. The next one has the next number all the same, as a window may still know the last.
+    pub fn forgotten(self) -> Groups {
+        Groups {
+            last: self.last,
+            ..Groups::default()
+        }
+    }
+
     /// The groups once a person deleted a definition by `changes`, and the number of the new group. The blocks `away`
     /// went with it. That is a group of its own, as `took_out` makes one.
     pub fn deleted(self, changes: Vec<TypedChange>, away: BlocksAway) -> (Groups, GroupNumber) {

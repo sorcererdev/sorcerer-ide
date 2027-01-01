@@ -1301,8 +1301,8 @@ fn wire_asking_state(state: AskingState) -> (Option<String>, Option<u64>, Option
     let (name, at, why) = match state {
         AskingState::Open => ("open", None, None),
         AskingState::AtWork { since } => ("at_work", Some(since), None),
-        AskingState::Done { at } => ("done", Some(at), None),
-        AskingState::Failed { at, why } => ("failed", Some(at), Some(why)),
+        AskingState::Done { at } => ("done", at, None),
+        AskingState::Failed { at, why } => ("failed", at, Some(why)),
     };
     (Some(name.to_string()), at.map(in_seconds), why)
 }

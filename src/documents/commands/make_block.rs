@@ -13,6 +13,17 @@ use crate::documents::main::Documents;
 pub struct MakeBlockRequest {
     pub add: AddBlockRequest,
     pub role: Role,
+    pub made_by: MadeBy,
+}
+
+/// How a block comes to be made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MadeBy {
+    /// A person asked for it in this document. That is a step of its history.
+    ThePerson,
+    /// It comes while the person does something else, as an answer does. It is no step: what they typed is still undone
+    /// first, and what they undid can be redone.
+    Itself,
 }
 
 /// The `make_block` command: adds lines to a document as a block that is something in it, such as a note or a question.
@@ -30,15 +41,17 @@ pub fn make_block(
     request: &MakeBlockRequest,
 ) -> Result<Added, DocumentsRefusal> {
     add_with(documents, &request.add, |document, block| {
-        made_with(document, block, &request.role)
+        made_with(document, block, &request.role, request.made_by)
     })
 }
 
 /// The document, in which `block` is new, with the role on that block and a step that made it.
-fn made_with(document: Document, block: BlockNumber, role: &Role) -> Document {
+fn made_with(document: Document, block: BlockNumber, role: &Role, made_by: MadeBy) -> Document {
     let made_way = document.block(block).map(Block::stands_for);
     let made_way = made_way.unwrap_or_default().to_vec();
-    document
-        .with_role(block, role)
-        .with_groups(|groups| groups.made_a_block(block, made_way))
+    let made = document.with_role(block, role);
+    match made_by {
+        MadeBy::ThePerson => made.with_groups(|groups| groups.made_a_block(block, made_way)),
+        MadeBy::Itself => made,
+    }
 }

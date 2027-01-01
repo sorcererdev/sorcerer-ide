@@ -16,7 +16,7 @@ use sorcerer_ide::documents::commands::add_blocks::{AddBlocksRequest, AddedOrNot
 use sorcerer_ide::documents::commands::catch_up::catch_up;
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
-use sorcerer_ide::documents::commands::make_block::{MakeBlockRequest, make_block};
+use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::remove_all_blocks::remove_all_blocks;
@@ -144,7 +144,8 @@ impl Core {
             at: None,
             place: Place::Bottom,
         };
-        make_block(&self.documents, &MakeBlockRequest { add, role }).unwrap();
+        let made_by = MadeBy::ThePerson;
+        make_block(&self.documents, &MakeBlockRequest { add, role, made_by }).unwrap();
     }
 
     fn set_role(&self, block: u64, role: Role) {
@@ -613,7 +614,7 @@ fn no_command_leaves_a_change_out_of_the_store() {
     core.make_whole(A_PATH, a_question(AskingState::Open));
     kept_by("make_block");
     let made = core.blocks()[0].number.0;
-    core.set_role(made, a_question(AskingState::Done { at: at(120) }));
+    core.set_role(made, a_question(AskingState::Done { at: Some(at(120)) }));
     kept_by("set_role");
     open_document(&core.documents, &DocumentName::new("notes").unwrap()).unwrap();
     kept_by("open_document");
@@ -887,7 +888,7 @@ fn written_role(dir: &TempDir) -> Value {
 #[test]
 fn a_store_with_roles_reads_as_it_is_written() {
     let failed = AskingState::Failed {
-        at: at(180),
+        at: Some(at(180)),
         why: "claude ended with no answer".to_string(),
     };
     let asked_nowhere = Asking {
@@ -911,8 +912,12 @@ fn a_store_with_roles_reads_as_it_is_written() {
             a_kept_question(&json!("open")),
         ),
         (
-            a_question(AskingState::Done { at: at(120) }),
+            a_question(AskingState::Done { at: Some(at(120)) }),
             a_kept_question(&json!({"done": {"at": 120}})),
+        ),
+        (
+            a_question(AskingState::Done { at: None }),
+            a_kept_question(&json!({"done": {}})),
         ),
         (
             a_question(failed),

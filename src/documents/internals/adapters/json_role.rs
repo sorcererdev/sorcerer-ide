@@ -40,9 +40,18 @@ struct JsonAsking {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum JsonState {
     Open,
-    AtWork { since: u64 },
-    Done { at: u64 },
-    Failed { at: u64, why: String },
+    AtWork {
+        since: u64,
+    },
+    Done {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+    },
+    Failed {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u64>,
+        why: String,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -107,10 +116,10 @@ impl JsonState {
                 since: seconds_of(*since),
             },
             AskingState::Done { at } => JsonState::Done {
-                at: seconds_of(*at),
+                at: at.map(seconds_of),
             },
             AskingState::Failed { at, why } => JsonState::Failed {
-                at: seconds_of(*at),
+                at: at.map(seconds_of),
                 why: why.clone(),
             },
         }
@@ -122,9 +131,11 @@ impl JsonState {
             JsonState::AtWork { since } => AskingState::AtWork {
                 since: time_of(since)?,
             },
-            JsonState::Done { at } => AskingState::Done { at: time_of(at)? },
+            JsonState::Done { at } => AskingState::Done {
+                at: at.map(time_of).transpose()?,
+            },
             JsonState::Failed { at, why } => AskingState::Failed {
-                at: time_of(at)?,
+                at: at.map(time_of).transpose()?,
                 why,
             },
         })

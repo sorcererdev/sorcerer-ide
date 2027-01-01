@@ -6,7 +6,7 @@ mod support;
 use std::time::{Duration, SystemTime};
 
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, Added};
-use sorcerer_ide::documents::commands::make_block::{MakeBlockRequest, make_block};
+use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use sorcerer_ide::documents::commands::set_role::{SetRoleRequest, set_role};
 use sorcerer_ide::documents::{
     Asking, AskingState, BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName,
@@ -69,6 +69,10 @@ fn with_a_note_and_a_question() -> Core {
 
 /// Makes the node of the file that begins with `first_line` a block at the bottom.
 fn make(core: &Core, path: &str, first_line: &str, role: Role) -> Added {
+    make_by(MadeBy::ThePerson, core, path, first_line, role)
+}
+
+fn make_by(made_by: MadeBy, core: &Core, path: &str, first_line: &str, role: Role) -> Added {
     let node = core.node(path, first_line);
     let add = AddBlockRequest {
         document: DocumentName::main(),
@@ -77,7 +81,8 @@ fn make(core: &Core, path: &str, first_line: &str, role: Role) -> Added {
         at: None,
         place: Place::Bottom,
     };
-    make_block(&core.documents, &MakeBlockRequest { add, role }).unwrap()
+    let request = MakeBlockRequest { add, role, made_by };
+    make_block(&core.documents, &request).unwrap()
 }
 
 /// The blocks that the lists told of since have in full, each list by itself.
@@ -95,8 +100,11 @@ fn each_state() -> [AskingState; 4] {
     [
         AskingState::Open,
         AskingState::AtWork { since: at(60) },
-        AskingState::Done { at: at(120) },
-        AskingState::Failed { at: at(180), why },
+        AskingState::Done { at: Some(at(120)) },
+        AskingState::Failed {
+            at: Some(at(180)),
+            why,
+        },
     ]
 }
 
@@ -182,6 +190,24 @@ fn what_was_typed_in_a_made_block_is_undone_before_it() {
 
     assert_eq!(core.shows()[0].1, typed[0].text);
     assert_eq!(role_of(&core, 1), Some(a_note()));
+}
+
+/// An answer comes while the person types: `u` is about what they did themselves.
+#[test]
+fn a_block_that_was_made_by_itself_is_no_step() {
+    let core = with_two_files();
+    make(&core, NOTE, "file", a_note());
+    core.type_in(1, 0..0, "Two ");
+    core.undo();
+
+    make_by(MadeBy::Itself, &core, QUESTION, "file", a_note());
+
+    core.redo();
+    assert_eq!(core.shows()[0].1, "Two Ideas for the start page.\n");
+    core.undo();
+    assert_eq!(core.shows()[0].1, "Ideas for the start page.\n");
+    core.undo();
+    assert_eq!(core.order(), [2]);
 }
 
 #[test]
@@ -271,7 +297,7 @@ fn a_note_becomes_a_question_and_then_is_done() {
 #[test]
 fn another_role_is_no_step() {
     let core = with_a_note_and_a_question();
-    let done = a_question(AskingState::Done { at: at(120) });
+    let done = a_question(AskingState::Done { at: Some(at(120)) });
     core.type_in(2, 0..0, "And ");
 
     set(&core, 2, done.clone());
@@ -293,7 +319,7 @@ fn a_block_that_is_away_gets_its_role_and_nobody_is_told() {
     core.take_out(2);
     told(&core.documents);
 
-    let done = a_question(AskingState::Done { at: at(120) });
+    let done = a_question(AskingState::Done { at: Some(at(120)) });
     set(&core, 2, done.clone());
 
     assert!(told(&core.documents).is_empty());
@@ -327,7 +353,7 @@ fn a_lost_block_gets_its_role() {
     core.rename(QUESTION, "elsewhere.txt");
     told(&core.documents);
 
-    let done = a_question(AskingState::Done { at: at(120) });
+    let done = a_question(AskingState::Done { at: Some(at(120)) });
     set(&core, 2, done.clone());
 
     let lost = core.block(2);

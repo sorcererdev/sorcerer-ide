@@ -105,6 +105,22 @@ impl Document {
         self.blocks.iter().filter(|block| block.is_shown())
     }
 
+    /// Every block in the document's order, each one that is away at its place.
+    pub fn shown_and_away(&self) -> impl Iterator<Item = &Block> {
+        self.blocks.iter()
+    }
+
+    /// The document with no block, shown or away, and with nothing to undo or to redo. Its numbers go on.
+    pub fn with_no_blocks(&self) -> Document {
+        Document {
+            list: self.list,
+            groups: self.groups.clone().forgotten(),
+            next_number: self.next_number,
+            findings: self.findings,
+            ..Document::default()
+        }
+    }
+
     /// The files of the blocks, shown and away, each once.
     pub fn files(&self) -> BTreeSet<&FilePath> {
         self.blocks.iter().map(Block::file).collect()
