@@ -48,12 +48,13 @@ pub(super) fn without_the_blocks(
     held: &Document,
     blocks: Vec<BlockNumber>,
 ) -> Result<Changed<()>, DocumentsRefusal> {
+    let stood = held.where_they_stand(&blocks);
     let without = blocks.iter().try_fold(held.clone(), |document, block| {
         without_one(documents, document, *block)
     })?;
     Ok(Changed {
         tells: vec![without.list_changed(name, Vec::new())],
-        document: without.with_groups(|groups| groups.took_out(blocks)),
+        document: without.with_groups(|groups| groups.took_out(blocks, stood)),
         outcome: (),
     })
 }

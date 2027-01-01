@@ -137,6 +137,40 @@ fn a_block_that_is_away_ends_no_run() {
     }
 }
 
+/// An answer is no step, so no undo takes it back before the block comes back that was there when it was not.
+#[test]
+fn what_was_taken_out_comes_back_where_it_stood_whatever_was_answered_since() {
+    for (tree, out, moved, to, asked, after) in [
+        ("a(b(c) d) e", 'd', 'c', Out, 'b', "a(b(c x) d) e"),
+        ("a(b) g h", 'h', 'g', In, 'a', "a(b x) g h"),
+    ] {
+        let tree = TreeCore::of(tree);
+        tree.takes_out(out);
+        tree.moves(moved, to).unwrap();
+        tree.makes('x', Place::LastUnder(tree.number(asked)), MadeBy::Itself);
+
+        tree.core.undo();
+        tree.core.undo();
+
+        assert_eq!(tree.shows(), after);
+    }
+}
+
+/// The note `n` is undone with its answer `x`, and both are back where they were, above the answer that came meanwhile.
+#[test]
+fn a_block_that_is_made_again_comes_back_with_its_answer() {
+    let tree = TreeCore::of("a(b) c");
+    tree.makes('n', Place::Behind(tree.number('b')), MadeBy::ThePerson);
+    tree.makes('x', Place::LastUnder(tree.number('n')), MadeBy::Itself);
+    tree.core.undo();
+    assert_eq!(tree.shows(), "a(b) c");
+    tree.makes('m', Place::LastUnder(tree.number('a')), MadeBy::Itself);
+
+    tree.core.redo();
+
+    assert_eq!(tree.shows(), "a(b n(x) m) c");
+}
+
 /// A block of the code has no role, and is at no depth.
 #[test]
 fn a_block_of_the_code_goes_up_and_down_and_in_no_other() {
@@ -177,12 +211,14 @@ fn what() -> impl Strategy<Value = What> {
 /// Steps by chance on a tree, and what it held before and after each, to compare each undo and redo with.
 struct ByChance {
     tree: TreeCore,
-    /// What is held on either side of each step that can be undone, the newest last. `None` once an answer came since: that
-    /// stays, so the list is another.
-    made: Vec<(String, String)>,
-    undone: Vec<(String, String)>,
+    /// What is held on either side of each step that can be undone, the newest last. An answer that came since is in neither.
+    made: Vec<(Vec<Listed>, Vec<Listed>)>,
+    undone: Vec<(Vec<Listed>, Vec<Listed>)>,
     next_letter: char,
 }
+
+/// A block and the one that it is under.
+type Listed = (char, Option<char>);
 
 impl ByChance {
     fn of(tree: &str) -> ByChance {
@@ -208,22 +244,22 @@ impl ByChance {
     }
 
     fn letter(&self, at: usize) -> Option<char> {
-        let shown: Vec<char> = self
-            .tree
-            .shows()
-            .chars()
-            .filter(|it| it.is_alphabetic())
-            .collect();
+        let shown = self.letters();
         (!shown.is_empty()).then(|| shown[at % shown.len()])
+    }
+
+    fn letters(&self) -> Vec<char> {
+        let shown = self.tree.shows();
+        shown.chars().filter(|it| it.is_alphabetic()).collect()
     }
 
     fn step(&mut self, at: usize, does: impl FnOnce(&TreeCore, char) -> bool) {
         let Some(letter) = self.letter(at) else {
             return;
         };
-        let before = self.tree.shows();
+        let before = self.listed();
         if does(&self.tree, letter) {
-            self.made.push((before, self.tree.shows()));
+            self.made.push((before, self.listed()));
             self.undone.clear();
         }
     }
@@ -262,14 +298,6 @@ impl ByChance {
             let under = Place::LastUnder(self.tree.number(letter));
             self.tree.makes(new, under, MadeBy::Itself);
             assert_eq!(self.tree.parents(), expected, "{new} under {letter}");
-            // From here on the lists of before have one block less.
-            self.forgets_what_it_knew();
-        }
-    }
-
-    fn forgets_what_it_knew(&mut self) {
-        for side in [&mut self.made, &mut self.undone] {
-            side.fill((String::new(), String::new()));
         }
     }
 
@@ -293,10 +321,17 @@ impl ByChance {
         self.made.push((before, after));
     }
 
-    fn is_now(&self, expected: &str) {
-        if !expected.is_empty() {
-            assert_eq!(self.tree.shows(), expected);
-        }
+    /// Each block that was there then is under the same one and in the same order. Only an answer may have come since.
+    fn is_now(&self, expected: &[Listed]) {
+        let was_there = |listed: &Listed| expected.iter().any(|(letter, _)| *letter == listed.0);
+        let now: Vec<Listed> = self.listed().into_iter().filter(was_there).collect();
+        assert_eq!(now, expected, "of {}", self.tree.shows());
+    }
+
+    fn listed(&self) -> Vec<Listed> {
+        let parents = self.tree.parents();
+        let letters = self.letters().into_iter();
+        letters.map(|letter| (letter, parents[&letter])).collect()
     }
 }
 

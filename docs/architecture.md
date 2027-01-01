@@ -790,7 +790,8 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
     code where it was asked, as the file was then.
   - Nesting is the order of the list and the depth: what is under a block is the run of blocks after it that are deeper. No
     block names the one that it is under. The depth is kept as it was given, so a block that goes and comes back changes no other.
-  - **`remove_block`** of a block with a role takes out all that is under it too, as one step.
+  - **`remove_block`** of a block with a role takes out all that is under it too, as one step. The step holds where each stood:
+    under which block, and behind which one (`Stood`). So the undo puts each back there, also where an answer came meanwhile.
   - **`move_block`** moves a block with all that is under it: up or down among those under the same block, out of that block, or
     in under the one above. It changes what the moved block is under and what no other is under. It is a step
     (`Step::Moved`), which remembers what the block was under and behind which one, and no place in the list. So an undo

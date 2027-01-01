@@ -7,6 +7,7 @@ use crate::kernel::nesting::Nesting;
 use super::block::{Block, BlockNumber};
 use super::document::Document;
 use super::refusal::DocumentsRefusal;
+use super::runs::depth_given;
 
 /// Which way a block is moved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +40,13 @@ pub struct Moved {
     pub block: BlockNumber,
     pub from: Spot,
     pub to: Spot,
+}
+
+/// Where a block stood as it went away, for the undo of that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stood {
+    pub block: BlockNumber,
+    pub at: Spot,
 }
 
 /// The shown blocks as they are nested.
@@ -99,7 +107,8 @@ impl Document {
     /// Each other block is given the depth that it was read at, so that it is under the same block as before.
     pub fn with_it_moved(&self, number: BlockNumber, to: Spot) -> Option<Document> {
         let list = ShownList::of(self);
-        let landing = list.landing_of(number, to)?;
+        let run = list.nesting.run_of(list.index_of(number)?);
+        let landing = list.landing_of(run, to)?;
         let (above_all, groups) = self.each_shown_with_those_away_below();
         let moved = landing
             .order_of(groups.len())
@@ -113,6 +122,62 @@ impl Document {
             blocks: above_all.iter().cloned().chain(moved).collect(),
             ..self.clone()
         })
+    }
+
+    /// Where each of `blocks` stands that is shown and has a role, top first.
+    pub fn where_they_stand(&self, blocks: &[BlockNumber]) -> Vec<Stood> {
+        let list = ShownList::of(self);
+        let shown = self.blocks().enumerate();
+        let asked_for =
+            shown.filter(|(_, shown)| shown.role().is_some() && blocks.contains(&shown.number()));
+        asked_for
+            .map(|(at, shown)| Stood {
+                block: shown.number(),
+                at: list.spot_of(at),
+            })
+            .collect()
+    }
+
+    /// The document with an away block in the list where it stood, and as deep as that is, so that it can be shown there. The
+    /// place that it had in the list is not used: an answer may have come there since. Where the block that it was under is
+    /// not shown, nothing changes.
+    ///
+    /// In `a(b(c) d) e` the blocks `d` and then `c` went, and the answer `r` came under `b`. `c` is back behind nothing under
+    /// `b`, above `r`, and then `d` is back behind `b`, below `r`.
+    pub(super) fn with_it_where_it_stood(&self, stood: Stood) -> Document {
+        let list = ShownList::of(self);
+        let landing = list.landing_of(0..0, stood.at);
+        let it = self.shown_or_away(stood.block).cloned();
+        let (Some(landing), Some(it)) = (landing, it) else {
+            return self.clone();
+        };
+        let mut blocks = self.with_depths_as_read(&list).blocks;
+        blocks.retain(|block| block.number() != stood.block);
+        let above = list.number_at(landing.below);
+        let above = above.and_then(|above| blocks.iter().position(|it| it.number() == above));
+        let index = above.map_or(0, |above| above + 1);
+        let depth = landing.depth_to_give(depth_given(&it), &list);
+        blocks.insert(index, it.at_depth(depth));
+        Document {
+            blocks,
+            ..self.clone()
+        }
+    }
+
+    /// The document with each shown block as deep as it is read, so that a block above it changes nothing of that.
+    fn with_depths_as_read(&self, list: &ShownList) -> Document {
+        let mut depths = (0..list.numbers.len()).map(|index| list.nesting.depth(index));
+        let as_read = |block: &Block| {
+            let depth = block.is_shown().then(|| depths.next()).flatten();
+            match depth {
+                Some(depth) => block.clone().at_depth(depth),
+                None => block.clone(),
+            }
+        };
+        Document {
+            blocks: self.blocks.iter().map(as_read).collect(),
+            ..self.clone()
+        }
     }
 
     /// The away blocks above every shown one, and then each shown block with the away ones right below it.
@@ -186,8 +251,8 @@ impl ShownList {
         })
     }
 
-    fn landing_of(&self, number: BlockNumber, to: Spot) -> Option<Landing> {
-        let run = self.nesting.run_of(self.index_of(number)?);
+    /// Where the blocks at `run` are once they are at `to`. An empty run is a block that is not among the shown ones yet.
+    fn landing_of(&self, run: Range<usize>, to: Spot) -> Option<Landing> {
         let is_elsewhere = |index: &usize| !run.contains(index);
         let under = match to.under {
             Some(under) => Some(self.index_of(under).filter(is_elsewhere)?),
@@ -226,6 +291,16 @@ impl Landing {
             depth - list.nesting.depth(self.run.start) + self.depth
         } else {
             depth
+        }
+    }
+
+    /// The depth to give a block there that had the depth `given`: that one, where it is read there as it is to be.
+    fn depth_to_give(&self, given: usize, list: &ShownList) -> usize {
+        let deepest = self.below.map_or(0, |below| list.nesting.depth(below) + 1);
+        if given.min(deepest) == self.depth {
+            given
+        } else {
+            self.depth
         }
     }
 }

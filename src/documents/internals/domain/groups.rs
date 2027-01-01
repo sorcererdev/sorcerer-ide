@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::workspace::{ChangeNumber, FilePath, Refusal, SessionNumber};
 
 use super::block::BlockNumber;
-use super::moving::Moved;
+use super::moving::{Moved, Stood};
 use super::own_changes::BlockBytes;
 use super::refusal::DocumentsRefusal;
 
@@ -154,6 +154,8 @@ pub struct BlocksAway {
     pub once_undone: Vec<BlockNumber>,
     /// Those that the agent of the group brought, or the one that a person made. An undo takes them out.
     pub brought: Vec<BlockNumber>,
+    /// Where those stood that went and have a role, top first. They come back there, whatever came into the list since.
+    pub stood: Vec<Stood>,
 }
 
 impl Group {
@@ -272,8 +274,8 @@ impl Groups {
     }
 
     /// The groups once a person took `blocks` out. That is a group of its own, with no change to a file, and nothing is
-    /// added to it. Those undone are forgotten, as by typing.
-    pub fn took_out(self, blocks: Vec<BlockNumber>) -> Groups {
+    /// added to it. Those undone are forgotten, as by typing. `stood` says where those of them stood that have a role.
+    pub fn took_out(self, blocks: Vec<BlockNumber>, stood: Vec<Stood>) -> Groups {
         let number = self.next_number();
         self.with_one_more(Group {
             number,
@@ -281,6 +283,7 @@ impl Groups {
             changes: Vec::new(),
             away: BlocksAway {
                 once_made: blocks,
+                stood,
                 ..BlocksAway::default()
             },
         })

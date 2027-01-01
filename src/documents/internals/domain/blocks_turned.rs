@@ -14,7 +14,7 @@ use super::document_name::DocumentName;
 use super::finding::FindingNumber;
 use super::folding::AsListed;
 use super::groups::{BlocksAway, Group, Step, Way};
-use super::moving::Moved;
+use super::moving::{Moved, Stood};
 use super::refusal::DocumentsRefusal;
 use super::role::Role;
 
@@ -32,6 +32,8 @@ pub struct BlocksTurned {
     pub stayed_away: Vec<BlockNumber>,
     /// Those that went, whichever way that came.
     went: Vec<BlockNumber>,
+    /// Where those of them stood that have a role.
+    stood: Vec<Stood>,
     /// Those that the turn is about and that were folded away. What was over them is open now.
     was_folded_away: Vec<BlockNumber>,
     /// The list as it was before.
@@ -66,7 +68,12 @@ impl Document {
             (Way::Undo, _) => {
                 let brought = document.runs_of(&away.brought);
                 let without_those_brought = in_sight.without_these(&brought, texts);
-                without_those_brought.with_these_back(&away.once_made, texts, finding)
+                without_those_brought.with_these_back_in_place(
+                    &away.once_made,
+                    &away.stood,
+                    texts,
+                    finding,
+                )
             }
             (Way::Redo, Step::Deleted) => in_sight
                 .without_those_left_blank(had_text, texts)
@@ -74,7 +81,12 @@ impl Document {
             (Way::Redo, _) => {
                 let went = document.runs_of(&away.once_made);
                 let without_those_that_went = in_sight.without_these(&went, texts);
-                without_those_that_went.with_these_back(&away.once_undone, texts, finding)
+                without_those_that_went.with_these_back_in_place(
+                    &away.once_undone,
+                    &away.stood,
+                    texts,
+                    finding,
+                )
             }
         };
         turned.with_those_shown_in_sight()
@@ -233,6 +245,7 @@ impl BlocksTurned {
             shown: Vec::new(),
             stayed_away: Vec::new(),
             went: Vec::new(),
+            stood: Vec::new(),
             was_folded_away: Vec::new(),
         }
     }
@@ -301,7 +314,8 @@ impl BlocksTurned {
         moved.with_those_shown_in_sight()
     }
 
-    fn without_these(self, blocks: &[BlockNumber], texts: &Texts) -> BlocksTurned {
+    fn without_these(mut self, blocks: &[BlockNumber], texts: &Texts) -> BlocksTurned {
+        self.stood.extend(self.document.where_they_stand(blocks));
         blocks
             .iter()
             .fold(self, |turned, block| turned.without(*block, texts))
@@ -323,6 +337,39 @@ impl BlocksTurned {
             document: self.document.with_block_away(number, text),
             ..self
         }
+    }
+
+    /// This with those of `blocks` shown again that can be. First come those of `stood`, top first, each where it stood: the
+    /// one that it is under is back before it.
+    fn with_these_back_in_place(
+        self,
+        blocks: &[BlockNumber],
+        stood: &[Stood],
+        texts: &Texts,
+        finding: FindingNumber,
+    ) -> BlocksTurned {
+        let (in_place, others): (Vec<BlockNumber>, Vec<BlockNumber>) = blocks
+            .iter()
+            .partition(|block| stood.iter().any(|stood| stood.block == **block));
+        let in_place = stood.iter().filter(|stood| in_place.contains(&stood.block));
+        in_place
+            .fold(self, |turned, stood| {
+                turned.with_this_back_in_place(*stood, texts, finding)
+            })
+            .with_these_back(&others, texts, finding)
+    }
+
+    fn with_this_back_in_place(
+        self,
+        stood: Stood,
+        texts: &Texts,
+        finding: FindingNumber,
+    ) -> BlocksTurned {
+        if self.document.block(stood.block).is_ok() {
+            return self;
+        }
+        let document = self.document.with_it_where_it_stood(stood);
+        BlocksTurned { document, ..self }.with_this_back(stood.block, texts, finding)
     }
 
     /// This with those of `blocks` shown again that can be, from the top of each file down. Of two that begin at
@@ -382,16 +429,22 @@ impl BlocksTurned {
         let went = self.went.iter().copied();
         let once_undone = still_away(&before.once_undone).into_iter();
         let brought = before.brought.clone();
+        let went_before = before.stood.iter().copied();
+        let went_before = went_before.filter(|stood| is_away(&stood.block));
+        let went_before = went_before.filter(|stood| !self.went.contains(&stood.block));
+        let stood = went_before.chain(self.stood.iter().copied()).collect();
         match way {
             Way::Undo => BlocksAway {
                 once_made: before.once_made.clone(),
                 once_undone: once_each(once_undone.chain(went)),
                 brought,
+                stood,
             },
             Way::Redo => BlocksAway {
                 once_made: once_each(still_away(&before.once_made).into_iter().chain(went)),
                 once_undone: once_each(once_undone),
                 brought,
+                stood,
             },
         }
     }

@@ -91,10 +91,11 @@ short form.
   (`after_a_restart`).
 - **A block goes with all that is under it.** What is under a block is the run of deeper blocks after it. `remove_block`,
   `move_block` and `fold_block` act on that run, for a block with a role. A move changes what the moved block is under and what
-  no other is under. It is one step (`Step::Moved`), which holds no place in the list. Folding (`Fold`) is no step and is kept in
-  the store. What is folded away is in no list and no text that a window is given, and `every_block` has it. What a person
-  changes there is shown (`with_in_sight`), and an answer that comes opens nothing. The view draws the depth in one place
-  (`inset_of`), and those blanks are no text.
+  no other is under. It is one step (`Step::Moved`), which holds no place in the list. Nor does a step by which blocks went: it
+  holds under which block and behind which one each stood (`Stood`), as an answer may come in between. Folding (`Fold`) is no
+  step and is kept in the store. What is folded away is in no list and no text that a window is given, and `every_block` has it.
+  What a person changes there is shown (`with_in_sight`), and an answer that comes opens nothing. The view draws the depth in
+  one place (`inset_of`), and those blanks are no text.
 - **Only a person reviews.** `review` keeps for each file its hunks: the lines that agents wrote and no person typed in
   or accepted, with the reviewed lines they stand for. Each change goes through them once, in order
   (`follow_changes`), by the rule of its author. An undo and the disk review nothing. The review's lock is taken before
@@ -179,7 +180,7 @@ The rules above are the core's. The two other crates have their own, short:
 - **`view/` (`sorcerer-ide-view`) holds what to show, as plain values.** Input goes in and a frame
   comes out. It does no I/O outside `view/src/link/` (the core's socket, the clock, the files it
   looks for: a person's mapping file is one, and the system's time zone), and no toolkit type. It rests on the core as a
-  library, for its messages and the kernel's matching of a text (`kernel/sought.rs`).
+  library, for its messages, the kernel's matching of a text (`kernel/sought.rs`) and its reading of depths (`kernel/nesting.rs`).
 - **No key is handled outside the mapping.** A key, a click, the drag and the wheel find their
   action in a mapping file (`view/src/keys/vim.toml` is the built-in one). The one default is an
   unbound typed character, which is `insert_text` with the prompt open or `typed = "into_the_text"` in
