@@ -14,7 +14,7 @@ use crate::workspace::queries::definitions_holding::{
 use crate::workspace::{Definition, FilePath, Refusal};
 
 /// How often the definitions of a file are asked for, when somebody changes it each time.
-const TIMES: usize = 3;
+pub(super) const TIMES: usize = 3;
 
 /// The `to_review` query: every hunk that is to review, by the agents that made it and the definition that it is in.
 ///
@@ -31,7 +31,7 @@ const TIMES: usize = 3;
 pub fn to_review(review: &Review) -> ToReview {
     let mut copy = review.held.locked().clone();
     let files = copy.files().into_iter();
-    let rows = files.flat_map(|file| rows_in(review, &mut copy, &file, TIMES));
+    let rows = files.flat_map(|file| rows_in(review, &mut copy, &file, TIMES, &definitions_around));
     let rows: Vec<Row> = rows.collect();
     let named = |agent: &AgentSeen| copy.named(agent);
     ToReview::of(copy.run(), rows, named, |file| copy.followed(file))
@@ -63,7 +63,13 @@ pub(in crate::review) fn about(review: &Review, agent: AgentSeen) -> AgentNow {
 
 /// The rows of `file`. When it changes while its definitions are looked for, they are looked for again in the new text,
 /// `times` times in all. After that, and in a file that cannot be read, every hunk is in no definition.
-fn rows_in(review: &Review, copy: &mut Reviewed, file: &FilePath, times: usize) -> Vec<Row> {
+pub(super) fn rows_in(
+    review: &Review,
+    copy: &mut Reviewed,
+    file: &FilePath,
+    times: usize,
+    definitions: &LooksForDefinitions,
+) -> Vec<Row> {
     // In a file that cannot be read the hunks are what they were.
     let _ = catch_up(review, copy, file);
     let of_the_whole = copy.rows_of_the_whole(file);
@@ -74,15 +80,22 @@ fn rows_in(review: &Review, copy: &mut Reviewed, file: &FilePath, times: usize) 
     let Some(held) = copy.hunks_of(file).filter(|_| !hunks.is_empty()) else {
         return of_the_whole;
     };
-    let of_its_lines = match definitions_around(review, file, held, &hunks) {
+    let of_its_lines = match definitions(review, file, held, &hunks) {
         Err(Refusal::TextChanged { .. }) if times > 1 => {
-            return rows_in(review, copy, file, times - 1);
+            return rows_in(review, copy, file, times - 1, definitions);
         }
         Err(_) => rows_of(file, hunks.into_iter().map(|hunk| (hunk, None)).collect()),
-        Ok(found) => rows_of(file, hunks.into_iter().zip(found).collect()),
+        Ok(found) => rows_of(file, found),
     };
     of_the_whole.into_iter().chain(of_its_lines).collect()
 }
+
+/// Hunks, each with a definition that it is in, or with `None`.
+pub(super) type HunksInDefinitions = Vec<(Hunk, Option<Definition>)>;
+
+/// Finds the definitions of the hunks that are to review in a file: `definitions_around` is one.
+pub(super) type LooksForDefinitions<'a> =
+    dyn Fn(&Review, &FilePath, &FileHunks, &[Hunk]) -> Result<HunksInDefinitions, Refusal> + 'a;
 
 /// The definition around each of `hunks`, which are all that are to review in `held`.
 fn definitions_around(
@@ -90,7 +103,7 @@ fn definitions_around(
     file: &FilePath,
     held: &FileHunks,
     hunks: &[Hunk],
-) -> Result<Vec<Option<Definition>>, Refusal> {
+) -> Result<HunksInDefinitions, Refusal> {
     let places: Vec<Option<(usize, usize)>> = hunks
         .iter()
         .map(|hunk| lines_of_its_place(hunk, held.count_of_lines()))
@@ -102,12 +115,12 @@ fn definitions_around(
     };
     let mut found = definitions_holding(&review.workspace, &request)?.into_iter();
     let of_each = places.iter().map(|place| place.and_then(|_| found.next()?));
-    Ok(of_each.collect())
+    Ok(hunks.iter().cloned().zip(of_each).collect())
 }
 
 /// The first and the last new line of `hunk`, or twice the line that its old lines stood above. `None` where they stood
 /// at the end of the file, which has `count` lines: no definition goes on there.
-fn lines_of_its_place(hunk: &Hunk, count: usize) -> Option<(usize, usize)> {
+pub(super) fn lines_of_its_place(hunk: &Hunk, count: usize) -> Option<(usize, usize)> {
     let last = hunk.first_line + hunk.new.len().saturating_sub(1);
     (last <= count).then_some((hunk.first_line, last))
 }

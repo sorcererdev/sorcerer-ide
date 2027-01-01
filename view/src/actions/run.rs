@@ -72,6 +72,7 @@ fn has_what_its_press_gives(action: &Action, view: &View) -> bool {
         | Action::Redo
         | Action::Repeat
         | Action::Save
+        | Action::SaveNotes
         | Action::ShowKeys
         | Action::HideKeys
         | Action::AskAction
@@ -150,6 +151,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         | Action::Redo
         | Action::Repeat
         | Action::Save
+        | Action::SaveNotes
         | Action::ShowKeys
         | Action::ScrollWithWheel
         | Action::Quit => true,
@@ -231,6 +233,7 @@ fn may_run_over_the_text(action: &Action) -> bool {
             | Action::Undo
             | Action::Redo
             | Action::Save
+            | Action::SaveNotes
             | Action::AnswerYes
             | Action::Cancel
             | Action::ScrollWithWheel
@@ -256,6 +259,7 @@ fn asks_the_core(action: &Action, view: &View) -> bool {
         | Action::Redo
         | Action::Repeat
         | Action::Save
+        | Action::SaveNotes
         | Action::AddToDocument
         | Action::Find(_)
         | Action::NewFile
@@ -505,6 +509,7 @@ fn to_the_heads(action: &Action) -> ToTheHeads {
         | Action::Redo
         | Action::Repeat
         | Action::Save
+        | Action::SaveNotes
         | Action::ShowKeys
         | Action::HideKeys
         | Action::AskAction
@@ -575,6 +580,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::Redo
         | Action::Repeat
         | Action::Save
+        | Action::SaveNotes
         | Action::ShowKeys
         | Action::HideKeys
         | Action::AskAction
@@ -720,6 +726,7 @@ impl ToAnOperator<'_> {
             | Action::Redo
             | Action::Repeat
             | Action::Save
+            | Action::SaveNotes
             | Action::InsertText(_)
             | Action::InsertClipboard
             | Action::PromptAccept
@@ -774,6 +781,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::Redo => return view.turn_the_changes(Way::Redo),
         Action::Repeat => return view.repeat(),
         Action::Save => return view.save_the_files(),
+        Action::SaveNotes => return view.save_the_files_of_the_notes(),
         Action::ShowKeys => view.toggle_the_key_list(),
         Action::HideKeys => view.close_the_key_list(),
         Action::AskAction => view.set_prompt(Some(Prompt::default())),
@@ -832,6 +840,7 @@ fn is_an_edit(action: &Action, view: &View) -> bool {
         Action::Operator(_)
             | Action::Paste(_)
             | Action::Save
+            | Action::SaveNotes
             | Action::AddToDocument
             | Action::Find(_)
             | Action::NewFile

@@ -57,6 +57,7 @@ fn each_mark_becomes_a_role() {
             state,
             place,
             begins,
+            changed: 0,
         };
         assert_eq!(asking(&core, 0), expected, "{mark}");
     }

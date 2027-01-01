@@ -8,6 +8,7 @@ pub mod definition;
 pub mod deletion;
 pub mod disk_stamp;
 pub mod edited_place;
+pub mod events_announced;
 pub mod file_in_nodes;
 pub mod file_mark;
 pub mod file_path;

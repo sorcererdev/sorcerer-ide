@@ -624,6 +624,7 @@ fn with_a_question_by_hand() -> View {
         at: None,
         why: None,
         place: None,
+        changed: 0,
     };
     let question = WireBlock {
         file: FIRST_NOTE.to_string(),

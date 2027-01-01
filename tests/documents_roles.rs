@@ -36,6 +36,7 @@ fn a_question(state: AskingState) -> Role {
             state,
             place: Some(place),
             begins: Begins::Anew,
+            changed: 0,
         }),
         depth: 1,
     }

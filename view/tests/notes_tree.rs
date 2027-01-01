@@ -283,6 +283,7 @@ fn an_older_core_moves_and_folds_nothing_and_it_is_said() {
             at: None,
             why: None,
             place: None,
+            changed: 0,
         };
         let note = WireBlock {
             role: Some(Box::new(role)),

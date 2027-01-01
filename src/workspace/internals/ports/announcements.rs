@@ -2,6 +2,8 @@
 
 use crate::workspace::internals::domain::author::Event;
 
+use crate::workspace::internals::domain::events_announced::EventsAnnounced;
+
 /// The announcements port: tells whoever listens what each command did.
 ///
 /// The feature's commands depend on this trait, never on what implements it. Its method speaks
@@ -16,4 +18,6 @@ pub trait Announcements: Send + Sync {
     /// The open files with the change in them are swapped in just after, so whoever hears of a
     /// change may, for a moment, still read the text before it.
     fn announce(&self, events: &[Event]);
+    /// How many events were told of until now. Those that nobody is left to hear are not counted.
+    fn announced(&self) -> EventsAnnounced;
 }

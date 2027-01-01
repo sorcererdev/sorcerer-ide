@@ -24,7 +24,8 @@ use sorcerer_ide::review::commands::follow_changes::follow_changes as review_the
 use sorcerer_ide::review::commands::keep_review::keep_review;
 use sorcerer_ide::review::main::Review;
 use sorcerer_ide::tasks::commands::{
-    end_news::end_news, stop_every_task::stop_every_task, wait_for_news::wait_for_news,
+    changes_were_followed::changes_were_followed, end_news::end_news,
+    stop_every_task::stop_every_task, wait_for_news::wait_for_news,
 };
 use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::workspace::commands::settle::settle;
@@ -123,6 +124,7 @@ fn pass_events_on(parts: &InProcessParts) {
             tell_to_review(&parts.protocol, &files);
             keep_review(&parts.review);
         }
+        changes_were_followed(&parts.tasks, parts.announced.taken_up_to());
         settle_the_files_of(parts, &heard.events);
         if heard.disk_changed {
             look_at_one_held_file(parts);
@@ -130,6 +132,8 @@ fn pass_events_on(parts: &InProcessParts) {
             keep_review(&parts.review);
         }
     }
+    // The thread that tells of the tasks may have ended before the last changes were followed.
+    tell_the_ends(&parts.protocol);
 }
 
 /// Settles each file that `events` changed or renamed, once.

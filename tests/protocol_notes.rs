@@ -4,6 +4,10 @@
 mod support;
 
 use serde_json::json;
+use sorcerer_ide::documents::commands::show_code_under::{
+    CodeToShow, ShowCodeUnderRequest, show_code_under,
+};
+use sorcerer_ide::documents::{BlockNumber, DocumentName};
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::tell_the_ends::tell_the_ends;
 use sorcerer_ide::protocol::main::Watched;
@@ -11,6 +15,8 @@ use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireBlock, WireDirection, WireRefusal, WireTask,
     WireToMake,
 };
+use sorcerer_ide::workspace::FilePath;
+use support::A_PATH;
 use support::task_core::{answers, connects, ticket_of};
 use support::watched_core::{WatchedCore, next};
 
@@ -55,6 +61,7 @@ fn is_answered(core: &WatchedCore, words: &str) {
     connects(&core.agents, ticket_of(&core.programs, 0)).unwrap();
     core.programs.prints(0, answers(words));
     core.programs.ends(0);
+    core.pass_on();
     tell_the_ends(&core.protocol);
 }
 
@@ -109,6 +116,7 @@ fn the_requests_in_json() {
     let what = WireToMake::AQuestion;
     let requests = [
         (Request::OpenNoteBlocks, json!({"ask": "open_note_blocks"})),
+        (Request::SaveNotes, json!({"ask": "save_notes"})),
         (
             Request::MakeBlockHere { at: Some(3), what },
             json!({"ask": "make_block_here", "at": 3, "what": "a_question"}),
@@ -340,4 +348,44 @@ fn a_window_from_before_the_blocks_is_told_to_be_installed_again() {
 
     assert_eq!(refusal.reason, "older_window");
     assert!(refusal.text.contains("older than the core"));
+}
+
+/// Shows all of `fixed_clock.rs` under the note, block 1, and opens that. The code is block 2.
+fn shows_code_under_the_note(core: &WatchedCore) -> WireBlock {
+    let request = ShowCodeUnderRequest {
+        document: DocumentName::new(NOTES).unwrap(),
+        under: BlockNumber(1),
+        code: vec![CodeToShow {
+            file: FilePath::new(A_PATH).unwrap(),
+            node: None,
+        }],
+    };
+    show_code_under(&core.documents, &request).unwrap();
+    ok(core, folds(1, false));
+    blocks(core).remove(1)
+}
+
+fn names_saved(answer: Answer) -> Vec<String> {
+    match answer {
+        Answer::DocumentSaved { files } => files.into_iter().map(|saved| saved.file).collect(),
+        other => panic!("expected what was saved, got {other:?}"),
+    }
+}
+
+/// A person who leaves the notes has not said that the code is done.
+#[test]
+fn the_notes_are_saved_without_the_code_that_they_show() {
+    let core = WatchedCore::in_memory();
+    let note = begin_the_notes(&core);
+    types(&core, &note, "a wish");
+    let code = shows_code_under_the_note(&core);
+    types(&core, &code, "// typed\n");
+
+    let saved = names_saved(ok(&core, Request::SaveNotes));
+    assert_eq!(saved, [".sorcerer-ide/blocks/1.md"]);
+    assert!(names_saved(ok(&core, Request::SaveNotes)).is_empty());
+
+    let document = NOTES.to_string();
+    let saved = names_saved(ok(&core, Request::SaveDocument { document }));
+    assert_eq!(saved, [A_PATH], "the save key saves all of it");
 }

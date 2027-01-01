@@ -818,6 +818,12 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   - **`set_role`** gives a block another role and changes no text. It is no step, as a state is a fact: no undo has an agent go
     on that has ended. It tells of the block in full. A block that is away gets its role too, and nobody is told: the undo
     shows a question that was answered meanwhile as answered.
+  - **`show_code_under`** shows nodes as blocks of code under a block, and folds that block. It is no step, as it is part of what
+    an agent did. A block that shows exactly those lines already, as an earlier task changed them too, goes there with all that is
+    under it, unless the cursor of a window is in it. Where a block shows a part of the lines or more than them, that one
+    stays and nothing is added. The block is not folded where anything but code was under it before, as no note of a person
+    goes out of sight, nor while a cursor is in what was there, nor where nothing came.
+
   - A block that takes the place of others by `add_block` has the role of the first of them that has one, and each part of a
     divided block has the role of the whole.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
@@ -979,11 +985,13 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   number, file, lines, what the node is found by, which is kind, first line, hash and ranks, who brought the block
   and why, where that was an agent, and its role, where it has one (`json_role.rs`). It holds no
   text of a file beyond that first line, no undo groups and no session of an agent, as another run gives its number to
-  another. That is the format 6, in which a question that is done has its conversation and one that goes on from what stands
-  above it says so. The older formats are read too: in 5 a block can be folded, in 3 and 4 each question that is done has its
+  another. That is the format 7, in which a task says how much its agent changed. The older formats are read too: in 6 a
+  question that is done has its conversation and one that goes on from what stands
+  above it says so, in 5 a block can be folded, in 3 and 4 each question that is done has its
   time, 2 has no role, and 1 has nobody who brought a block either. A conversation that is not a UUID makes the store one that
   cannot be read, as it becomes an argument of a program. A question or a task that was
   at work is open in the next core, as no program of an agent outlives its core (`after_a_restart`).
+
 
   - **When.** Every command that may change the list, a label or a hash ends with `keep_documents`, with the
     documents' lock free. It writes a temporary file, syncs it and renames it over the store, and does nothing
@@ -1186,6 +1194,13 @@ section 1 of [Work with agents](superpowers/specs/2026-12-29-work-with-agents-de
 - **A reject of such a row acts at once and is no step of the history.** It deletes the file, makes it again
   (`bring_file_back`, which takes a text that does not parse) or renames it back, with the review's lock free, as those
   parse. A refusal, as when the old path is taken, is told, and the row stays.
+- **What one agent changed** (`changed_by`) is how many definitions and files have a change of that session that is to review,
+  and the code to show for each. That is the node of the definition, or the whole of a new file. Two new functions side by side
+  are one hunk, and so one row of the panel, but here each counts and each is shown: every line of a hunk is looked for by
+  itself, and what is in another definition found goes with that one. A change outside of every definition, such as a new `use`,
+  is counted. It shows the whole file only where the agent changed no definition in it, and nothing is shown of a deleted file.
+  Only files with a hunk of that session are parsed.
+
 - **What is to review is kept between two runs of the core**, in `sorcerer-ide/review.json` in the Git folder: the
   number of the run, the agents, and for each path the hunks and marks, and the files deleted there. Hunks are lines of
   one text, so that text is kept beside it, as `review.<its version>.text`. It is written before the JSON names it, and
@@ -1255,6 +1270,11 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   came or is closed by then. A program that ends by itself also closes its session, perhaps before its end is heard, so the
   text says only that the agent lost, or never had, the tools.
 - **Only the end of its program ends a task**, once, and the ticket ends with it. Then its slot is free.
+- **An end is given to be written once all before it was followed.** An agent makes its last change right before its program
+  ends, and another thread follows the changes. So `note_the_ends` keeps how many events were announced by then
+  (`events_announced` of `workspace`), and `take_the_end` gives the end only once the thread that follows has said that it
+  came that far (`changes_were_followed`). That is a piece of news, so nobody waits and nothing is asked again and again.
+
 - **Its lock is the last one taken.** Nothing calls another feature or a port while holding it: what says that a program
   is to be stopped gives it back, and the caller stops it after. So a program's thread, a person's request and the end of
   the core never wait for each other in a circle.
@@ -1335,13 +1355,24 @@ The rules behind it are in [the design](superpowers/specs/2026-12-31-buffer-of-b
   the history, and no cursor moves. The end of a question that was taken out waits until an undo shows it, and once a save has
   forgotten it the answer is with the task. The thread `pass_tasks_on` of `src/main.rs` has it done after each news, before
   it tells the windows of the tasks (`tell_the_ends`), and so does an undo and a redo in the notes.
+- **What a task changed is code under its answer.** As the end is written, `review` is asked once what the session of the task
+  changed (`changed_by`). The number goes on the block of the task, also where it failed or was stopped, and stays as it is
+  when a person reviews the code. The code is shown under the answer, folded away, or else under the task itself
+  (`show_code_under`): the first 20 pieces of it, as the number has them all. A later task that changed the same lines has that
+  block under its own answer then, so no code is there twice. No change is missed, as the end is written only after all events
+  before it were followed (`take_the_end`). The thread that follows them looks for such an end once more as the core stops.
+
+
 - **One lock**, which the feature takes before all others, keeps two of these from running at once. It guards no value: all
   there is to know is in the document and in the list of `tasks`.
-- **On the wire.** `open_note_blocks`, `make_block_here {at, what}`, which is answered as `add_block` is, and `give_block
-  {block}`, which is answered as `give_task` is. `open_notes`, of a window that would read the notes as one text, is refused
+- **`save_notes`** saves the files of the blocks and no source file whose code is shown among them.
+- **On the wire.** `open_note_blocks`, `make_block_here {at, what}`, which is answered as `add_block` is, `give_block
+  {block}`, which is answered as `give_task` is, and `save_notes`, which is answered as `save_document` is. `open_notes`, of a
+  window that would read the notes as one text, is refused
   as `older_window`. `ask_question` has the fields of `give_task`, and its agent has only the tools that read. It is a
   request of its own, so that an older core refuses it: a field of `give_task` would go unread there, and the question
   would be a task that may change code. No tool and no command of the command line has them.
+
 - **With 500 blocks** a key takes less than 1 ms, a move or a fold about 6 ms and a new block about 10 ms. A key takes no
   longer while the disk changes (`benches/notes.rs`), so the file of each block is held open. Old notes of 500 questions take
   2.6 s to become blocks, once.
@@ -1714,7 +1745,9 @@ for the view's tests); the core never names them.
   leave the rest of their row and the keys behind it to the other view (`view/going_over.rs`), and what was copied goes
   along. `both_panes` opens and closes the second pane. Neither view reads the other's state. The context `buffer` is
   `code` or `notes`, and the mapping has a layer for the notes. They are saved as they are left, where something in them is
-  unsaved. Nothing waits for that save, and only a refusal of it is said.
+  unsaved (`save_notes`), and code that they show is not: only the save key saves that. Nothing waits for that save, and only
+  a refusal of it is said.
+
 
   **The columns of the window are shared out in that one place** (`Buffers::share_the_columns`). The window tells how many
   it has. Two panes take two of them for what is between, and the code gets half of the rest, rounded down: 59 of 121, and
@@ -1772,7 +1805,13 @@ for the view's tests); the core never names them.
   reject the hunks that these marks stand for, each as a row of its own: a hunk on the wire has the `seen` that such a row
   has. Where the file has another change by then, nothing is decided and that is said. Nor is anything where one of the
   hunks has a new line in no block shown, as changes on touching lines are one hunk, and it may go on into the next
-  function. In a file that an agent made they do nothing, as a reject would delete it: the panel asks first.
+  function. A file that an agent made is decided on as a whole, where blocks show all of it. To reject it is to delete it,
+  so the person is asked first. Shown in part, or marked together with something else to reject, it is for the panel.
+
+  **The header of a block with a role says what it is** (`role_header.rs`): `■ task  done 12-31 15:52 · 2 changed`. The number
+  is how many definitions and files the agent changed, and it is there whatever became of the task. Code among the notes has
+  its file and its first line: `code  src/clock.rs  fn now(&self) -> SystemTime {`.
+
 
   **What is found in the repository follows from the line that is typed.** `find_definition` and `find_file` open the
   same prompt with another list under it (`finding.rs` has the value, `view/finding.rs` what the view does with it). The

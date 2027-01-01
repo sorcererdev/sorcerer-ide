@@ -98,6 +98,7 @@ fn kind_of(what: ToMake, begins: Begins) -> RoleKind {
         state: AskingState::Open,
         place: None,
         begins,
+        changed: 0,
     };
     match what {
         ToMake::ANote => RoleKind::Note,

@@ -5,6 +5,7 @@
 
 // spellbook:region files-of-a-folder (from src/review/internals/domain/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod agent;
+pub mod changed_by;
 pub mod file_hunks;
 pub mod file_mark;
 pub mod held_review;

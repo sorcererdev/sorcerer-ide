@@ -311,6 +311,9 @@ pub enum Action {
     Repeat,
     /// Writes every file of the document that has unsaved edits to the disk.
     Save,
+    /// Writes what is unsaved of the notes to the disk, and no source file whose code they show. It is done as a person
+    /// leaves the notes.
+    SaveNotes,
     ShowKeys,
     /// Closes the list of keys that a person has opened. It cannot run while that is closed.
     HideKeys,
@@ -401,6 +404,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("redo", Action::Redo),
     ("repeat", Action::Repeat),
     ("save", Action::Save),
+    ("save_notes", Action::SaveNotes),
     ("show_keys", Action::ShowKeys),
     ("hide_keys", Action::HideKeys),
     ("ask_action", Action::AskAction),
@@ -752,6 +756,7 @@ impl Action {
             | Action::Redo
             | Action::Repeat
             | Action::Save
+            | Action::SaveNotes
             | Action::ShowKeys
             | Action::HideKeys
             | Action::AskAction

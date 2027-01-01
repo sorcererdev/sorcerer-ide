@@ -21,6 +21,7 @@ fn role(kind: &str) -> WireRole {
         at: None,
         why: None,
         place: None,
+        changed: 0,
     }
 }
 
@@ -99,6 +100,59 @@ fn a_failed_one_says_why_and_a_place_stands_behind_the_kind() {
         ..is("question", "open", None)
     };
     assert_eq!(header_of(asked), "○ question  src/clock.rs:35");
+}
+
+#[test]
+fn how_much_an_agent_changed_is_behind_all_that_became_of_it() {
+    let changed = |role: WireRole| WireRole { changed: 2, ..role };
+    let failed = WireRole {
+        why: Some("claude ended with no answer".to_string()),
+        ..is("task", "failed", Some(AT))
+    };
+    let said = [
+        (
+            is("task", "done", Some(AT)),
+            "■ task  done 12-31 15:31 · 2 changed",
+        ),
+        (
+            failed,
+            "✗ task  failed 12-31 15:31: claude ended with no answer · 2 changed",
+        ),
+        (is("task", "open", None), "□ task · 2 changed"),
+    ];
+    for (role, header) in said {
+        assert_eq!(header_of(changed(role)), header);
+    }
+}
+
+#[test]
+fn code_among_the_notes_says_its_file_and_its_first_line() {
+    let now = WireBlock {
+        kind: "function_item".to_string(),
+        first_line: "fn now(&self) -> SystemTime {".to_string(),
+        ..with(block(1, "fn now(&self) -> SystemTime {\n"), role("code"))
+    };
+    let file = now.file.clone();
+    let lost = WireBlock {
+        number: 2,
+        state: "lost".to_string(),
+        ..now.clone()
+    };
+    let whole = WireBlock {
+        number: 3,
+        kind: "file".to_string(),
+        ..now.clone()
+    };
+    let now_text = format!("code  {file}  fn now(&self) -> SystemTime {{");
+
+    assert_eq!(
+        headers(&view_of(vec![now, lost, whole])),
+        [
+            now_text.clone(),
+            format!("{now_text}  lost"),
+            format!("code  {file}")
+        ]
+    );
 }
 
 #[test]

@@ -1,12 +1,14 @@
 # One buffer of blocks for work with agents
 
-2026-12-31. Status: **approved.** Steps 1 to 5 are built: `../plans/2026-12-31-roles-of-blocks.md`,
+2026-12-31. Status: **approved.** Steps 1 to 6 are built: `../plans/2026-12-31-roles-of-blocks.md`,
 `../plans/2026-12-31-blocks-in-the-notes.md`, `../plans/2026-12-31-the-run-of-a-block.md`,
-`../plans/2027-01-01-the-star.md` and `../plans/2027-01-01-follow-ups.md`. This replaces two earlier designs
+`../plans/2027-01-01-the-star.md`, `../plans/2027-01-01-follow-ups.md` and `../plans/2027-01-01-what-a-task-changed.md`. This
+replaces two earlier designs
 for the notes, one with hidden marks and one with cards on lines of text. Decided by the person who uses the editor: blocks as
 in the code buffer, all text editable, nothing special in the text, one buffer for work with agents beside the code buffer,
 built on the code that is there. The two buffers may be one some day, as in the language Eve, where prose, live code and
 results are one document.
+
 
 
 

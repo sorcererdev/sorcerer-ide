@@ -6,10 +6,10 @@ use std::time::SystemTime;
 
 use crate::agents::{ConversationId, ProgramEnd, StopHow, ToolCalled, WhyFailed};
 use crate::documents::BlockNumber;
-use crate::workspace::SessionNumber;
+use crate::workspace::{EventsAnnounced, SessionNumber};
 
 use super::refusal::TasksRefusal;
-use super::task::{Noted, State, Task, TaskNumber, Why};
+use super::task::{Changes, Noted, State, Task, TaskNumber, Why};
 
 /// How many tasks may be at work at one time.
 pub const MOST_AT_ONCE: usize = 4;
@@ -39,6 +39,8 @@ pub struct HeldTasks<Program> {
     tasks: BTreeMap<TaskNumber, Held<Program>>,
     last_number: u64,
     takes: Takes,
+    /// How many events were followed, by all who follow them.
+    followed: EventsAnnounced,
 }
 
 /// Whether new tasks are taken.
@@ -63,6 +65,8 @@ struct Held<Program> {
     /// `None` until it was started.
     program: Option<Program>,
     stop: Option<Stop>,
+    /// How many events were announced when its end was first to be written: what its agent did is among those.
+    before_its_end: Option<EventsAnnounced>,
 }
 
 /// That a task was told to stop.
@@ -82,6 +86,7 @@ impl<Program> Default for HeldTasks<Program> {
             tasks: BTreeMap::new(),
             last_number: 0,
             takes: Takes::Tasks,
+            followed: EventsAnnounced::default(),
         }
     }
 }
@@ -104,6 +109,7 @@ impl<Program: Clone> HeldTasks<Program> {
             task: task(number),
             program: None,
             stop: None,
+            before_its_end: None,
         };
         self.tasks.insert(number, held);
         Ok(number)
@@ -234,7 +240,8 @@ impl<Program: Clone> HeldTasks<Program> {
     }
 
     /// The task, if it is over and its end is still to be written in its block. That is so once: whoever gets it here writes
-    /// it. One whose conversation is gone is in no list from then on, as another comes in its place.
+    /// it. It waits until all that was announced before its end was followed. One whose conversation is gone is in no list from
+    /// then on, as another comes in its place.
     pub fn take_the_end(&mut self, number: TaskNumber) -> Option<Task> {
         let held = self.tasks.get_mut(&number)?;
         let Noted::In(block) = held.task.noted else {
@@ -246,8 +253,29 @@ impl<Program: Clone> HeldTasks<Program> {
         if held.is_to_begin_anew() {
             return self.tasks.remove(&number).map(|held| held.task);
         }
+        if !held.ended_before(self.followed) {
+            return None;
+        }
         held.task.noted = Noted::Written(block);
         Some(held.task.clone())
+    }
+
+    /// The first `up_to` events were followed. A task whose end waited for that says so from then on, which is news.
+    pub fn were_followed(&mut self, up_to: EventsAnnounced) {
+        self.followed = self.followed.max(up_to);
+        let followed = self.followed;
+        let ended = self.tasks.values_mut();
+        for held in ended.filter(|held| held.ended_before(followed)) {
+            held.task.changes = Changes::AllFollowed;
+        }
+    }
+
+    /// Each task that is over ended before the events that come after `announced`, where that was not noted yet.
+    pub fn note_the_ends(&mut self, announced: EventsAnnounced) {
+        let over = self.tasks.values_mut();
+        for held in over.filter(|held| held.task.state.is_over()) {
+            held.before_its_end.get_or_insert(announced);
+        }
     }
 
     /// The tasks whose program was started, the oldest first.
@@ -311,6 +339,11 @@ impl<Program: Clone> Held<Program> {
     fn is_to_begin_anew(&self) -> bool {
         let refused = State::Failed(Why::TheProgram(WhyFailed::NotTakenUp));
         self.task.state == refused && matches!(self.task.noted, Noted::In(_))
+    }
+
+    /// Whether it ended, and all that was announced before that is among the first `followed` events.
+    fn ended_before(&self, followed: EventsAnnounced) -> bool {
+        self.before_its_end.is_some_and(|before| before <= followed)
     }
 }
 

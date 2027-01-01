@@ -3,6 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::kernel::hash::Hash;
+
+use crate::kernel::node_id::NodeId;
 use crate::workspace::{Definition, FilePath, LastChange};
 
 use super::agent::{AgentNow, AgentSeen};
@@ -35,6 +37,8 @@ pub struct Group {
 pub struct Row {
     pub file: FilePath,
     pub what: RowIs,
+    /// The node of the definition, in the text that the review has followed.
+    pub node: Option<NodeId>,
     /// The first and the last line of the definition or of the file, or from the first hunk to the last, counted from 1.
     pub lines: (usize, usize),
     /// The agents that did it.
@@ -121,6 +125,7 @@ impl Row {
         Row {
             file: file.clone(),
             what: RowIs::NewFile,
+            node: None,
             lines: (1, now.count_of_lines().max(1)),
             by: by_the_hunks.chain([agent]).collect(),
             seen: Seen::of_the_whole("new file", &Seen::of(&hunks).0.to_string()),
@@ -143,6 +148,7 @@ impl Row {
         Row {
             file: deleted.file.clone(),
             what: RowIs::DeletedFile,
+            node: None,
             lines: (1, count.max(1)),
             by,
             seen: Seen::of_the_whole("deleted file", &text.version().to_string()),
@@ -158,6 +164,7 @@ impl Row {
             what: RowIs::Renamed {
                 from: renamed.from.clone(),
             },
+            node: None,
             lines: (1, count.max(1)),
             by: renamed.by.clone(),
             seen: Seen::of_the_whole("renamed file", renamed.from.as_str()),
@@ -179,6 +186,7 @@ impl Row {
         Row {
             file: file.clone(),
             what,
+            node: definition.map(|definition| definition.node),
             lines,
             by: hunks.iter().flat_map(|hunk| &hunk.by).copied().collect(),
             seen: Seen::of(&hunks),

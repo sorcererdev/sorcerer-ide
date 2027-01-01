@@ -1,9 +1,12 @@
 //! Going over to the other pane: what a view leaves to the other one, and what the notes do as they come and go.
 
+use sorcerer_ide::protocol::messages::WireBlock;
+
 use crate::actions::action::{Action, PaneAction};
 use crate::buffers::{Buffer, HandedOver};
 use crate::exchange::InLine;
 use crate::opening::Opening;
+use crate::role_header::is_code;
 use crate::view::View;
 
 impl View {
@@ -82,13 +85,14 @@ impl View {
     }
 
     /// The person leaves the notes. They are saved where there is something to save and a core to save it, and only a refusal
-    /// of that is said: no key has asked for it.
+    /// of that is said: no key has asked for it. Code that they show is not saved with them, as only the save key does that.
     pub(crate) fn save_the_notes(&mut self) {
         self.is_left = true;
-        let is_unsaved = self.blocks().iter().any(|block| block.unsaved);
         // What is on its way to the core is not marked as unsaved yet.
-        if self.has_opened() && (is_unsaved || !self.exchange.is_settled()) {
-            self.run(Action::Save);
+        let may_be_unsaved =
+            self.blocks().iter().any(may_hold_an_unsaved_note) || !self.exchange.is_settled();
+        if self.has_opened() && may_be_unsaved {
+            self.run(Action::SaveNotes);
         }
     }
 
@@ -96,4 +100,12 @@ impl View {
     pub(crate) fn have_the_person_back(&mut self) {
         self.is_left = false;
     }
+}
+
+/// Whether `block` is an unsaved note, or has blocks folded away under it: the view is not told whether one of those is
+/// unsaved, and the core saves only what is.
+fn may_hold_an_unsaved_note(block: &WireBlock) -> bool {
+    let role = block.role.as_deref();
+    let is_a_note = !role.is_some_and(is_code);
+    (block.unsaved && is_a_note) || role.is_some_and(|role| role.folded)
 }

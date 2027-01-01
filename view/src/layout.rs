@@ -18,7 +18,7 @@ use crate::frame::{Row, Run};
 use crate::input::Colored;
 use crate::local_time::LocalTime;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
-use crate::role_header::{is_at_work, role_text};
+use crate::role_header::{is_at_work, is_code, role_text};
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
 use crate::selections::position::Position;
@@ -629,19 +629,37 @@ fn fit(spans: &[Span], text: &str) -> bool {
 
 /// `src/platform/adapters/fixed_clock.rs  lines 1-38`, then `  unsaved` when it is, and why the text is not
 /// that of the file, such as `  lost` or `  unreadable: <reason>`, when it is not. After that comes its label. A block with a
-/// role has that in place of its file and lines (see `role_text`), and one that is folded ends with `  ▸`.
+/// role has that in place of its file and lines (see `role_text`, and `code_text` for code), and one that is folded ends
+/// with `  ▸`.
 fn header_text(block: &WireBlock, time: LocalTime) -> String {
     let unsaved = if block.unsaved { "  unsaved" } else { "" };
+    let shows_its_label = block.role.as_ref().is_some_and(|role| is_code(role));
     let out_of_date = why_out_of_date(block).map_or_else(String::new, |why| {
-        format!("  {}{}", why.header_text(), label_text(block))
+        let label = if shows_its_label {
+            String::new()
+        } else {
+            label_text(block)
+        };
+        format!("  {}{label}", why.header_text())
     });
     let what = match &block.role {
+        Some(role) if is_code(role) => code_text(block),
         Some(role) => role_text(role, time),
         None => format!("{}  lines {}-{}", block.file, block.lines.0, block.lines.1),
     };
     let is_folded = block.role.as_ref().is_some_and(|role| role.folded);
     let folded = if is_folded { FOLDED } else { "" };
     format!("{what}{unsaved}{out_of_date}{folded}")
+}
+
+/// What code among the notes is: `code  src/clock.rs  fn now(&self) -> SystemTime {`, and `code  src/clock.rs` for a whole
+/// file.
+fn code_text(block: &WireBlock) -> String {
+    if block.kind == WHOLE_FILE {
+        format!("code  {}", block.file)
+    } else {
+        format!("code  {}  {}", block.file, block.first_line)
+    }
 }
 
 /// What a header tells a block by that may have no text to tell it by: two spaces, its kind and its first line,

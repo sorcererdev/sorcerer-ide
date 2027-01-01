@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use sorcerer_ide::documents::commands::follow_changes::follow_changes as documents_follow;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
 use sorcerer_ide::documents::commands::restore_documents::restore_documents;
 use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
@@ -15,10 +16,14 @@ use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::notes::NotesRefusal;
 use sorcerer_ide::notes::commands::open_blocks::open_blocks;
 use sorcerer_ide::notes::main::Notes;
+use sorcerer_ide::review::commands::follow_changes::follow_changes as review_follows;
+use sorcerer_ide::review::main::Review;
+use sorcerer_ide::tasks::commands::changes_were_followed::changes_were_followed;
 use sorcerer_ide::workspace::Author;
 use sorcerer_ide::workspace::main::Workspace;
 
 use super::document_core::Core;
+use super::review_over::review_over;
 use super::task_core::TaskCore;
 
 /// The file that the notes of an older core are in.
@@ -26,6 +31,7 @@ pub const OLD_NOTES: &str = ".sorcerer-ide/notes.md";
 
 pub struct BlocksCore {
     pub tasks: TaskCore,
+    pub review: Arc<Review>,
     pub notes: Notes,
 }
 
@@ -95,12 +101,18 @@ impl BlocksCore {
 
     pub fn over(core: Core) -> BlocksCore {
         let tasks = TaskCore::over(core);
+        let review = review_over(&tasks.core.workspace, &tasks.agents, &tasks.core.documents);
         let notes = Notes::over(
             Arc::clone(&tasks.core.workspace),
             Arc::clone(&tasks.core.documents),
             Arc::clone(&tasks.tasks),
+            Arc::clone(&review),
         );
-        BlocksCore { tasks, notes }
+        BlocksCore {
+            tasks,
+            review,
+            notes,
+        }
     }
 
     pub fn opens(&self) {
@@ -109,8 +121,17 @@ impl BlocksCore {
 
     pub fn try_to_open(&self) -> Result<(), NotesRefusal> {
         let opened = open_blocks(&self.notes);
-        self.tasks.core.follow();
+        self.follows();
         opened
+    }
+
+    /// The documents and the review follow all that was announced, and the tasks are told so, as in the core that serves.
+    pub fn follows(&self) {
+        let events = self.tasks.core.announced.take();
+        documents_follow(self.documents(), &events);
+        review_follows(&self.review, &events);
+        let up_to = self.tasks.core.announced.taken_up_to();
+        changes_were_followed(&self.tasks.tasks, up_to);
     }
 
     pub fn documents(&self) -> &Documents {

@@ -113,6 +113,7 @@ fn asked_and_answered(mark: Mark, asked: &str, belongs: &[&str]) -> Vec<OldBlock
             state,
             place,
             begins: Begins::Anew,
+            changed: 0,
         }),
         depth: 0,
     };

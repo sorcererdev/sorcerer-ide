@@ -162,6 +162,11 @@ static REGISTRY: &[Entry] = &[
         "Writes every file with unsaved edits to the disk, and says what became of each.",
     ),
     entry(
+        "save_notes",
+        "",
+        "Writes what is unsaved of the notes to the disk, and no code that they show.",
+    ),
+    entry(
         "prompt_accept",
         "",
         "Runs the line in the prompt, or takes the chosen row of the list.",

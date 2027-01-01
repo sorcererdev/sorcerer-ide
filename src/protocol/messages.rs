@@ -87,6 +87,9 @@ pub enum Request {
     Redo { document: String },
     /// Write each file of a document that has unsaved edits to the disk.
     SaveDocument { document: String },
+    /// Write what is unsaved of the notes to the disk, and no source file whose code they show. It is answered with
+    /// `DocumentSaved`. Read as JSON: `{"ask":"save_notes"}`.
+    SaveNotes,
     /// Look at every file the core holds, as the disk may have changed. It is answered at once, and what
     /// the looks find is pushed to every client that watches. Read as JSON: `{"ask":"look_at_the_disk"}`.
     LookAtTheDisk,
@@ -605,6 +608,13 @@ pub struct WireRole {
     /// Left out where it was asked at no code, and for a kind that is not asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<WirePlaceAsked>,
+    /// How many definitions and files its agent had changed when it ended. Left out where that is none.
+    #[serde(default, skip_serializing_if = "is_none_changed")]
+    pub changed: usize,
+}
+
+fn is_none_changed(changed: &usize) -> bool {
+    *changed == 0
 }
 
 /// Where in the code something was asked, as the file was then: `{"file":"src/a.rs","lines":[35,37]}`.

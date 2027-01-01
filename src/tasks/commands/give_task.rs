@@ -17,7 +17,7 @@ use crate::tasks::internals::domain::held_tasks::ToolsAtTheEnd;
 use crate::tasks::internals::domain::instruction::{GivenAt, Instruction};
 use crate::tasks::internals::domain::refusal::TasksRefusal;
 use crate::tasks::internals::domain::shared_tasks::SharedTasks;
-use crate::tasks::internals::domain::task::{Noted, State, Task, TaskNumber};
+use crate::tasks::internals::domain::task::{Changes, Noted, State, Task, TaskNumber};
 use crate::tasks::main::Tasks;
 use crate::workspace::SessionNumber;
 
@@ -135,6 +135,7 @@ impl<'a> Slot<'a> {
             words: String::new(),
             session: None,
             noted: Noted::No,
+            changes: Changes::NotKnownYet,
             ended_at: None,
             conversation: None,
         };
