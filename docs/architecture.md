@@ -821,8 +821,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   - **`show_code_under`** shows nodes as blocks of code under a block, and folds that block. It is no step, as it is part of what
     an agent did. A block that shows exactly those lines already, as an earlier task changed them too, goes there with all that is
     under it, unless the cursor of a window is in it. Where a block shows a part of the lines or more than them, that one
-    stays and nothing is added. The block stays open while a cursor is in what was under it before, and so does one
-    under which nothing came.
+    stays and nothing is added. The block is not folded where anything but code was under it before, as no note of a person
+    goes out of sight, nor while a cursor is in what was there, nor where nothing came.
+
   - A block that takes the place of others by `add_block` has the role of the first of them that has one, and each part of a
     divided block has the role of the whole.
 - **What is told waits in one line.** More than one thread changes the documents: one follows the
@@ -1193,10 +1194,13 @@ section 1 of [Work with agents](superpowers/specs/2026-12-29-work-with-agents-de
 - **A reject of such a row acts at once and is no step of the history.** It deletes the file, makes it again
   (`bring_file_back`, which takes a text that does not parse) or renames it back, with the review's lock free, as those
   parse. A refusal, as when the old path is taken, is told, and the row stays.
-- **What one agent changed** (`changed_by`) is worked out from the same rows: how many of them have a hunk of that session,
-  and the code to show for each. That is the node of the definition, or the whole of a new file. A change outside of every
-  definition, such as a new `use`, is counted. It shows the whole file only where the agent changed no definition in it, and
-  nothing is shown of a deleted file.
+- **What one agent changed** (`changed_by`) is how many definitions and files have a change of that session that is to review,
+  and the code to show for each. That is the node of the definition, or the whole of a new file. Two new functions side by side
+  are one hunk, and so one row of the panel, but here each counts and each is shown: every line of a hunk is looked for by
+  itself, and what is in another definition found goes with that one. A change outside of every definition, such as a new `use`,
+  is counted. It shows the whole file only where the agent changed no definition in it, and nothing is shown of a deleted file.
+  Only files with a hunk of that session are parsed.
+
 - **What is to review is kept between two runs of the core**, in `sorcerer-ide/review.json` in the Git folder: the
   number of the run, the agents, and for each path the hunks and marks, and the files deleted there. Hunks are lines of
   one text, so that text is kept beside it, as `review.<its version>.text`. It is written before the JSON names it, and
@@ -1353,9 +1357,11 @@ The rules behind it are in [the design](superpowers/specs/2026-12-31-buffer-of-b
   it tells the windows of the tasks (`tell_the_ends`), and so does an undo and a redo in the notes.
 - **What a task changed is code under its answer.** As the end is written, `review` is asked once what the session of the task
   changed (`changed_by`). The number goes on the block of the task, also where it failed or was stopped, and stays as it is
-  when a person reviews the code. The code is shown folded away, under the answer or else under the task itself
-  (`show_code_under`). A later task that changed the same lines has that block under its own answer then, so no code is
-  there twice. No change is missed, as the end is written only after all events before it were followed (`take_the_end`).
+  when a person reviews the code. The code is shown under the answer, folded away, or else under the task itself
+  (`show_code_under`): the first 20 pieces of it, as the number has them all. A later task that changed the same lines has that
+  block under its own answer then, so no code is there twice. No change is missed, as the end is written only after all events
+  before it were followed (`take_the_end`). The thread that follows them looks for such an end once more as the core stops.
+
 
 - **One lock**, which the feature takes before all others, keeps two of these from running at once. It guards no value: all
   there is to know is in the document and in the list of `tasks`.

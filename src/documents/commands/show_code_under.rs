@@ -42,7 +42,8 @@ pub struct CodeToShow {
 ///    - Where a block of code has those very lines, as an earlier task changed them too, it goes there with all that is under
 ///      it. It stays where it is while the cursor of a window is in one of those, or may be.
 ///    - Where a block shows more than those lines, or a part of them, it stays as it is and nothing is added for them.
-/// 3. Fold `under`, where something came there. It stays open while the cursor of a window is in what was under it before.
+/// 3. Fold `under`, where something came there. It stays as it was where anything but code was under it before, as no text
+///    of a person goes out of sight, and while the cursor of a window is in what was there.
 ///
 /// It is no step of the history, as no person did it: the next `undo` is about what they typed. One `BlocksChanged` is put in
 /// line, or none where nothing came there. What cannot be shown, as its file or its node is gone by now, is left out and not
@@ -115,7 +116,11 @@ fn with_the_code(
             outcome: (),
         });
     }
-    let folded = if people.are_in_none_of(&before[1..]) {
+    let was_under_it = &before[1..];
+    let was_all_code = was_under_it
+        .iter()
+        .all(|number| held.block(*number).is_ok_and(is_code));
+    let folded = if was_all_code && people.are_in_none_of(was_under_it) {
         with_code.with_fold(under, Fold::Folded)
     } else {
         with_code
@@ -170,6 +175,9 @@ fn with_one(
 
 /// Whether `block` is code and has the lines `opened` and no other.
 fn is_this_code(block: &Block, opened: &LinesOpened) -> bool {
-    let is_code = block.role().is_some_and(|role| role.kind == RoleKind::Code);
-    is_code && block.bytes_at(opened.text.version).as_ref() == Some(&opened.lines.bytes)
+    is_code(block) && block.bytes_at(opened.text.version).as_ref() == Some(&opened.lines.bytes)
+}
+
+fn is_code(block: &Block) -> bool {
+    block.role().is_some_and(|role| role.kind == RoleKind::Code)
 }

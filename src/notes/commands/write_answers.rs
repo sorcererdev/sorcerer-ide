@@ -9,8 +9,8 @@ use crate::documents::commands::show_code_under::{
 };
 use crate::documents::queries::every_block::every_block;
 use crate::documents::{
-    Asking, AskingState, BlockListed, BlockNumber, DocumentsRefusal, Place, Role, RoleKind,
-    ShownOrAway,
+    Asking, AskingState, BlockListed, BlockNumber, DocumentsRefusal, MOST_BLOCKS_IN_A_CALL, Place,
+    Role, RoleKind, ShownOrAway,
 };
 use crate::notes::commands::give_block::give_anew;
 use crate::notes::commands::open_blocks::{list_now, make_file};
@@ -40,7 +40,7 @@ use std::time::SystemTime;
 /// What its agent changed is counted on the block, also where it failed or was stopped, and is shown as blocks of code under
 /// the answer, or under the block itself where there is none. They are folded away there (see `show_code_under`). So that no
 /// change is missed, the end is written once all that came before it was followed: nobody waits for that, and it is news of
-/// the task (see `take_the_end`).
+/// the task (see `take_the_end`). Of more than 20 pieces of code the first 20 are shown, and the count has them all.
 ///
 /// A question that was taken out keeps its end waiting until an undo shows it. Once a save has forgotten it there is nowhere
 /// to write, and the answer is with the task. Each end is written once, whoever calls this at the same time.
@@ -178,14 +178,15 @@ fn show_the_code(
     under: BlockNumber,
     code: Vec<CodeChanged>,
 ) -> Result<(), NotesRefusal> {
-    let code = code.into_iter().map(|code| CodeToShow {
+    let first = code.into_iter().take(MOST_BLOCKS_IN_A_CALL);
+    let to_show = first.map(|code| CodeToShow {
         file: code.file,
         node: code.node.map(HeldNode::of),
     });
     let request = ShowCodeUnderRequest {
         document: notes_document()?,
         under,
-        code: code.collect(),
+        code: to_show.collect(),
     };
     Ok(show_code_under(&notes.documents, &request)?)
 }

@@ -211,6 +211,29 @@ fn a_cursor_in_the_block_itself_or_elsewhere_keeps_no_fold_open() {
     }
 }
 
+/// A task without an answer has the code under itself, and the person may have notes there.
+#[test]
+fn a_note_that_was_under_the_block_stays_in_sight() {
+    let notes = notes("a(b) c");
+
+    shows_under(&notes, 'a', &[FN_NOW]);
+
+    assert_eq!(in_sight(&notes), [1, 2, 4, 3]);
+    assert_eq!(fold_of(&notes, 'a'), Fold::Open);
+}
+
+#[test]
+fn a_block_with_code_alone_is_folded_again_as_more_comes() {
+    let notes = notes("a b");
+    shows_under(&notes, 'a', &[FN_NOW]);
+    notes.folds('a', Fold::Open).unwrap();
+
+    shows_under(&notes, 'a', &[FN_AT]);
+
+    assert_eq!(all(&notes).len(), 4);
+    assert_eq!(in_sight(&notes), [1, 2]);
+}
+
 /// A file or an `impl` around the `fn` of an earlier task takes nothing away, and no line is shown twice.
 #[test]
 fn one_around_the_code_of_an_earlier_task_is_not_shown() {

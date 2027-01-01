@@ -207,6 +207,28 @@ fn what_a_failed_or_a_stopped_task_changed_is_there_too() {
     }
 }
 
+/// One more than are shown.
+#[test]
+fn of_very_much_code_the_first_20_are_shown_and_all_is_counted() {
+    let (core, session) = at_work();
+    let workspace = &core.tasks.core.workspace;
+    for number in 10..31 {
+        let request = CreateFileRequest {
+            file: file(&format!("src/new_{number}.rs")),
+            text: "fn new() {}\n".to_string(),
+            author: Author::Session(session),
+        };
+        create_file(workspace, &request).unwrap();
+    }
+
+    says_and_ends(&core, 0, "I did it.");
+    is_written(&core);
+
+    assert_eq!(changed(&core, 1), 21);
+    let code = all(&core).into_iter().filter(|it| it.ends_with("code"));
+    assert_eq!(code.count(), 20);
+}
+
 /// Given again it has changed nothing yet, and what it changed the first time stays under it.
 #[test]
 fn a_task_that_is_given_again_begins_its_count_anew() {

@@ -344,6 +344,8 @@ fn pass_events_on(ways_in: &WaysIn) {
             keep_what_a_look_found_saved(ways_in);
         }
     }
+    // The thread that tells of the tasks may have ended before the last changes were followed.
+    going_on_after_a_panic(|| tell_the_ends(&ways_in.protocol), tasks_not_told_text);
 }
 
 /// Has the documents and the windows follow `event`. A panic in that leaves some of them without the

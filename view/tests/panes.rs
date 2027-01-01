@@ -470,6 +470,22 @@ fn the_notes_are_saved_as_their_pane_is_left() {
     assert_eq!(two.core.disk.read(FIRST_NOTE).as_deref(), Some("a"));
 }
 
+/// Nothing in sight is unsaved then.
+#[test]
+fn a_note_that_is_folded_away_is_saved_too_as_the_pane_is_left() {
+    let mut two = side_by_side("one\n");
+    two.press("ctrl-l space o t w o escape alt-l");
+    let note = two.view(Buffer::Notes).blocks()[1].file.clone();
+    two.press("g g tab");
+    assert_eq!(two.view(Buffer::Notes).blocks().len(), 1, "folded away");
+    assert_ne!(two.core.disk.read(&note).as_deref(), Some("two"));
+
+    two.press("ctrl-h");
+
+    let saved = two.core.disk.read(&note).unwrap();
+    assert_eq!(saved.trim_end(), "two");
+}
+
 /// Shows all of version A, which an agent has changed and nobody saved, under the first note.
 fn with_unsaved_code_in_the_notes() -> TwoBuffers {
     let mut two = side_by_side("a wish\n");

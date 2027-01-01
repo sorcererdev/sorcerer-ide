@@ -239,12 +239,14 @@ window reads the list of the tasks: one at no code has the empty file and the li
 id = "what-a-task-changed-is-under-its-answer"
 text = """
 As `write_answers` writes the end of a task, it asks `review` once what its session changed (`changed_by`), keeps the number on
-the block (`Asking::changed`) and shows the code under the answer, or under the task where there is none (`show_code_under`). An
+the block (`Asking::changed`) and shows the code under the answer, or under the task where there is none (`show_code_under`): 20
+pieces at most, and the number has them all. An
 end is given only once all events announced before it were followed (`note_the_ends`, `changes_were_followed`, `take_the_end`):
 code that writes one sooner, that waits for it or that asks again and again is a finding. `changes_were_followed` is called
 after the events of a turn went through `follow_changes` of `review`, and never before. `show_code_under` is no step of the
-history. It moves no block that the cursor of a window is in, folds nothing over a cursor, and takes no shown block away:
-code that does one of these is a finding. Leaving the notes saves the notes (`save_notes`), and no source file with them. In the
+history. It moves no block that the cursor of a window is in, folds nothing over a cursor or over a block that is not code, and
+takes no shown block away: code that does one of these is a finding. Leaving the notes saves the notes (`save_notes`), those
+that are folded away too, and no source file with them. In the
 text a new file is accepted or rejected only where blocks show all of it, and a reject, which deletes it, asks first."""
 
 [[rule]]

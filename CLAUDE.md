@@ -136,10 +136,11 @@ short form.
 
 - **What a task changed is code under its answer.** As `write_answers` writes the end of a task it asks `review` once what the
   session changed (`changed_by`), keeps the number on the block (`Asking::changed`) and shows the code folded under the answer, or
-  under the task where there is none (`show_code_under`). That is no step. It moves no block that a cursor is in and folds
-  nothing over a cursor; a later task that changed the same lines has their block. The end is given only once all events
-  announced before it were followed (`note_the_ends`, `changes_were_followed`, `take_the_end`), and nobody waits for that.
-  Leaving the notes saves the notes alone (`save_notes`), and no code that they show.
+  under the task where there is none (`show_code_under`), 20 pieces at most. That is no step. It moves no block that a cursor is in
+  and folds nothing over a cursor or a note; a later task that changed the same lines has their block. The end is given only once
+  all events announced before it were followed (`note_the_ends`, `changes_were_followed`, `take_the_end`), and nobody waits for that.
+  Leaving the notes saves the notes alone (`save_notes`), those folded away too, and no code that they show.
+
 
 - **What is made on an exchange goes on from it, in a copy.** A question or a task that is made on a question, a task or an
   answer says so on its block (`Begins::FromAbove`). Given, it goes on from the nearest one above it that is as deep, under the

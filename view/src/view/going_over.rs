@@ -88,13 +88,10 @@ impl View {
     /// of that is said: no key has asked for it. Code that they show is not saved with them, as only the save key does that.
     pub(crate) fn save_the_notes(&mut self) {
         self.is_left = true;
-        let is_code = |block: &WireBlock| block.role.as_ref().is_some_and(|role| is_code(role));
-        let is_unsaved = self
-            .blocks()
-            .iter()
-            .any(|block| block.unsaved && !is_code(block));
         // What is on its way to the core is not marked as unsaved yet.
-        if self.has_opened() && (is_unsaved || !self.exchange.is_settled()) {
+        let may_be_unsaved =
+            self.blocks().iter().any(may_hold_an_unsaved_note) || !self.exchange.is_settled();
+        if self.has_opened() && may_be_unsaved {
             self.run(Action::SaveNotes);
         }
     }
@@ -103,4 +100,12 @@ impl View {
     pub(crate) fn have_the_person_back(&mut self) {
         self.is_left = false;
     }
+}
+
+/// Whether `block` is an unsaved note, or has blocks folded away under it: the view is not told whether one of those is
+/// unsaved, and the core saves only what is.
+fn may_hold_an_unsaved_note(block: &WireBlock) -> bool {
+    let role = block.role.as_deref();
+    let is_a_note = !role.is_some_and(is_code);
+    (block.unsaved && is_a_note) || role.is_some_and(|role| role.folded)
 }

@@ -143,6 +143,56 @@ fn a_change_in_no_definition_shows_the_whole_file_where_nothing_else_does() {
     assert_eq!(code(&core), [(NEW.to_string(), of_the_fn)]);
 }
 
+/// They are one hunk, as no reviewed line is between them.
+#[test]
+fn two_new_functions_side_by_side_are_2_and_both_are_shown() {
+    let core = ReviewCore::over(NEW, "fn a() {}\n\nfn z() {}\n");
+    core.replaces(
+        FIRST,
+        NEW,
+        "fn z()",
+        "/// The second.\nfn b() {}\n\nfn c() {\n\n    a();\n}\n\nfn z()",
+    );
+    let of_new = |line: &str| (NEW.to_string(), line.to_string());
+    assert_eq!(by_the_first(&core).count, 2);
+    assert_eq!(code(&core), [of_new("fn b() {}"), of_new("fn c() {")]);
+
+    core.replaces(FIRST, NEW, "fn a() {}", "fn a() { 1; }");
+    assert_eq!(by_the_first(&core).count, 3);
+    let shown = code(&core);
+    assert_eq!(shown.len(), 3);
+    assert_eq!(shown[0], of_new("fn a() { 1; }"));
+}
+
+#[test]
+fn a_new_impl_is_one_with_all_that_is_in_it() {
+    let core = ReviewCore::over(NEW, "struct A;\n");
+    let added = "struct A;\n\nimpl A {\n    fn b() {}\n\n    fn c() {}\n}\n";
+    core.replaces(FIRST, NEW, "struct A;\n", added);
+    assert_eq!(by_the_first(&core).count, 1);
+    assert_eq!(code(&core), [(NEW.to_string(), "impl A {".to_string())]);
+}
+
+#[test]
+fn two_new_functions_of_an_impl_are_shown_and_not_the_whole_of_it() {
+    let core = ReviewCore::over(NEW, "struct A;\n\nimpl A {\n    fn b() {}\n}\n");
+    core.replaces(
+        FIRST,
+        NEW,
+        "    fn b() {}\n",
+        "    fn b() {}\n\n    fn c() {}\n\n    fn d() {}\n",
+    );
+    let of_new = |line: &str| (NEW.to_string(), line.to_string());
+    assert_eq!(code(&core), [of_new("fn c() {}"), of_new("fn d() {}")]);
+}
+
+#[test]
+fn lines_taken_out_at_the_end_of_a_file_are_counted() {
+    let core = ReviewCore::over(NEW, "fn a() {}\n\n// The end.\n");
+    core.replaces(FIRST, NEW, "\n// The end.\n", "");
+    assert_eq!(by_the_first(&core).count, 1);
+}
+
 #[test]
 fn a_file_that_does_not_parse_is_shown_whole() {
     let core = over_version_a();

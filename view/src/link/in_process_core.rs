@@ -132,6 +132,8 @@ fn pass_events_on(parts: &InProcessParts) {
             keep_review(&parts.review);
         }
     }
+    // The thread that tells of the tasks may have ended before the last changes were followed.
+    tell_the_ends(&parts.protocol);
 }
 
 /// Settles each file that `events` changed or renamed, once.
