@@ -103,6 +103,13 @@ short form.
   step and is kept in the store. What is folded away is in no list and no text that a window is given, and `every_block` has it.
   What a person changes there is shown (`with_in_sight`), and an answer that comes opens nothing. The view draws the depth in
   one place (`inset_of`), and those blanks are no text.
+- **What was sent and what was answered stays as it is, and goes as one.** Nobody types in a question or a task that is at work or
+  done, nor in an answer (`may_be_typed_in`, `KeptAsItIs`); one that failed or was stopped can be changed again. An undo and a redo
+  pass over what was typed there before. `space x` on a question or its answer takes out both, with all that is under them and
+  the exchanges that go on from them (`goes_with`); a note beside them stays, and so does a follow-up at work. `space X` clears
+  the notes (`all_but_those_at_work`): an exchange at work stays, with what it is under. The view says the same from the role
+  alone (`is_kept_as_it_is`), so no key is sent to be refused, and the context `text` (`to_change`, `to_read`) lets the mapping
+  have `i` and its like begin a note below.
 - **Only a person reviews.** `review` keeps for each file its hunks: the lines that agents wrote and no person typed in
   or accepted, with the reviewed lines they stand for. Each change goes through them once, in order
   (`follow_changes`), by the rule of its author. An undo and the disk review nothing. The review's lock is taken before

@@ -1295,6 +1295,7 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::BlockOverlaps { .. } => "block_overlaps",
         DocumentsRefusal::NoSuchBlock { .. } => "no_such_block",
         DocumentsRefusal::BlockNotShown { .. } => "block_not_shown",
+        DocumentsRefusal::KeptAsItIs { .. } => "kept_as_it_is",
         DocumentsRefusal::OutsideTheBlock { .. } => "outside_the_block",
         DocumentsRefusal::NotReadYet { .. } => "not_read_yet",
         DocumentsRefusal::DefinitionChanged => "node_changed",

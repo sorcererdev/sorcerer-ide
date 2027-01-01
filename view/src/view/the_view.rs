@@ -339,6 +339,7 @@ impl View {
             self.ask_about_the_task_as_it_is_now();
             self.let_go_of_blocks_that_nobody_is_in();
             self.refresh_the_open_list();
+            self.say_what_the_cursor_is_in();
             let Some((next, key_target)) = self.next_in_line() else {
                 break;
             };
@@ -941,8 +942,8 @@ impl View {
     /// The cursor of the first selection, when its row is among those shown.
     fn cursor(&self) -> Option<Cursor> {
         let head = self.selections.first()?.head();
-        self.document
-            .cursor_at(head, self.settings_in_force().cursor)
+        let shape = self.shape_over_this_text(self.settings_in_force().cursor);
+        self.document.cursor_at(head, shape)
     }
 
     /// The document's text as lines, for the selections to move in.

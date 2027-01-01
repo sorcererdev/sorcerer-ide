@@ -77,6 +77,11 @@ impl BlocksCore {
 
     /// Types `text` at the beginning of block `number`.
     pub fn types(&self, number: u64, text: &str) {
+        self.try_to_type(number, text).unwrap();
+    }
+
+    /// The same where the core may refuse it.
+    pub fn try_to_type(&self, number: u64, text: &str) -> Result<(), DocumentsRefusal> {
         let blocks = self.blocks();
         let block = blocks.iter().find(|it| it.number.0 == number).unwrap();
         let request = TypeInBlocksRequest {
@@ -92,7 +97,7 @@ impl BlocksCore {
             group: InGroup::New,
             author: Author::Person,
         };
-        type_in_blocks(self.documents(), &request).unwrap();
+        type_in_blocks(self.documents(), &request).map(|_| ())
     }
 
     pub fn takes_out(&self, number: u64) {

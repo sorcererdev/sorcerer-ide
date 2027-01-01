@@ -1,7 +1,7 @@
 //! The context: the named values the conditions of a mapping's layers test.
 
 use crate::buffers::Buffer;
-use crate::keys::built_in::{BUFFER, NO_PANEL, PANEL, editor_contexts};
+use crate::keys::built_in::{BUFFER, NO_PANEL, PANEL, TEXT, TO_CHANGE, TO_READ, editor_contexts};
 use crate::keys::mapping::{DeclaredContext, Mapping};
 use crate::prompt::Prompt;
 use crate::question::Question;
@@ -101,6 +101,12 @@ impl Context {
     /// This context with `buffer` at the name of `buffer`: `notes` in the view of the notes, for as long as there is one.
     pub(crate) fn with_the_buffer(&self, buffer: Buffer) -> Context {
         self.with_the_editors(&[(BUFFER, buffer.name())])
+    }
+
+    /// This context with `text` at `to_read` where the cursor is in a text that `is_kept` as it is, and else at `to_change`.
+    pub(crate) fn with_the_text(&self, is_kept: bool) -> Context {
+        let value = if is_kept { TO_READ } else { TO_CHANGE };
+        self.with_the_editors(&[(TEXT, value)])
     }
 
     /// Whether a panel is open, over the document or beside it.

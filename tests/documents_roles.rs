@@ -319,13 +319,13 @@ fn a_note_becomes_a_question_and_then_is_done() {
 #[test]
 fn another_role_is_no_step() {
     let core = with_a_note_and_a_question();
-    let done = a_question(done());
+    let [_, _, _, failed] = each_state().map(a_question);
     core.type_in(2, 0..0, "And ");
 
-    set(&core, 2, done.clone());
+    set(&core, 2, failed.clone());
     core.undo();
     assert_eq!(core.shows()[1].1, "what draws the stars?\n");
-    assert_eq!(role_of(&core, 2), Some(done));
+    assert_eq!(role_of(&core, 2), Some(failed));
 
     set(&core, 2, a_question(AskingState::Open));
     core.redo();

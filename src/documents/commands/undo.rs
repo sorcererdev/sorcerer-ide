@@ -155,6 +155,9 @@ fn taken_back(documents: &Documents, document: &Document, turn: Turn) -> Result<
             refusal: way.nothing_left(),
         });
     };
+    if document.keeps_what_was_done_in(newest) {
+        return pass_over_the_newest(documents, document.clone(), turn);
+    }
     let request = TakeBackRequest {
         edits: newest
             .changes
@@ -193,6 +196,15 @@ fn go_on_over_nothing(documents: &Documents, turning: Turning) -> Result<Turning
         return Ok(turning);
     }
     let Turning { turn, before, .. } = turning;
+    pass_over_the_newest(documents, before, turn)
+}
+
+/// The turn of the group that comes next after the newest of `before`.
+fn pass_over_the_newest(
+    documents: &Documents,
+    before: Document,
+    turn: Turn,
+) -> Result<Turning, Refused> {
     let way = turn.way;
     let without_it = before
         .clone()

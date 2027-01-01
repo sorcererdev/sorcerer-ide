@@ -188,6 +188,7 @@ fn blocks_by_file(
 ) -> Result<BTreeMap<FilePath, Vec<BlockNumber>>, DocumentsRefusal> {
     let mut by_file: BTreeMap<FilePath, Vec<BlockNumber>> = BTreeMap::new();
     for edit in edits {
+        document.may_be_typed_in(edit.block)?;
         let file = document.block_or_one_that_went(edit.block)?.file();
         by_file.entry(file.clone()).or_default().push(edit.block);
     }

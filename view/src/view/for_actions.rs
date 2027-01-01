@@ -26,6 +26,9 @@ use crate::waiting::Waiting;
 /// Shown where somebody removed the block with the cursor while keys that edit it waited for the core.
 const KEYS_WERE_LET_GO: &str = "the block is gone, and so are the keys typed after that";
 
+/// Shown when all is to be taken out and an agent is at work on some of it.
+const STAYS_WHILE_AT_WORK: &str = "what an agent is at work on stays";
+
 impl View {
     /// The prompt, while it is open.
     pub(crate) fn prompt(&self) -> Option<&Prompt> {
@@ -261,6 +264,10 @@ impl View {
         if self.is_where_nothing_is_typed(&planned) {
             return self.let_go_of_an_edit();
         }
+        if let Some(why) = self.why_it_stays_as_it_is(&planned) {
+            self.give_notice(why);
+            return Ran::GivesUp;
+        }
         if planned.are_too_long() {
             return self.give_up_a_text_too_long();
         }
@@ -463,7 +470,14 @@ impl View {
         if self.document.copy().listed().next().is_none() {
             return self.have_done_with_the_kept(&shown);
         }
-        self.exchange.ask_to_remove_all(shown);
+        let going = self.blocks_that_go_with_all();
+        if going.len() < shown.len() {
+            self.give_notice(STAYS_WHILE_AT_WORK.to_string());
+        }
+        if going.is_empty() {
+            return Ran::GivesUp;
+        }
+        self.exchange.ask_to_remove_all(going);
         Ran::Pauses
     }
 

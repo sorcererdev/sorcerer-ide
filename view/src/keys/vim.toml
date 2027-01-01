@@ -303,8 +303,8 @@ keys."escape" = "prompt_cancel"
 keys."backspace" = "prompt_delete_back"
 
 # In the notes. What begins something in the code goes there first. The keys for definitions do nothing here, and
-# nor does `space X`: one key does not take all of the notes out. But `space a` finds a definition for the notes, to have
-# it there beside what is thought and asked about it.
+# `space a` finds a definition for the notes, to have it there beside what is thought and asked about it. `space X` takes
+# all out but what an agent is at work on, and one `u` brings it back, so a visual mode is left.
 [[layer]]
 when = "buffer == notes and mode != insert and prompt == closed"
 keys."space p" = { do = "other_buffer", name = "back to the code" }
@@ -323,6 +323,8 @@ keys."space e" = { do = ["other_buffer", "tree"], name = "the files and their de
 keys."space n" = { do = ["other_buffer", "new_file"], name = "make a new file" }
 keys."space s p" = { do = ["other_buffer", "find_text"], name = "search: all files" }
 keys."space r" = { do = ["other_buffer", "review"], name = "review what agents changed" }
+keys."space x" = { do = "remove_from_document", name = "remove this, and its answer" }
+keys."space X" = { do = ["remove_all_from_document", "set mode normal"], name = "clear the notes" }
 
 # In notes with no block, what begins to type begins the first note. With a block there `first_note` cannot run, and these
 # are the keys of the layers above.
@@ -331,6 +333,16 @@ when = "buffer == notes and mode == normal and prompt == closed"
 keys."i" = { do = ["first_note", "set mode insert"], name = "write a note" }
 keys."a" = { do = ["first_note", "set mode insert"], name = "write a note" }
 keys."o" = { do = ["first_note", "set mode insert"], name = "write a note" }
+
+# In what was sent to an agent and in what it answered, which stay as they are: what begins to type begins a note below.
+[[layer]]
+when = "buffer == notes and text == to_read and mode == normal and waiting == nothing and prompt == closed"
+keys."i" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
+keys."a" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
+keys."I" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
+keys."A" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
+keys."o" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
+keys."O" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
 
 # The lists of definitions, of files and of lines, whose line is the prompt's: the keys above are their keys too.
 [[layer]]

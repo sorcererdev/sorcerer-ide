@@ -276,6 +276,7 @@ fn with_what_to_do(refusal: &DocumentsRefusal) -> String {
         | DocumentsRefusal::NothingToGoBackTo { .. }
         | DocumentsRefusal::NowhereToMove { .. }
         | DocumentsRefusal::NothingUnderIt { .. }
+        | DocumentsRefusal::KeptAsItIs { .. }
         | DocumentsRefusal::NotShownThere { .. } => refusal.text(),
     }
 }

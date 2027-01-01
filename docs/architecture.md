@@ -763,7 +763,11 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   which keeps all its bytes, and is divided once it is shown again. Nobody is told of an away block, and the store
   does not keep it. The removal is a step of the history, and the edits of the file may be unsaved (both below).
   The file stays held.
-- **`remove_all_blocks`** does the same to every shown block at once, the lost and the unreadable ones too. It is one
+- **An exchange goes as one.** Where the block of a `remove_block` is a question, a task or an answer, all of its exchange goes:
+  the question with all that is under it, and each exchange that goes on from it (`goes_with` in `domain/runs.rs`). A note that
+  stands beside them stays, and so does a follow-up that an agent is at work on.
+- **`remove_all_blocks`** does the same to every shown block at once, the lost and the unreadable ones too, but for a question or a
+  task that an agent is at work on, which stays with what it is under and what is under it (`all_but_those_at_work`). It is one
   change of the list, told of once, and one group of the history, so one undo shows them all again, each at its place.
   In a document with no shown block it does nothing. All that is said below of `remove_block`, its request, its push and
   what the view does after it, holds for this one. A block that is lost at the undo stays away, as any other.
@@ -888,6 +892,11 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   afterwards, wherever an agent has put text since: a key at a block's end lands before an agent's
   line there. Two blocks may touch, or be empty at one byte: the document keeps which is above, so
   each has the text typed in it.
+- **What was sent stays as it is.** An edit in a question or a task that is at work or done, or in an answer, is refused as
+  `kept_as_it_is` (`may_be_typed_in` in `domain/kept_as_it_is.rs`), all the edits of that request with it. One that failed or was
+  stopped can be changed, and given again. Code that is shown under an answer can be changed as any code. An undo does not change a
+  kept text either: where the newest group was typed in one, or made one, the turn passes over that group to the one below it
+  (`keeps_what_was_done_in`), and a redo does the same.
 - **A key from before a finding.** A finding moves edges and changes no text, so it has no change number.
   Findings have a number of their own, from 1 in each document. A block carries the last one that moved an
   edge in its file (0 before the first, and always for a block of a whole file), and an edit names it. Each block
@@ -1772,6 +1781,12 @@ for the view's tests); the core never names them.
   `code` or `notes`, and the mapping has a layer for the notes. They are saved as they are left, where something in them is
   unsaved (`save_notes`), and code that they show is not: only the save key saves that. Nothing waits for that save, and only
   a refusal of it is said.
+
+  **What was sent is to read.** The view tells from the role of a block whether its text is kept as it is
+  (`is_kept_as_it_is`), and asks the core for no edit there: the row ends, and the status row says why
+  (`view/kept_as_it_is.rs`). Before each key is looked up the context `text` is set to `to_read` or `to_change` by the block
+  that the cursor is in. The mapping has a layer for `to_read`, where `i`, `a`, `I`, `A`, `o` and `O` begin a note below the
+  exchange. A cursor that would be a block is hollow there (`CursorShape::Hollow`), which no mapping asks for.
 
 
   **The columns of the window are shared out in that one place** (`Buffers::share_the_columns`). The window tells how many

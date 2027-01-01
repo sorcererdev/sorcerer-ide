@@ -195,9 +195,7 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::WholeFile | Action::DeleteDefinition | Action::GiveTask => {
             view.prompt().is_none() && view.buffer() == Buffer::Code
         }
-        // One key does not take all of the notes out.
-        Action::RemoveFromDocument => true,
-        Action::RemoveAllFromDocument => view.buffer() == Buffer::Code,
+        Action::RemoveFromDocument | Action::RemoveAllFromDocument => true,
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
             view.prompt().is_some()

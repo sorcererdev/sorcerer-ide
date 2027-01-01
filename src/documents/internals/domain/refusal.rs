@@ -28,6 +28,8 @@ pub enum DocumentsRefusal {
     /// `block` has no text to type in: its file is gone or cannot be read, or the block's node was not
     /// found in it, so that where the block's lines are is not known.
     BlockNotShown { block: BlockNumber },
+    /// Nobody types in `block`: it is a question or a task that was sent, or an answer.
+    KeptAsItIs { block: BlockNumber },
     /// An edit reaches past the end of the text that `block` had in the version it names. `58..59`
     /// does in the 58 bytes of `now`.
     OutsideTheBlock { block: BlockNumber },
@@ -90,6 +92,9 @@ impl DocumentsRefusal {
             }
             DocumentsRefusal::BlockNotShown { block } => {
                 format!("block {block} is not shown, so nothing can be typed in it.")
+            }
+            DocumentsRefusal::KeptAsItIs { block } => {
+                format!("block {block} is kept as it is, as what was asked and answered is.")
             }
             DocumentsRefusal::OutsideTheBlock { block } => {
                 format!("the edit reaches past the end of block {block}.")

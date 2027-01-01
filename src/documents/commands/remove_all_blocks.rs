@@ -12,7 +12,9 @@ use crate::documents::main::Documents;
 ///
 /// Each block is away then, as `remove_block` has it, but all of them are one group of the document's history: the
 /// next `undo` shows them again, each at its place. It is one change of the list as well, so one `BlocksChanged` with
-/// an empty order is put in line, and the caller calls `tell` next.
+/// the order that is left is put in line, and the caller calls `tell` next.
+///
+/// A question or a task that an agent is at work on stays, with what it is under and all that is under it.
 ///
 /// Where no block is shown nothing is done: there is no group, and nothing is told.
 pub fn remove_all_blocks(
@@ -20,7 +22,7 @@ pub fn remove_all_blocks(
     document: &DocumentName,
 ) -> Result<(), DocumentsRefusal> {
     documents.held.change(document, |held| {
-        let shown = held.numbers_shown();
+        let shown = held.all_but_those_at_work();
         if shown.is_empty() {
             return Ok(Changed {
                 document: held.clone(),
