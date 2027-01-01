@@ -49,6 +49,8 @@ pub enum DocumentsRefusal {
     NothingToGoBackTo { block: BlockNumber },
     /// There is no place for `block` that way: nothing is above the first one to change places with.
     NowhereToMove { block: BlockNumber, to: Direction },
+    /// No block is under `block`, so there is nothing to fold away.
+    NothingUnderIt { block: BlockNumber },
     /// An agent gave no reason why the person should read a block.
     NoWhy,
     /// An agent named more than `most` blocks in one call.
@@ -112,6 +114,7 @@ impl DocumentsRefusal {
                 Direction::Out => "it is under no other block.".to_string(),
                 Direction::In => "there is nothing above that it could go under.".to_string(),
             },
+            DocumentsRefusal::NothingUnderIt { .. } => "nothing is under it.".to_string(),
             DocumentsRefusal::NoWhy => "it is not said why the person should read it.".to_string(),
             DocumentsRefusal::TooManyBlocks { most } => {
                 format!("one call names {most} blocks at most.")

@@ -9,7 +9,7 @@ use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::held_documents::Changed;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
-use crate::documents::queries::document_text::through;
+use crate::documents::queries::document_text::{blocks_now, through};
 use crate::workspace::commands::open_lines::{LinesOpened, open_lines};
 use crate::workspace::commands::open_whole_file::open_whole_file;
 use crate::workspace::main::Workspace;
@@ -112,7 +112,7 @@ fn with_the_lines(
     let followed = followed_to(documents, document, &request.file, last)?;
     let (document, number, was_there) = match placed(&followed, request, &opened, sought)? {
         Placed::New(document, number) => (once_placed(*document, number), number, false),
-        Placed::ShownAlready(number) => (followed, number, true),
+        Placed::ShownAlready(number) => (followed.clone(), number, true),
     };
     let block = document.block(number)?;
     let shown = block.bytes_at(opened.text.version).unwrap_or_default();
@@ -121,16 +121,33 @@ fn with_the_lines(
         block: block.read_in(&opened.text),
         was_there,
     };
-    let tells = if was_there {
-        Vec::new()
-    } else {
-        vec![document.list_changed(&request.document, vec![added.block.clone()])]
-    };
+    if was_there {
+        return Ok(Changed {
+            document,
+            tells: Vec::new(),
+            outcome: added,
+        });
+    }
+    let (document, others) = others_told_anew(documents, document, &followed, number)?;
+    let in_full = [vec![added.block.clone()], others].concat();
     Ok(Changed {
+        tells: vec![document.list_changed(&request.document, in_full)],
         document,
-        tells,
         outcome: added,
     })
+}
+
+/// The blocks beside the `new` one that are in sight in `document` and were folded away in the one `before`: what was over
+/// the new one is open. So is each that was folded over it.
+fn others_told_anew(
+    documents: &Documents,
+    document: Document,
+    before: &Document,
+    new: BlockNumber,
+) -> Result<(Document, Vec<BlockNow>), DocumentsRefusal> {
+    let mut told_anew = document.told_anew_since(&before.as_listed());
+    told_anew.retain(|number| *number != new);
+    blocks_now(documents, document, &told_anew)
 }
 
 /// What becomes of `document`, whose blocks have followed the file to the text of `opened`: a block that shows the byte

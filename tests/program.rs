@@ -1870,7 +1870,7 @@ fn a_store_that_cannot_be_read_is_said_once() {
         said,
         format!(
             "the kept documents could not be read and were set aside as {}: it has the format 0, and \
-             this core reads the format 4. The documents start empty.\n",
+             this core reads the format 5. The documents start empty.\n",
             set_aside.display()
         )
     );
@@ -1879,15 +1879,15 @@ fn a_store_that_cannot_be_read_is_said_once() {
 
 #[test]
 fn a_store_of_a_newer_core_is_said_once_and_left_where_it_is() {
-    let of_a_newer_core = "{\"format\":5,\"documents\":[]}";
+    let of_a_newer_core = "{\"format\":6,\"documents\":[]}";
     let (said, folder, _repository) = said_beside_a_store_of(of_a_newer_core);
 
     let store = folder.join("documents.json");
     assert_eq!(
         said,
         format!(
-            "the kept documents in {} are of a newer core: they have the format 5, and this core reads \
-             the format 4. They are left as they are. The documents start empty, and this core does not \
+            "the kept documents in {} are of a newer core: they have the format 6, and this core reads \
+             the format 5. They are left as they are. The documents start empty, and this core does not \
              keep them.\n",
             store.display()
         )

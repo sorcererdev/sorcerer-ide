@@ -1,13 +1,14 @@
 //! A document whose blocks are nested, each the whole of a small file, written as a tree: `a(b(c) d) e`.
 
+use sorcerer_ide::documents::commands::fold_block::{FoldBlockRequest, fold_block};
 use sorcerer_ide::documents::commands::lay_out_blocks::{
     LaidOut, LayOutBlocksRequest, lay_out_blocks,
 };
 use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use sorcerer_ide::documents::queries::every_block::every_block;
 use sorcerer_ide::documents::{
-    BlockListed, BlockNumber, Direction, DocumentEvent, DocumentName, DocumentsRefusal, Place,
-    Role, RoleKind, ShownOrAway,
+    BlockListed, BlockNumber, Direction, DocumentEvent, DocumentName, DocumentsRefusal, Fold,
+    Place, Role, RoleKind, ShownOrAway,
 };
 use sorcerer_ide::kernel::nesting::Nesting;
 use std::collections::BTreeMap;
@@ -45,10 +46,12 @@ impl TreeCore {
     pub fn shows(&self) -> String {
         let blocks = self.core.blocks().into_iter();
         tree_of(blocks.map(|block| {
-            (
-                letter_of(block.file.as_str()),
-                depth_of(block.role.as_ref()),
-            )
+            let letter = letter_of(block.file.as_str());
+            let mark = match block.fold {
+                Fold::Folded => "+",
+                Fold::Open => "",
+            };
+            (format!("{letter}{mark}"), depth_of(block.role.as_ref()))
         }))
     }
 
@@ -57,10 +60,8 @@ impl TreeCore {
         let shown = self.listed().into_iter();
         let shown = shown.filter(|block| block.is == ShownOrAway::Shown);
         tree_of(shown.map(|block| {
-            (
-                letter_of(block.file.as_str()),
-                depth_of(block.role.as_ref()),
-            )
+            let letter = letter_of(block.file.as_str());
+            (letter.to_string(), depth_of(block.role.as_ref()))
         }))
     }
 
@@ -83,6 +84,15 @@ impl TreeCore {
 
     pub fn moves(&self, letter: char, to: Direction) -> Result<(), DocumentsRefusal> {
         self.core.try_to_move(self.number(letter).0, to)
+    }
+
+    pub fn folds(&self, letter: char, fold: Fold) -> Result<(), DocumentsRefusal> {
+        let request = FoldBlockRequest {
+            document: DocumentName::main(),
+            block: self.number(letter),
+            fold,
+        };
+        fold_block(&self.core.documents, &request)
     }
 
     /// What each shown block is under.
@@ -180,12 +190,12 @@ fn entries_of(tree: &str) -> Vec<(char, usize)> {
 }
 
 /// The tree that `blocks`, each with the depth it was given, are read as.
-fn tree_of(blocks: impl Iterator<Item = (char, usize)>) -> String {
-    let (letters, given): (Vec<char>, Vec<usize>) = blocks.unzip();
+fn tree_of(blocks: impl Iterator<Item = (String, usize)>) -> String {
+    let (names, given): (Vec<String>, Vec<usize>) = blocks.unzip();
     let nesting = Nesting::of(given);
     let mut tree = String::new();
     let mut open = 0;
-    for (index, letter) in letters.iter().enumerate() {
+    for (index, name) in names.iter().enumerate() {
         let depth = nesting.depth(index);
         if depth > open {
             tree.push('(');
@@ -193,7 +203,7 @@ fn tree_of(blocks: impl Iterator<Item = (char, usize)>) -> String {
             tree.push_str(&")".repeat(open - depth));
             tree.push(' ');
         }
-        tree.push(*letter);
+        tree.push_str(name);
         open = depth;
     }
     tree + &")".repeat(open)

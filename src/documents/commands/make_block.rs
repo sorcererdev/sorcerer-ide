@@ -58,7 +58,9 @@ fn made_with(document: Document, block: BlockNumber, request: &MakeBlockRequest)
     };
     let made = document.with_role(block, &role);
     match request.made_by {
-        MadeBy::ThePerson => made.with_groups(|groups| groups.made_a_block(block, made_way)),
+        MadeBy::ThePerson => made
+            .with_in_sight(&[block])
+            .with_groups(|groups| groups.made_a_block(block, made_way)),
         MadeBy::Itself => made,
     }
 }

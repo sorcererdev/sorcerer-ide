@@ -22,6 +22,7 @@ pub use internals::domain::document::{DocumentNow, Place};
 pub use internals::domain::document_event::DocumentEvent;
 pub use internals::domain::document_name::DocumentName;
 pub use internals::domain::finding::FindingNumber;
+pub use internals::domain::folding::Fold;
 pub use internals::domain::groups::{GroupNumber, InGroup};
 pub use internals::domain::list_number::ListNumber;
 pub use internals::domain::moving::Direction;

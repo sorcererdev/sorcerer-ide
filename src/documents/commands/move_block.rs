@@ -52,8 +52,14 @@ fn with_it_moved(
         block: request.block,
         to: request.to,
     };
-    let there = held.with_it_moved(moved.block, moved.to).ok_or(nowhere)?;
-    let (document, in_full) = blocks_now(documents, there.document, &there.of_another_depth)?;
+    // It is seen where it was and where it goes to.
+    let in_sight = held.clone().with_in_sight(&[moved.block]);
+    let there = in_sight
+        .with_it_moved(moved.block, moved.to)
+        .ok_or(nowhere)?
+        .with_in_sight(&[moved.block]);
+    let in_full = there.told_anew_since(&held.as_listed());
+    let (document, in_full) = blocks_now(documents, there, &in_full)?;
     Ok(Changed {
         tells: vec![document.list_changed(&request.document, in_full)],
         document: document.with_groups(|groups| groups.moved_a_block(moved)),

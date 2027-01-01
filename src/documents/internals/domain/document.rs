@@ -240,6 +240,11 @@ impl Document {
 
     /// The number of each block that is shown, top first.
     pub fn order(&self) -> Vec<BlockNumber> {
+        self.in_sight().map(Block::number).collect()
+    }
+
+    /// The number of each block that is shown, top first, those that are folded away among them.
+    pub fn numbers_shown(&self) -> Vec<BlockNumber> {
         self.blocks().map(Block::number).collect()
     }
 

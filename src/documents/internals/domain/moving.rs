@@ -41,13 +41,6 @@ pub struct Moved {
     pub to: Spot,
 }
 
-/// A document in which a block was moved.
-pub struct WithItMoved {
-    pub document: Document,
-    /// The blocks that have another depth now, top first.
-    pub of_another_depth: Vec<BlockNumber>,
-}
-
 /// The shown blocks as they are nested.
 struct ShownList {
     numbers: Vec<BlockNumber>,
@@ -104,30 +97,21 @@ impl Document {
     /// An away block goes along with the shown one above it, so an undo of what was done before shows it where it was.
     ///
     /// Each other block is given the depth that it was read at, so that it is under the same block as before.
-    pub fn with_it_moved(&self, number: BlockNumber, to: Spot) -> Option<WithItMoved> {
+    pub fn with_it_moved(&self, number: BlockNumber, to: Spot) -> Option<Document> {
         let list = ShownList::of(self);
         let landing = list.landing_of(number, to)?;
         let (above_all, groups) = self.each_shown_with_those_away_below();
-        let in_order = landing.order_of(groups.len());
-        let numbers = &list.numbers;
-        let depths = in_order.iter().map(|index| landing.depth_at(*index, &list));
-        let of_another_depth = in_order.iter().zip(depths.clone());
-        let of_another_depth = of_another_depth
-            .filter(|(index, depth)| groups[**index][0].is_given_another_depth(*depth))
-            .map(|(index, _)| numbers[*index])
-            .collect();
-        let moved = in_order.iter().zip(depths).flat_map(|(index, depth)| {
-            let (shown, away) = groups[*index].split_at(1);
-            let shown = shown[0].clone().at_depth(depth);
-            std::iter::once(shown).chain(away.iter().cloned())
-        });
-        let blocks = above_all.iter().cloned().chain(moved).collect();
-        Some(WithItMoved {
-            document: Document {
-                blocks,
-                ..self.clone()
-            },
-            of_another_depth,
+        let moved = landing
+            .order_of(groups.len())
+            .into_iter()
+            .flat_map(|index| {
+                let (shown, away) = groups[index].split_at(1);
+                let shown = shown[0].clone().at_depth(landing.depth_at(index, &list));
+                std::iter::once(shown).chain(away.iter().cloned())
+            });
+        Some(Document {
+            blocks: above_all.iter().cloned().chain(moved).collect(),
+            ..self.clone()
         })
     }
 
@@ -252,9 +236,5 @@ impl Block {
         let role = self.role().cloned();
         let role = role.map(|role| super::role::Role { depth, ..role });
         self.with_role(role)
-    }
-
-    fn is_given_another_depth(&self, depth: usize) -> bool {
-        self.role().is_some_and(|role| role.depth != depth)
     }
 }

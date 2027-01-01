@@ -78,7 +78,7 @@ fn without_those_shown(
         tells: Vec::new(),
         outcome: Vec::new(),
     };
-    let shown = held.order();
+    let shown = held.numbers_shown();
     let without = each_once(&request.blocks)
         .into_iter()
         .fold(start, |so_far, block| {

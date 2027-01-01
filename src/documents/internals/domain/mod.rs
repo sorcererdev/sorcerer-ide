@@ -14,6 +14,7 @@ pub mod document_event;
 pub mod document_name;
 pub mod edits_in_the_files;
 pub mod finding;
+pub mod folding;
 pub mod followed;
 pub mod found_again;
 pub mod groups;

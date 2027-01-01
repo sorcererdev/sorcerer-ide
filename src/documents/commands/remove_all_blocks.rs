@@ -20,7 +20,7 @@ pub fn remove_all_blocks(
     document: &DocumentName,
 ) -> Result<(), DocumentsRefusal> {
     documents.held.change(document, |held| {
-        let shown = held.order();
+        let shown = held.numbers_shown();
         if shown.is_empty() {
             return Ok(Changed {
                 document: held.clone(),

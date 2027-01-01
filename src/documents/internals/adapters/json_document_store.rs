@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::documents::internals::adapters::json_role::JsonRole;
 use crate::documents::internals::domain::block::BlockNumber;
 use crate::documents::internals::domain::document_name::DocumentName;
+use crate::documents::internals::domain::folding::Fold;
 use crate::documents::internals::domain::kept_document::{
     KeptBlock, KeptBrought, KeptDocument, is_worth_a_write,
 };
@@ -22,7 +23,7 @@ use crate::workspace::{FilePath, NodeMark, Rank};
 const KIND: StoreKind = StoreKind {
     file: "documents",
     what: "documents",
-    format: 4,
+    format: 5,
     oldest_format_read: 1,
 };
 
@@ -122,6 +123,9 @@ struct JsonBlock {
     /// Not in a store of format 1 or 2, nor of a block of the code buffer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     role: Option<JsonRole>,
+    /// Not in a store of format 1 to 4, nor of a block that is open.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    folded: bool,
 }
 
 /// The agent that brought a block, and why.
@@ -209,6 +213,7 @@ impl JsonBlock {
             rank_of_the_label: block.mark.rank.of_the_label,
             brought: block.brought.as_ref().map(JsonBrought::of),
             role: block.role.as_ref().map(JsonRole::of),
+            folded: block.fold == Fold::Folded,
         }
     }
 
@@ -232,6 +237,11 @@ impl JsonBlock {
             },
             brought: self.brought.map(JsonBrought::kept),
             role: self.role.map(JsonRole::kept).transpose()?,
+            fold: if self.folded {
+                Fold::Folded
+            } else {
+                Fold::Open
+            },
         })
     }
 }

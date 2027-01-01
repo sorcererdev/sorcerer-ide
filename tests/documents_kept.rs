@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::add_blocks::{AddBlocksRequest, AddedOrNot, add_blocks};
 use sorcerer_ide::documents::commands::catch_up::catch_up;
+use sorcerer_ide::documents::commands::fold_block::{FoldBlockRequest, fold_block};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
@@ -31,7 +32,7 @@ use sorcerer_ide::documents::main::{Documents, TestStore};
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
     Asking, AskingState, BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought, DocumentEvent,
-    DocumentName, DocumentsRefusal, InGroup, Place, PlaceAsked, Role, RoleKind, Why,
+    DocumentName, DocumentsRefusal, Fold, InGroup, Place, PlaceAsked, Role, RoleKind, Why,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::close_workspace::{
@@ -155,6 +156,15 @@ impl Core {
             kind: role.kind,
         };
         set_role(&self.documents, &request).unwrap();
+    }
+
+    fn fold(&self, block: u64, fold: Fold) {
+        let request = FoldBlockRequest {
+            document: DocumentName::main(),
+            block: BlockNumber(block),
+            fold,
+        };
+        fold_block(&self.documents, &request).unwrap();
     }
 
     /// An agent shows the whole of `path` at the bottom of `main`.
@@ -711,7 +721,7 @@ fn the_store_is_one_json_file() {
         "kind": "function_item", "first_line": FN_NOW,
         "hash": hash, "rank_of_the_hash": 1, "rank_of_the_label": 1
     });
-    let expected = json!({"format": 4, "documents": [
+    let expected = json!({"format": 5, "documents": [
         {"name": "main", "next_number": 2, "blocks": [block]}
     ]});
     assert_eq!(written, expected);
@@ -767,7 +777,7 @@ fn an_unreadable_store_is_set_aside(bytes: &[u8]) {
 
 /// A store with `blocks` in the document `name`, whose next block is number 3.
 fn a_store_with(name: &str, blocks: &[Value]) -> Vec<u8> {
-    let store = json!({"format": 4, "documents": [
+    let store = json!({"format": 5, "documents": [
         {"name": name, "next_number": 3, "blocks": blocks}
     ]});
     store.to_string().into_bytes()
@@ -808,8 +818,8 @@ fn a_store_of_a_format_that_never_was_is_set_aside() {
 #[test]
 fn a_store_of_a_later_format_is_left_where_it_is() {
     for bytes in [
-        &br#"{"format":5,"documents":[]}"#[..],
-        &br#"{"format":5,"pages":{}}"#[..],
+        &br#"{"format":6,"documents":[]}"#[..],
+        &br#"{"format":6,"pages":{}}"#[..],
     ] {
         let dir = repository();
         put_a_store(&dir, bytes);
@@ -827,7 +837,7 @@ fn a_store_of_a_later_format_is_left_where_it_is() {
 
 /// The core before this one wrote it. It has all that a block had then, so nobody loses their document.
 #[test]
-fn a_store_of_format_1_is_read_and_written_as_4_at_the_next_change() {
+fn a_store_of_format_1_is_read_and_written_as_5_at_the_next_change() {
     let dir = repository();
     let before = json!({"format": 1, "documents": [
         {"name": "main", "next_number": 3, "blocks": [a_kept_block(1, A_PATH)]}
@@ -841,7 +851,7 @@ fn a_store_of_format_1_is_read_and_written_as_4_at_the_next_change() {
 
     core.remove(1);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 4);
+    assert_eq!(written["format"], 5);
     assert_eq!(written["documents"][0]["next_number"], 3);
 }
 
@@ -989,7 +999,7 @@ fn a_store_with_a_role_that_is_not_known_is_set_aside() {
 
 /// The core before this one wrote it. Every block is there, with who brought it.
 #[test]
-fn a_store_of_format_2_is_read_and_written_as_4_at_the_next_change() {
+fn a_store_of_format_2_is_read_and_written_as_5_at_the_next_change() {
     let dir = repository();
     let mut block = a_kept_block(1, A_PATH);
     block["brought"] = json!({"by": "task 1  show the clock", "why": "says the time"});
@@ -1007,7 +1017,7 @@ fn a_store_of_format_2_is_read_and_written_as_4_at_the_next_change() {
     assert!(!set_aside_of(&dir).exists());
     core.add(A_PATH, FN_AT);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 4);
+    assert_eq!(written["format"], 5);
     let kept = &written["documents"][0]["blocks"][0];
     assert_eq!(kept["brought"], block["brought"]);
 }
@@ -1015,7 +1025,7 @@ fn a_store_of_format_2_is_read_and_written_as_4_at_the_next_change() {
 /// A core of format 3 has a time for each question that is done. One that is done at no known time it cannot read, so the
 /// store says another format, and such a core leaves it where it is.
 #[test]
-fn a_store_of_format_3_is_read_and_written_as_4_at_the_next_change() {
+fn a_store_of_format_3_is_read_and_written_as_5_at_the_next_change() {
     let dir = repository();
     let role = a_kept_question(&json!({"done": {"at": 120}}));
     let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
@@ -1028,7 +1038,54 @@ fn a_store_of_format_3_is_read_and_written_as_4_at_the_next_change() {
     assert_eq!(core.blocks()[0].role, Some(a_question(done)));
     core.add(A_PATH, FN_AT);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 4);
+    assert_eq!(written["format"], 5);
+}
+
+/// The note 1 with the note 2 under it. The file of 2 is not there, so 2 is lost.
+fn a_store_with_a_note_under_a_note() -> Value {
+    let note = |number, file, depth: usize| {
+        let mut block = a_kept_block(number, file);
+        block["role"] = json!({"depth": depth, "kind": "note"});
+        block
+    };
+    let blocks = [note(1, A_PATH, 0), note(2, "not/there.rs", 1)];
+    serde_json::from_slice(&a_store_with("main", &blocks)).unwrap()
+}
+
+/// A core of format 4 knows no fold, and had each block in its lists.
+#[test]
+fn a_store_of_format_4_is_read_with_every_block_open() {
+    let dir = repository();
+    let mut before = a_store_with_a_note_under_a_note();
+    before["format"] = 4.into();
+    put_a_store(&dir, before.to_string().as_bytes());
+
+    let core = Core::serving(dir.path());
+
+    let folds: Vec<Fold> = core.blocks().iter().map(|block| block.fold).collect();
+    assert_eq!(folds, [Fold::Open, Fold::Open]);
+}
+
+#[test]
+fn what_is_folded_is_so_after_a_restart() {
+    let dir = repository();
+    put_a_store(
+        &dir,
+        a_store_with_a_note_under_a_note().to_string().as_bytes(),
+    );
+    let first = Core::serving(dir.path());
+    first.fold(1, Fold::Folded);
+    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
+    let blocks = &written["documents"][0]["blocks"];
+    assert_eq!(blocks[0]["folded"], true);
+    assert_eq!(blocks[1]["folded"], Value::Null);
+    drop(first);
+
+    let second = Core::serving(dir.path());
+
+    assert_eq!(numbers(&second.blocks()), [1]);
+    second.fold(1, Fold::Open);
+    assert_eq!(numbers(&second.blocks()), [1, 2]);
 }
 
 #[test]
