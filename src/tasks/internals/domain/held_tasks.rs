@@ -217,14 +217,6 @@ impl<Program: Clone> HeldTasks<Program> {
         Ok(())
     }
 
-    /// A line of the person's notes has the number of the task now.
-    pub fn was_noted(&mut self, number: TaskNumber) -> Result<(), TasksRefusal> {
-        let held = self.tasks.get_mut(&number);
-        let held = held.ok_or(TasksRefusal::NoSuchTask { task: number })?;
-        held.task.noted = Noted::Yes;
-        Ok(())
-    }
-
     /// A block of the person's notes asks for the task.
     pub fn is_in_block(
         &mut self,

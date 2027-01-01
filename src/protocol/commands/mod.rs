@@ -16,6 +16,7 @@ pub mod push_list_read;
 pub mod push_tasks;
 pub mod send;
 pub mod serve;
+pub mod tell_the_ends;
 pub mod tell_to_review;
 pub mod watch;
 // spellbook:end files-of-a-folder

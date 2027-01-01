@@ -13,13 +13,11 @@ pub enum NotesRefusal {
     Documents(DocumentsRefusal),
     /// No task was given, for this reason.
     Tasks(TasksRefusal),
-    /// The line is not in the notes.
-    NotTheNotes,
-    /// The line has no mark: it is for the person alone.
-    PlainLine,
-    /// An agent works on the line.
+    /// The block is no question and no task, such as a note, which is for the person alone.
+    AsksForNothing,
+    /// An agent works on the block.
     AtWork { task: u64 },
-    /// The line was answered, or its task is done.
+    /// The question was answered, or the task is done.
     DoneAlready,
 }
 
@@ -30,8 +28,7 @@ impl NotesRefusal {
             NotesRefusal::Workspace(refusal) => refusal.text(),
             NotesRefusal::Documents(refusal) => refusal.text(),
             NotesRefusal::Tasks(refusal) => refusal.text(),
-            NotesRefusal::NotTheNotes => "only a line of the notes can be given".to_string(),
-            NotesRefusal::PlainLine => "this is no question and no task".to_string(),
+            NotesRefusal::AsksForNothing => "this is no question and no task".to_string(),
             NotesRefusal::AtWork { task } => {
                 format!("the agent of task {task} is at work on this")
             }

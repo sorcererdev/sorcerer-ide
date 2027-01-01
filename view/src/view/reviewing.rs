@@ -2,8 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use sorcerer_ide::kernel::note_line::NOTES_FILE;
-
 use sorcerer_ide::protocol::messages::{
     Answer, Reply, WireBlock, WireBlockChange, WireReviewGroup, WireReviewRow, WireRowRefused,
     WireRowSeen, WireTask,
@@ -190,7 +188,7 @@ impl View {
             ) => {
                 self.decide_on_the_marked(decision, &marks, groups);
             }
-            (ReviewStep::GiveLine(_), Reply::Ok(Answer::TaskGiven { .. })) => {}
+            (ReviewStep::GiveBlock(_), Reply::Ok(Answer::TaskGiven { .. })) => {}
             (ReviewStep::NodesOf(place), Reply::Ok(Answer::NodesToAdd(nodes))) => {
                 match place.node_to_add(nodes) {
                     Some(node) => {
@@ -294,10 +292,6 @@ impl View {
                 self.close_the_panel();
                 self.exchange.the_paused_row_has_moved_a_head();
                 self.land(&[Landing::at(position)]);
-            }
-            None if place.file() == NOTES_FILE => {
-                self.close_the_panel();
-                self.go_over_to_line(place.line());
             }
             None => self
                 .exchange

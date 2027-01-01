@@ -5,14 +5,18 @@ mod support;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+use sorcerer_ide::agents::commands::claim_session::{ClaimSessionRequest, claim_session};
+use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_session};
+use sorcerer_ide::agents::queries::may_call::{MayCallRequest, may_call};
+use sorcerer_ide::agents::{Claimed, Grant, Permission};
 use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::{AskingState, BlockNumber, PlaceAsked, RoleKind};
 use sorcerer_ide::notes::NotesRefusal;
 use sorcerer_ide::notes::commands::ask_from_code::ask_from_code;
 use sorcerer_ide::notes::commands::give_block::give_block;
 use sorcerer_ide::notes::commands::write_answers::write_answers;
-use sorcerer_ide::tasks::{Noted, Task, TasksRefusal};
-use sorcerer_ide::workspace::Author;
+use sorcerer_ide::tasks::{Asked, Noted, Task, TasksRefusal};
+use sorcerer_ide::workspace::{Author, SessionNumber};
 use support::A_PATH;
 use support::blocks_core::{BlocksCore, notes_document};
 use support::document_core::file;
@@ -87,6 +91,61 @@ fn a_task_is_given_with_the_tools_that_change() {
 }
 
 #[test]
+fn a_question_is_given_with_the_reading_tools_only() {
+    let core = opened("- [?] who reads it?\n");
+
+    let task = gives(&core, 1);
+
+    assert_eq!(task.asked, Asked::AnAnswer);
+    assert_eq!(task.title, "who reads it?");
+    let started = core.tasks.programs.started();
+    let arguments = started[0].arguments.join(" ");
+    assert!(arguments.contains("mcp__sorcerer__nodes"), "{arguments}");
+    assert!(!arguments.contains("replace_node"), "{arguments}");
+    let shows_code = "Show the code that your answer speaks of with `add_blocks`.";
+    assert!(started[0].input.contains(shows_code));
+}
+
+/// The session of the agent of `program`, which had every tool before it showed its ticket.
+fn of_the_agent(core: &BlocksCore, program: usize) -> SessionNumber {
+    let agents = &core.tasks.agents;
+    let may_call = Grant::of(["nodes", "replace_node", "save_file", "remove_blocks"]);
+    let session = open_session(agents, &OpenSessionRequest { may_call });
+    let ticket = core.tasks.ticket_of(program);
+    let claimed = claim_session(agents, &ClaimSessionRequest { session, ticket });
+    assert_eq!(claimed, Claimed::Yes);
+    session
+}
+
+#[test]
+fn the_session_of_a_question_changes_nothing() {
+    let core = opened("- [?] who reads it?\n- [ ] read it once\n");
+    gives(&core, 1);
+    gives(&core, 2);
+
+    let of_the_question = of_the_agent(&core, 0);
+    let of_the_task = of_the_agent(&core, 1);
+
+    let may = |session, tool| may_call(&core.tasks.agents, &MayCallRequest { session, tool });
+    assert_eq!(may(of_the_question, "nodes"), Permission::Allowed);
+    assert_eq!(may(of_the_question, "replace_node"), Permission::Refused);
+    assert_eq!(may(of_the_question, "remove_blocks"), Permission::Refused);
+    assert_eq!(may(of_the_task, "replace_node"), Permission::Allowed);
+}
+
+#[test]
+fn a_ticket_gives_no_tool_that_the_session_did_not_have() {
+    let core = opened("- [ ] read it once\n");
+    gives(&core, 1);
+    let session = core.tasks.connects(0).unwrap();
+
+    let tool = "replace_node";
+    let may = may_call(&core.tasks.agents, &MayCallRequest { session, tool });
+
+    assert_eq!(may, Permission::Refused);
+}
+
+#[test]
 fn what_was_typed_is_given_and_saved() {
     let core = opened("- [?] \n");
     core.types(1, "which clock?");
@@ -101,9 +160,9 @@ fn what_was_typed_is_given_and_saved() {
 fn what_asks_for_nothing_is_refused() {
     let core = opened("one\n- [?x1] two?\n  Two.\n- [?] \n");
 
-    assert_eq!(refusal(&core, 1), NotesRefusal::PlainLine);
+    assert_eq!(refusal(&core, 1), NotesRefusal::AsksForNothing);
     assert_eq!(refusal(&core, 2), NotesRefusal::DoneAlready);
-    assert_eq!(refusal(&core, 3), NotesRefusal::PlainLine);
+    assert_eq!(refusal(&core, 3), NotesRefusal::AsksForNothing);
     let empty = NotesRefusal::Tasks(TasksRefusal::BadInstruction);
     assert_eq!(refusal(&core, 4), empty);
     assert_eq!(state(&core, 4), AskingState::Open);

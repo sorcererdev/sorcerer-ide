@@ -390,6 +390,33 @@ fn a_person_who_types_writes_nothing() {
     assert_eq!(store.writes(), writes + 1);
 }
 
+/// An older core listed what agents wrote into the notes.
+#[test]
+fn what_was_kept_of_the_editors_own_files_is_not_listed() {
+    let notes = ".sorcerer-ide/notes.md";
+    let store = TestStore::default();
+    five_is_saved(&store).renames(Author::Person, FILE, notes);
+
+    let core = ReviewCore::started(&store, &[(notes, &text_with_five())]);
+
+    assert_eq!(core.to_review().groups, []);
+    assert_eq!(core.in_short(notes), []);
+}
+
+/// An answer in the notes is an agent's text, and is there to be read.
+#[test]
+fn what_an_agent_writes_into_the_editors_own_files_is_not_to_review() {
+    let answer = ".sorcerer-ide/blocks/2.md";
+    let core = ReviewCore::over(FILE, TEN);
+
+    core.makes(FIRST, answer, "The steady one.\n");
+    core.replaces(FIRST, answer, "steady", "other");
+
+    assert_eq!(core.to_review().groups, []);
+    core.deletes(FIRST, answer);
+    assert_eq!(core.to_review().groups, []);
+}
+
 #[test]
 fn where_no_agent_works_nothing_is_written() {
     let store = TestStore::default();

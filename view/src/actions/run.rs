@@ -166,13 +166,16 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
                 && view.buffer() == Buffer::Code
         }
         Action::Panel(action) => view.has_the_panel_open_for(*action),
-        Action::Agent(AgentAction::CodeOfTask(_) | AgentAction::AskQuestion) => {
-            view.prompt().is_none() && view.buffer() == Buffer::Code
-        }
+        Action::Agent(
+            AgentAction::CodeOfTask(_) | AgentAction::CodeAt { .. } | AgentAction::AskQuestion,
+        ) => view.prompt().is_none() && view.buffer() == Buffer::Code,
         Action::Agent(AgentAction::KeepHere | AgentAction::TakeBackHere) => {
             has_a_cursor && view.prompt().is_none()
         }
-        Action::Agent(_) => {
+        Action::Agent(AgentAction::Insert(_)) => {
+            view.prompt().is_none() && view.buffer() == Buffer::Notes
+        }
+        Action::Agent(AgentAction::GiveBlock) => {
             has_a_cursor && view.prompt().is_none() && view.buffer() == Buffer::Notes
         }
         Action::AskAction
@@ -185,8 +188,9 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::WholeFile | Action::DeleteDefinition | Action::GiveTask => {
             view.prompt().is_none() && view.buffer() == Buffer::Code
         }
-        // The one block of the notes stays: a person could not get it back but by looking at the notes again.
-        Action::RemoveFromDocument | Action::RemoveAllFromDocument => view.buffer() == Buffer::Code,
+        // One key does not take all of the notes out.
+        Action::RemoveFromDocument => true,
+        Action::RemoveAllFromDocument => view.buffer() == Buffer::Code,
         Action::InsertText(_) | Action::InsertClipboard => view.prompt().is_some() || has_a_cursor,
         Action::PromptAccept | Action::PromptCancel | Action::PromptDeleteBack => {
             view.prompt().is_some()
@@ -550,12 +554,7 @@ fn to_a_record(action: &Action, view: &View) -> ToARecord {
         | Action::Collapse(_)
         | Action::Set { .. }
         | Action::Cancel => ToARecord::IsInIt,
-        Action::DeleteBack
-        | Action::BreakLine
-        | Action::OpenLine(_)
-        | Action::Agent(AgentAction::InsertQuestion | AgentAction::InsertTask) => {
-            ToARecord::EditsAtTheCursor
-        }
+        Action::DeleteBack | Action::BreakLine | Action::OpenLine(_) => ToARecord::EditsAtTheCursor,
         Action::InsertText(_) if view.prompt().is_some() => ToARecord::NeverInOne,
         Action::Operator(OperatorName::Delete | OperatorName::Change | OperatorName::Shift(_))
         | Action::Delete
@@ -762,7 +761,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
             view.drop_the_pending_keys();
             view.drop_what_waits();
         }
-        Action::DeleteBack => return view.have_made(Typing::in_view(view).delete_back()),
+        Action::DeleteBack => return view.delete_back_or_leave(),
         Action::Indent => return view.have_made(Typing::in_view(view).indent()),
         Action::BreakLine => return view.have_made(Typing::in_view(view).break_line()),
         Action::OpenLine(side) => {
@@ -813,7 +812,7 @@ fn run(action: &Action, view: &mut View) -> Ran {
         Action::DragSelection => view.drag_the_selections(),
         Action::ScrollWithWheel => view.scroll_with_the_wheel(),
         Action::Panel(action) => return view.run_in_the_panel(*action),
-        Action::Agent(action) => return view.run_about_the_agents(*action),
+        Action::Agent(action) => return view.run_about_the_agents(action),
         Action::Quit => view.ask_the_window(Effect::CloseWindow),
     }
     Ran::GoesOn

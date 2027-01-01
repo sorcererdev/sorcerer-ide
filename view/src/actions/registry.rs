@@ -262,24 +262,34 @@ static REGISTRY: &[Entry] = &[
         "Rejects what agents changed on the lines with the cursor or the selection: the old lines come back.",
     ),
     entry(
+        "insert_note",
+        "",
+        "Makes an empty block in the notes for a note, below the one with the cursor.",
+    ),
+    entry(
         "insert_question",
         "",
-        "Marks a line of the notes as a question for an agent: a blank line, or a new one below the cursor's.",
+        "Makes an empty block in the notes for a question to an agent, below the one with the cursor.",
     ),
     entry(
         "insert_task",
         "",
-        "Marks a line of the notes as a task for an agent: a blank line, or a new one below the cursor's.",
+        "Makes an empty block in the notes for a task for an agent, below the one with the cursor.",
     ),
     entry(
-        "give_line",
+        "give_block",
         "",
-        "Gives the marked line of the notes to an agent. On a task that is done it goes to the code.",
+        "Gives the question or the task with the cursor to an agent. On one that is done it goes to its code.",
     ),
     entry(
         "code_of_task",
         "<task>",
         "Goes to the first change to review that the agent of the task with this number made.",
+    ),
+    entry(
+        "code_at",
+        "<first>-<last> <file>",
+        "Goes to these lines of a file, such as 35-37 src/a.rs.",
     ),
     entry(
         "answer_yes",

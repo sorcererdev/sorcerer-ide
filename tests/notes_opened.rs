@@ -5,8 +5,10 @@ mod support;
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::open_document::open_document;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
+use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::main::TestStore;
 use sorcerer_ide::documents::{BlockNumber, Place};
+use sorcerer_ide::workspace::Author;
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use support::blocks_core::{BlocksCore, OLD_NOTES, notes_document};
 use support::document_core::file;
@@ -185,11 +187,12 @@ fn files_come_back_as_notes_where_no_list_was_kept() {
         .core
         .disk
         .write_bytes(".sorcerer-ide/blocks/3.md", &[0xff]);
+    // A window watches the document before it asks for the notes, which makes it.
+    open_document(core.documents(), &notes_document()).unwrap();
 
     core.opens();
 
     assert_eq!(core.shows(), ["note 0 two\n", "note 0 ten\n"]);
-    assert!(!core.blocks().is_empty());
 }
 
 #[test]
@@ -216,15 +219,37 @@ fn the_next_core_has_the_blocks_that_were_kept() {
 /// They took everything out. What is gone for good from the list does not come back as notes.
 #[test]
 fn a_kept_list_with_no_blocks_brings_no_file_back() {
-    let core = BlocksCore::new();
-    open_document(core.documents(), &notes_document()).unwrap();
-    core.tasks
+    let store = TestStore::default();
+    let first = BlocksCore::with_the_store(&store);
+    first.opens();
+    take_out(&first, 0);
+    save_document(first.documents(), &notes_document(), Author::Person).unwrap();
+    first.tasks.core.follow();
+
+    let next = BlocksCore::not_started(&store);
+    next.tasks
         .core
         .disk
         .write(".sorcerer-ide/blocks/1.md", "one\n");
+    next.starts();
+    next.opens();
+
+    assert_eq!(next.shows(), ["note 0 "]);
+    assert_eq!(next.on_disk("removed/1.md").as_deref(), Some("one\n"));
+}
+
+/// Old notes that come back are laid out anew, and then no undo shows what was taken out before.
+#[test]
+fn what_was_typed_in_a_block_before_it_was_taken_out_is_set_aside_too() {
+    let core = BlocksCore::with_old_notes("one\n- [ ] two\n");
+    core.opens();
+    core.types(1, "number ");
+    take_out(&core, 0);
+    core.tasks.core.disk.write(OLD_NOTES, "three\n");
 
     core.opens();
 
-    assert_eq!(core.shows(), ["note 0 "]);
-    assert_eq!(core.on_disk("removed/1.md").as_deref(), Some("one\n"));
+    assert_eq!(core.shows(), ["note 0 three\n", "task 0 two\n"]);
+    let set_aside = core.on_disk("removed/1.md");
+    assert_eq!(set_aside.as_deref(), Some("number one\n"));
 }

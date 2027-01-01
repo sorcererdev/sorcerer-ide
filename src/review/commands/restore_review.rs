@@ -35,7 +35,9 @@ pub fn restore_review(review: &Review) -> Result<(), Refusal> {
     Ok(())
 }
 
-fn put_back(review: &Review, kept: KeptReview) -> Result<(), Refusal> {
+fn put_back(review: &Review, mut kept: KeptReview) -> Result<(), Refusal> {
+    // An older core listed the answers in the notes too.
+    kept.paths.retain(|file, _| !file.is_the_editors_own());
     let files: Vec<FilePath> = kept.paths.keys().cloned().collect();
     for file in &files {
         hold_file(&review.workspace, file)?;

@@ -90,9 +90,20 @@ pub enum Request {
     /// Look at every file the core holds, as the disk may have changed. It is answered at once, and what
     /// the looks find is pushed to every client that watches. Read as JSON: `{"ask":"look_at_the_disk"}`.
     LookAtTheDisk,
-    /// Make the file of the person's notes where it is missing, in a folder that Git ignores, and say where it is. Read as
-    /// JSON: `{"ask":"open_notes"}`.
+    /// What a window asked from before the notes had blocks: the file that they were in then. It is refused in every case,
+    /// with the reason `older_window`, as such a window would take a block for a line. Read as JSON: `{"ask":"open_notes"}`.
     OpenNotes,
+    /// Have the document `notes` show the person's notes, one block for each, and at least one. Those of an older core become
+    /// blocks first. The document is read or watched as any other then. Read as JSON: `{"ask":"open_note_blocks"}`.
+    OpenNoteBlocks,
+    /// Make an empty note, question or task in the document `notes`, where the cursor is: in the block `at`, or in none. It
+    /// is answered with `BlockAdded`, and its block was there before where an empty one became what is made. Read as JSON:
+    /// `{"ask":"make_block_here","at":3,"what":"a_question"}`.
+    MakeBlockHere {
+        #[serde(default)]
+        at: Option<u64>,
+        what: WireToMake,
+    },
     /// Take a block out of a document. Read as JSON:
     /// `{"ask":"remove_block","document":"main","block":1}`.
     RemoveBlock { document: String, block: u64 },
@@ -240,21 +251,13 @@ pub enum Request {
         asked: WireAsked,
         instruction: String,
     },
-    /// Start an agent on a marked line of the person's notes, a question or a task. `range` is that line, or a part of it
-    /// that is not empty. It is answered as `GiveTask` is, and the number of the task is in the mark then. Read as JSON:
-    /// `{"ask":"give_line","document":"notes","block":1,"version":"5613ed51","last_change":0,"finding":0,"range":[0,18]}`,
-    /// on one line.
+    /// Start an agent on a block of the document `notes`, a question or a task that is open or failed, by its number. The
+    /// agent is given its text as the core has it, with what stands above it. It is answered as `GiveTask` is. The role of the
+    /// block says from then on that an agent is at work, and later what came of it. Read as JSON:
+    /// `{"ask":"give_block","block":3}`.
     ///
     /// Only a window asks for this too.
-    GiveLine {
-        document: String,
-        block: u64,
-        version: String,
-        last_change: u64,
-        #[serde(default)]
-        finding: u64,
-        range: (usize, usize),
-    },
+    GiveBlock { block: u64 },
     /// Have the agent of a task stop. What it changed stays. Read as JSON: `{"ask":"stop_task","task":2}`.
     StopTask { task: u64 },
     /// Take a task that is over out of the list. What its agent changed stays to review.
@@ -269,6 +272,15 @@ pub enum Request {
 pub enum WireAsked {
     AChange,
     AnAnswer,
+}
+
+/// What a person makes in the notes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireToMake {
+    ANote,
+    AQuestion,
+    ATask,
 }
 
 /// A node as a client writes or reads it: its position, and the digits of its version and hash.
@@ -693,6 +705,10 @@ pub struct WireTask {
     /// that line.
     #[serde(default)]
     pub noted: bool,
+    /// The block of the document `notes` that asks for it. What became of it is in the role of that block, and its answer is
+    /// below. A core from before the notes had blocks leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_block: Option<u64>,
 }
 
 /// The versions of one definition, or of one file. That there is none is an answer too, and `why` says why.
@@ -1079,10 +1095,8 @@ pub enum Answer {
     /// The task was told to stop, or was over already. A push tells when it is.
     TaskStopping,
     TaskForgotten,
-    /// The file of the person's notes, which is there now.
-    NotesOpen {
-        file: String,
-    },
+    /// The document `notes` shows the person's notes now.
+    NoteBlocksOpen,
     /// The versions of a definition, for `History` and `HistoryOfLine`.
     History(Box<WireHistory>),
     /// The lines of a version, with how many more there are than these.

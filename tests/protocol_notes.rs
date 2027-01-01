@@ -1,0 +1,225 @@
+//! The notes on the wire: opening them, making a block there and giving one to an agent. The test itself passes on what the
+//! core told, as the threads of the program do.
+
+mod support;
+
+use serde_json::json;
+use sorcerer_ide::protocol::commands::answer::answer;
+use sorcerer_ide::protocol::commands::tell_the_ends::tell_the_ends;
+use sorcerer_ide::protocol::main::Watched;
+use sorcerer_ide::protocol::messages::{
+    Answer, Message, Push, Reply, Request, WireBlock, WireRefusal, WireTask, WireToMake,
+};
+use support::task_core::{answers, connects, ticket_of};
+use support::watched_core::{WatchedCore, next};
+
+const NOTES: &str = "notes";
+
+fn ok(core: &WatchedCore, request: Request) -> Answer {
+    match answer(&core.protocol, request) {
+        Reply::Ok(answer) => answer,
+        Reply::Refused(refusal) => panic!("refused: {refusal:?}"),
+    }
+}
+
+fn refused(core: &WatchedCore, request: Request) -> WireRefusal {
+    match answer(&core.protocol, request) {
+        Reply::Refused(refusal) => refusal,
+        Reply::Ok(answer) => panic!("expected a refusal, got {answer:?}"),
+    }
+}
+
+/// The notes as a window reads them.
+fn blocks(core: &WatchedCore) -> Vec<WireBlock> {
+    let document = NOTES.to_string();
+    match ok(core, Request::DocumentText { document }) {
+        Answer::Document(document) => document.blocks,
+        other => panic!("expected the notes, got {other:?}"),
+    }
+}
+
+/// Each block as its number, its kind and its state, such as `1 question done`.
+fn in_short(blocks: &[WireBlock]) -> Vec<String> {
+    let in_short = |block: &WireBlock| {
+        let role = block.role.as_ref().unwrap();
+        let state = role.state.as_deref().unwrap_or_default();
+        let text = format!("{} {} {state}", block.number, role.kind);
+        text.trim_end().to_string()
+    };
+    blocks.iter().map(in_short).collect()
+}
+
+/// The agent of the first task connects, answers with `words` and is gone.
+fn is_answered(core: &WatchedCore, words: &str) {
+    connects(&core.agents, ticket_of(&core.programs, 0)).unwrap();
+    core.programs.prints(0, answers(words));
+    core.programs.ends(0);
+    tell_the_ends(&core.protocol);
+}
+
+fn make(core: &WatchedCore, at: Option<u64>, what: WireToMake) -> WireBlock {
+    match ok(core, Request::MakeBlockHere { at, what }) {
+        Answer::BlockAdded { block, .. } => block,
+        other => panic!("expected the block, got {other:?}"),
+    }
+}
+
+fn types(core: &WatchedCore, block: &WireBlock, text: &str) {
+    let edit = json!({"block": block.number, "version": block.version, "last_change": block.last_change,
+        "finding": block.finding, "range": [0, 0], "text": text});
+    let edits = vec![serde_json::from_value(edit).unwrap()];
+    let document = NOTES.to_string();
+    let group = None;
+    ok(
+        core,
+        Request::TypeInBlocks {
+            document,
+            edits,
+            group,
+        },
+    );
+    core.pass_on();
+}
+
+fn gives(core: &WatchedCore, block: u64) -> WireTask {
+    match ok(core, Request::GiveBlock { block }) {
+        Answer::TaskGiven { task } => task,
+        other => panic!("expected the task, got {other:?}"),
+    }
+}
+
+/// The next list of blocks that `watched` is told of.
+fn list_told(watched: &Watched) -> (Vec<u64>, Vec<WireBlock>) {
+    loop {
+        if let Message::Push(Push::BlocksChanged { order, blocks, .. }) = next(watched) {
+            return (order, blocks);
+        }
+    }
+}
+
+#[test]
+fn the_requests_in_json() {
+    let what = WireToMake::AQuestion;
+    let requests = [
+        (Request::OpenNoteBlocks, json!({"ask": "open_note_blocks"})),
+        (
+            Request::MakeBlockHere { at: Some(3), what },
+            json!({"ask": "make_block_here", "at": 3, "what": "a_question"}),
+        ),
+        (
+            Request::GiveBlock { block: 3 },
+            json!({"ask": "give_block", "block": 3}),
+        ),
+    ];
+    for (request, expected) in requests {
+        assert_eq!(serde_json::to_value(&request).unwrap(), expected);
+        let read: Request = serde_json::from_value(expected).unwrap();
+        assert_eq!(read, request);
+    }
+}
+
+#[test]
+fn a_window_that_watches_first_is_told_of_the_first_note() {
+    let core = WatchedCore::in_memory();
+    core.while_serving(|| {
+        let watched = core.watching(NOTES);
+
+        assert_eq!(ok(&core, Request::OpenNoteBlocks), Answer::NoteBlocksOpen);
+
+        let (order, told) = list_told(&watched);
+        assert_eq!(order, [1]);
+        assert_eq!(in_short(&told), ["1 note"]);
+    });
+}
+
+#[test]
+fn a_block_is_made_where_the_cursor_is_and_told_of() {
+    let core = WatchedCore::in_memory();
+    core.while_serving(|| {
+        ok(&core, Request::OpenNoteBlocks);
+        let note = blocks(&core).remove(0);
+        types(&core, &note, "the clock\n");
+        let watched = core.watching(NOTES);
+
+        let made = make(&core, Some(1), WireToMake::AQuestion);
+
+        assert_eq!(made.number, 2);
+        assert_eq!(made.role.unwrap().depth, 1);
+        assert_eq!(list_told(&watched).0, [1, 2]);
+    });
+}
+
+#[test]
+fn a_question_is_given_and_its_answer_is_there_with_the_news_of_the_task() {
+    let core = WatchedCore::in_memory();
+    core.while_serving(|| {
+        ok(&core, Request::OpenNoteBlocks);
+        let question = make(&core, Some(1), WireToMake::AQuestion);
+        types(&core, &question, "which clock?");
+
+        let task = gives(&core, question.number);
+
+        assert_eq!((task.noted, task.in_block), (true, Some(question.number)));
+        assert_eq!(in_short(&blocks(&core)), ["1 question at_work"]);
+
+        is_answered(&core, "the steady one");
+
+        let now = blocks(&core);
+        assert_eq!(in_short(&now), ["1 question done", "2 answer"]);
+        assert_eq!(now[1].text, "the steady one\n");
+    });
+}
+
+/// The question was away while its agent worked. The undo that shows it does not say that an agent is at work.
+#[test]
+fn an_undo_that_brings_a_question_back_brings_its_answer() {
+    let core = WatchedCore::in_memory();
+    core.while_serving(|| {
+        ok(&core, Request::OpenNoteBlocks);
+        types(&core, &blocks(&core)[0], "the clock\n");
+        let question = make(&core, Some(1), WireToMake::AQuestion);
+        types(&core, &question, "which clock?");
+        gives(&core, question.number);
+        let document = NOTES.to_string();
+        let block = question.number;
+        ok(&core, Request::RemoveBlock { document, block });
+        is_answered(&core, "the steady one");
+
+        let document = NOTES.to_string();
+        ok(&core, Request::Undo { document });
+
+        let expected = ["1 note", "2 question done", "3 answer"];
+        assert_eq!(in_short(&blocks(&core)), expected);
+    });
+}
+
+#[test]
+fn a_note_is_not_given() {
+    let core = WatchedCore::in_memory();
+    ok(&core, Request::OpenNoteBlocks);
+
+    let refusal = refused(&core, Request::GiveBlock { block: 1 });
+
+    assert_eq!(refusal.reason, "asks_for_nothing");
+}
+
+#[test]
+fn the_files_of_the_notes_are_not_among_those_to_pick_from() {
+    let core = WatchedCore::in_memory();
+    ok(&core, Request::OpenNoteBlocks);
+
+    let files = ok(&core, Request::Files);
+
+    assert_eq!(files, Answer::Files(vec![support::A_PATH.to_string()]));
+}
+
+/// Such a window would put marks into a line of a block.
+#[test]
+fn a_window_from_before_the_blocks_is_told_to_be_installed_again() {
+    let core = WatchedCore::in_memory();
+
+    let refusal = refused(&core, Request::OpenNotes);
+
+    assert_eq!(refusal.reason, "older_window");
+    assert!(refusal.text.contains("older than the core"));
+}

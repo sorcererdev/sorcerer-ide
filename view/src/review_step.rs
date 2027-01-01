@@ -1,7 +1,5 @@
 //! What the panel asks of the core: the list, what becomes of a row, and the way from a row to its code.
 
-use std::ops::Range;
-
 use sorcerer_ide::protocol::messages::{
     Request, WireBlock, WireHunk, WireNode, WireNodeToAdd, WirePlace, WireReviewGroup,
     WireReviewRow, WireRowIs, WireRowSeen,
@@ -32,8 +30,8 @@ pub(crate) enum ReviewStep {
     StopTask(u64),
     /// This task, which is over, to be kept no more.
     ForgetTask(u64),
-    /// This line of the notes, to be given to an agent.
-    GiveLine(LineToGive),
+    /// The block of the notes with this number, to be given to an agent.
+    GiveBlock(u64),
     /// The list, for the first change of this task.
     CodeOfTask(u64),
     /// The list, for the changes that are marked where the cursor is, to be accepted or rejected.
@@ -59,16 +57,6 @@ pub(crate) struct PlaceInAFile {
     definition: Option<(usize, usize)>,
 }
 
-/// A line of the notes, and the text that the person saw it in.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct LineToGive {
-    block: u64,
-    version: String,
-    last_change: u64,
-    finding: u64,
-    range: (usize, usize),
-}
-
 impl ReviewStep {
     pub(crate) fn request(&self, document: &str) -> Request {
         let document = document.to_string();
@@ -77,7 +65,7 @@ impl ReviewStep {
             | ReviewStep::Find(_)
             | ReviewStep::CodeOfTask(_)
             | ReviewStep::DecideHere { .. } => Request::ToReview,
-            ReviewStep::GiveLine(line) => line.request(document),
+            ReviewStep::GiveBlock(block) => Request::GiveBlock { block: *block },
             ReviewStep::StopTask(task) => Request::StopTask { task: *task },
             ReviewStep::ForgetTask(task) => Request::ForgetTask { task: *task },
             ReviewStep::Decide { decision, rows } => decision.request(document, rows.clone()),
@@ -95,40 +83,16 @@ impl ReviewStep {
         }
     }
 
-    /// Whether it changes a text.
-    pub(crate) fn changes_the_text(&self) -> bool {
+    /// Whether it changes a text or starts an agent, so that nobody here can say what is done until it is answered.
+    pub(crate) fn has_something_in_doubt(&self) -> bool {
         matches!(
             self,
-            ReviewStep::GiveLine(_)
+            ReviewStep::GiveBlock(_)
                 | ReviewStep::Decide {
                     decision: Decision::Reject,
                     ..
                 }
         )
-    }
-}
-
-impl LineToGive {
-    /// The line with these `bytes` of `block`.
-    pub(crate) fn of(block: &WireBlock, bytes: Range<usize>) -> LineToGive {
-        LineToGive {
-            block: block.number,
-            version: block.version.clone(),
-            last_change: block.last_change,
-            finding: block.finding,
-            range: (bytes.start, bytes.end),
-        }
-    }
-
-    fn request(&self, document: String) -> Request {
-        Request::GiveLine {
-            document,
-            block: self.block,
-            version: self.version.clone(),
-            last_change: self.last_change,
-            finding: self.finding,
-            range: self.range,
-        }
     }
 }
 
@@ -182,8 +146,8 @@ fn lines_of_its_definition(row: &WireReviewRow) -> Option<(usize, usize)> {
 }
 
 impl PlaceInAFile {
-    /// Where a task was given for these `lines` of `file`, as the file was then.
-    pub(crate) fn where_a_task_was_given(file: &str, lines: (usize, usize)) -> PlaceInAFile {
+    /// Where something was asked about these `lines` of `file`, as the file was then.
+    pub(crate) fn where_something_was_asked(file: &str, lines: (usize, usize)) -> PlaceInAFile {
         PlaceInAFile {
             file: file.to_string(),
             line: lines.0,
@@ -198,15 +162,6 @@ impl PlaceInAFile {
             line: block.lines.0,
             definition: None,
         }
-    }
-
-    pub(crate) fn file(&self) -> &str {
-        &self.file
-    }
-
-    /// The line of the file, counted from 1.
-    pub(crate) fn line(&self) -> usize {
-        self.line
     }
 
     /// Where the place is in the first of `blocks` that shows it.

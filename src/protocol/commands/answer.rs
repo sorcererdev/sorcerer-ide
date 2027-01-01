@@ -37,10 +37,12 @@ use crate::history::queries::place_now::HistoryPlace;
 use crate::kernel::hash::Hash;
 use crate::kernel::hex_start::{HexStart, HexStartError};
 use crate::kernel::node_id::NodeId;
-use crate::notes::NotesRefusal;
-use crate::notes::commands::give_at_code::give_at_code;
-use crate::notes::commands::give_line::{GiveLineRequest, give_line};
-use crate::notes::commands::open_notes::open_notes;
+use crate::notes::commands::ask_from_code::ask_from_code;
+use crate::notes::commands::give_block::give_block;
+use crate::notes::commands::make_here::{MakeHereRequest, make_here};
+use crate::notes::commands::open_blocks::open_blocks;
+use crate::notes::commands::write_answers::write_answers;
+use crate::notes::{NotesRefusal, ToMake, notes_document};
 use crate::protocol::commands::answer_history::{
     bring_a_version_back, in_seconds, lines_of_a_version, versions_of,
 };
@@ -54,7 +56,7 @@ use crate::protocol::messages::{
     WireEdit, WireEntry, WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk,
     WireMade, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WirePlaceAsked,
     WireRefusal, WireReviewGroup, WireReviewRow, WireRole, WireRowIs, WireRowRefused, WireRowSeen,
-    WireSavedFile, WireSession, WireUnsaved, WireWhat,
+    WireSavedFile, WireSession, WireToMake, WireUnsaved, WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -378,18 +380,11 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             };
             give_a_task(protocol, None, instruction, asked)
         }
-        Request::GiveLine {
-            document,
-            block,
-            version,
-            last_change,
-            finding,
-            range,
-        } => {
-            let place = place_given(&document, block, &version, (last_change, finding), range)?;
-            let task = give_line(&protocol.notes, &GiveLineRequest { place });
+        Request::GiveBlock { block } => {
+            let task = give_block(&protocol.notes, BlockNumber(block)).map_err(notes_refusal)?;
+            pass_told_on(protocol);
             Ok(Answer::TaskGiven {
-                task: wire_task(task.map_err(notes_refusal)?),
+                task: wire_task(task),
             })
         }
         Request::StopTask { task } => {
@@ -400,12 +395,13 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             forget_task(&protocol.tasks, TaskNumber(task)).map_err(tasks_refusal)?;
             Ok(Answer::TaskForgotten)
         }
-        Request::OpenNotes => {
-            let file = open_notes(&protocol.notes).map_err(notes_refusal)?;
-            Ok(Answer::NotesOpen {
-                file: file.to_string(),
-            })
+        Request::OpenNotes => Err(window_is_older()),
+        Request::OpenNoteBlocks => {
+            open_blocks(&protocol.notes).map_err(notes_refusal)?;
+            pass_told_on(protocol);
+            Ok(Answer::NoteBlocksOpen)
         }
+        Request::MakeBlockHere { at, what } => make_a_block_here(protocol, at, what),
         Request::LookAtTheDisk => {
             look_again(workspace).map_err(wire_refusal)?;
             ask_for_a_reading(&protocol.definitions);
@@ -527,7 +523,7 @@ fn wire_made((block, number): (BlockNumber, ChangeNumber)) -> WireMade {
 fn undo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
     let name = document_name(document)?;
     let undone = undo(&protocol.documents, &name, Author::Person).map_err(documents_refusal)?;
-    pass_told_on(protocol);
+    tell_what_it_turned(protocol, &name);
     Ok(Answer::Undone {
         group: undone.group.0,
         changes: wire_block_changes(undone.changes),
@@ -541,7 +537,7 @@ fn undo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
 fn redo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
     let name = document_name(document)?;
     let redone = redo(&protocol.documents, &name, Author::Person).map_err(documents_refusal)?;
-    pass_told_on(protocol);
+    tell_what_it_turned(protocol, &name);
     Ok(Answer::Redone {
         group: redone.group.0,
         changes: wire_block_changes(redone.changes),
@@ -549,6 +545,15 @@ fn redo_in(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
         stayed_away: wire_numbers(&redone.stayed_away),
         went: wire_numbers(&redone.went),
     })
+}
+
+/// Tells of the undo or the redo in the document. One in the notes may have brought a question back whose agent ended while it
+/// was away: that is written first, so that no window is told that an agent is still at work.
+fn tell_what_it_turned(protocol: &Protocol, document: &DocumentName) {
+    if notes_document().is_ok_and(|notes| notes == *document) {
+        write_answers(&protocol.notes);
+    }
+    pass_told_on(protocol);
 }
 
 fn wire_numbers(blocks: &[BlockNumber]) -> Vec<u64> {
@@ -625,10 +630,40 @@ fn give_a_task(
         asked,
         about: About::ThePlace,
     };
-    let task = give_at_code(&protocol.notes, &request).map_err(tasks_refusal)?;
+    let task = ask_from_code(&protocol.notes, &request).map_err(tasks_refusal)?;
+    pass_told_on(protocol);
     Ok(Answer::TaskGiven {
         task: wire_task(task),
     })
+}
+
+/// `MakeBlockHere`: an empty block of the notes to write in. It is told of as in `add_a_block`.
+fn make_a_block_here(
+    protocol: &Protocol,
+    at: Option<u64>,
+    what: WireToMake,
+) -> Result<Answer, Refused> {
+    let request = MakeHereRequest {
+        at: at.map(BlockNumber),
+        what: match what {
+            WireToMake::ANote => ToMake::ANote,
+            WireToMake::AQuestion => ToMake::AQuestion,
+            WireToMake::ATask => ToMake::ATask,
+        },
+    };
+    let added = make_here(&protocol.notes, &request).map_err(notes_refusal)?;
+    pass_told_on(protocol);
+    Ok(Answer::BlockAdded {
+        block: wire_block(protocol, added.block),
+        at: added.at,
+        was_there: added.was_there,
+    })
+}
+
+/// The refusal of what only a window from before the notes had blocks asks for. It shows the text to the person.
+fn window_is_older() -> Refused {
+    let text = "this window is older than the core and cannot show the notes: install it again";
+    refusal_of("older_window", text.to_string())
 }
 
 /// The place that a task, a question or a line of the notes is given at, by what the client read of it.
@@ -679,7 +714,9 @@ fn delete_a_definition(
 /// `Files`: the files of the repository.
 fn files_to_pick_from(workspace: &Workspace) -> Result<Answer, Refused> {
     let found = files(workspace).map_err(wire_refusal)?;
-    let paths = found.iter().map(|file| file.as_str().to_string());
+    // The person reads the editor's own files as the notes.
+    let theirs = found.iter().filter(|file| !file.is_the_editors_own());
+    let paths = theirs.map(|file| file.as_str().to_string());
     Ok(Answer::Files(paths.collect()))
 }
 
@@ -1116,8 +1153,7 @@ fn notes_refusal(refusal: NotesRefusal) -> Refused {
         NotesRefusal::Workspace(refusal) => return wire_refusal(refusal),
         NotesRefusal::Documents(refusal) => return documents_refusal(refusal),
         NotesRefusal::Tasks(refusal) => return tasks_refusal(refusal),
-        NotesRefusal::NotTheNotes => "not_the_notes",
-        NotesRefusal::PlainLine => "plain_line",
+        NotesRefusal::AsksForNothing => "asks_for_nothing",
         NotesRefusal::AtWork { .. } => "at_work",
         NotesRefusal::DoneAlready => "done_already",
     };

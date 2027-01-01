@@ -1,7 +1,5 @@
 //! The edits of the actions that type: `insert_text`, `indent`, `delete_back`, `break_line` and `open_line`.
 
-use sorcerer_ide::kernel::note_line::belongs_to_the_line_above;
-
 use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::action::Side;
@@ -313,51 +311,6 @@ impl Typing<'_> {
             ..Landing::at(at)
         };
         Some((replaced, landing))
-    }
-
-    /// Puts `mark` at the start of each head's line where that is blank, in place of its blanks. Below any other line, and
-    /// below those that belong to it, a new line begins with it. The head is behind the mark.
-    ///
-    /// With `- [ ] ` on the line `a wish`, that stays as it is, and `- [ ] ` is the line below it.
-    pub(crate) fn mark_a_line(&self, mark: &str) -> PlannedEdits {
-        let heads = self.selections.iter().map(Selection::head);
-        let (replaced, landings) = heads.filter_map(|head| self.marked_at(head, mark)).unzip();
-        PlannedEdits::of(replaced, landings, &self.text, self.blocks)
-    }
-
-    fn marked_at(&self, head: Position, mark: &str) -> Option<(Replaced, Landing)> {
-        let number = self.text.number_of_line_at(head)?;
-        let line = self.text.line(number)?;
-        let (at, count, text) = if line.has_text() {
-            let last = self.text.line(self.last_that_belongs_to(number))?;
-            let line_end = self.text.line_end_like_that_at(head);
-            (last.at(last.end()), 0, format!("{line_end}{mark}"))
-        } else {
-            let blanks = line.end() - line.start();
-            (line.at(line.start()), blanks, mark.to_string())
-        };
-        let replaced = Replaced {
-            text,
-            made_of: MadeOf::ANewLine,
-            ..Replaced::by_nothing(at, count)
-        };
-        Some((replaced, Landing::at(at)))
-    }
-
-    /// The last of the lines that belong to line `number` of the notes, or that line itself.
-    fn last_that_belongs_to(&self, number: usize) -> usize {
-        let below = (number + 1..).take_while(|below| {
-            let line = self.text.line(*below);
-            line.is_some_and(|line| belongs_to_the_line_above(self.text_of_the_line(&line)))
-        });
-        below.last().unwrap_or(number)
-    }
-
-    /// All of `line`, but its line end.
-    fn text_of_the_line(&self, line: &Line) -> &str {
-        let number = line.at(line.start()).block;
-        let block = self.blocks.iter().find(|block| block.number == number);
-        block.map_or("", |block| &block.text[line.start()..line.end()])
     }
 
     /// Where `line` ends, which is in the block below where that goes on with it.

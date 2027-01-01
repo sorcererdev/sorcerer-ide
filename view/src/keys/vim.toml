@@ -300,14 +300,15 @@ keys."enter" = "prompt_accept"
 keys."escape" = "prompt_cancel"
 keys."backspace" = "prompt_delete_back"
 
-# In the notes. What begins something in the code goes there first. The keys for blocks and definitions do nothing here,
-# as the notes are one block.
+# In the notes. What begins something in the code goes there first. The keys for definitions do nothing here, and
+# nor does `space X`: one key does not take all of the notes out.
 [[layer]]
 when = "buffer == notes and mode != insert and prompt == closed"
 keys."space p" = { do = "other_buffer", name = "back to the code" }
+keys."space o" = { do = ["insert_note", "set mode insert"], name = "write a note" }
 keys."space q" = { do = ["insert_question", "set mode insert"], name = "write a question for an agent" }
 keys."space t" = { do = ["insert_task", "set mode insert"], name = "write a task for an agent" }
-keys."enter" = { do = "give_line", name = "give the line to an agent, or go to its code" }
+keys."enter" = { do = "give_block", name = "give this to an agent, or go to its code" }
 keys."space a" = { do = ["other_buffer", "find_definition"], name = "find a definition" }
 keys."space f" = { do = ["other_buffer", "find_file"], name = "open a file" }
 keys."space e" = { do = ["other_buffer", "tree"], name = "the files and their definitions" }

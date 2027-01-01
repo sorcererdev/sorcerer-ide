@@ -1,6 +1,6 @@
 //! Going over to the other pane: what a view leaves to the other one, and what the notes do as they come and go.
 
-use crate::actions::action::{Action, PaneAction, Target};
+use crate::actions::action::{Action, PaneAction};
 use crate::buffers::{Buffer, HandedOver};
 use crate::exchange::InLine;
 use crate::opening::Opening;
@@ -16,16 +16,6 @@ impl View {
     /// Nothing more is taken here until that is done, which it is after this input.
     pub(crate) fn go_on_in_a_pane(&mut self, to: PaneAction, left: Vec<Action>) {
         self.left_to_the_other = Some((to, left));
-    }
-
-    /// Shows the other buffer, with the cursor on this `line` of it: for line 42 the actions of `4 2 G` run there.
-    pub(super) fn go_over_to_line(&mut self, line: usize) {
-        let digits = line.to_string().into_bytes();
-        let count = digits
-            .into_iter()
-            .map(|digit| Action::CountDigit(digit - b'0'));
-        let go_there = count.chain([Action::Move(Target::Line)]).collect();
-        self.go_on_in_a_pane(PaneAction::Other, go_there);
     }
 
     /// What the window is to do with its panes, when a key has said so, and what is to go on where the keys are then. The

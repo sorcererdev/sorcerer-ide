@@ -164,7 +164,10 @@ impl View {
             (Some(Asked::Nodes { file }), Reply::Ok(Answer::NodesToAdd(nodes))) => {
                 self.list_the_nodes(file, nodes);
             }
-            (Some(Asked::Added { .. }), Reply::Ok(Answer::BlockAdded { block, at, .. })) => {
+            (
+                Some(Asked::Added { .. } | Asked::Made),
+                Reply::Ok(Answer::BlockAdded { block, at, .. }),
+            ) => {
                 self.go_to_what_was_added(Position {
                     block: block.number,
                     byte: *at,
@@ -194,7 +197,8 @@ impl View {
                     Asked::Files
                     | Asked::Nodes { .. }
                     | Asked::Created { .. }
-                    | Asked::Added { .. },
+                    | Asked::Added { .. }
+                    | Asked::Made,
                 ),
                 reply,
             ) => {
@@ -221,7 +225,12 @@ impl View {
             ) => {
                 self.read_again_without_the_block();
             }
-            (Some(Asked::Removed), reply) => {
+            (Some(Asked::Left { landing }), Reply::Ok(Answer::BlockRemoved { .. })) => {
+                self.exchange.the_paused_row_has_moved_a_head();
+                self.exchange
+                    .read_again_and_land(vec![Landing::at(landing)]);
+            }
+            (Some(Asked::Removed | Asked::Left { .. }), reply) => {
                 self.stay_with_the_block_saying(why_not_done(reply, NO_ANSWER_TO_REMOVING));
             }
             (Some(Asked::Definition { look }), reply) => self.take_the_definition(look, reply),

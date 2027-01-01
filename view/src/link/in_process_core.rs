@@ -13,11 +13,10 @@ use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::main::Documents;
-use sorcerer_ide::notes::commands::write_ends::write_ends;
-use sorcerer_ide::notes::main::Notes;
 use sorcerer_ide::protocol::commands::{
     listen::listen, pass_told_on::pass_told_on, push_list_read::push_list_read,
-    push_tasks::push_tasks, send::send, serve::serve, tell_to_review::tell_to_review,
+    push_tasks::push_tasks, send::send, serve::serve, tell_the_ends::tell_the_ends,
+    tell_to_review::tell_to_review,
 };
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::{LinkError, Request};
@@ -155,13 +154,8 @@ fn look_at_one_held_file(parts: &InProcessParts) {
 
 /// Tells the links that watch of the tasks, each time that something became of one, until the news ends.
 fn pass_tasks_on(parts: &InProcessParts) {
-    let notes = Notes::over(
-        Arc::clone(&parts.workspace),
-        Arc::clone(&parts.documents),
-        Arc::clone(&parts.tasks),
-    );
     while wait_for_news(&parts.tasks).is_some() {
-        write_ends(&notes);
+        tell_the_ends(&parts.protocol);
         push_tasks(&parts.protocol);
     }
 }

@@ -283,18 +283,6 @@ fn look_at_the_disk_is_answered_at_once() {
 }
 
 #[test]
-fn open_notes_is_answered_with_the_file() {
-    let protocol = protocol_with_version_a();
-
-    let reply = answer(&protocol, Request::OpenNotes);
-
-    let file = ".sorcerer-ide/notes.md".to_string();
-    assert_eq!(reply, Reply::Ok(Answer::NotesOpen { file }));
-    let asked = serde_json::to_string(&Request::OpenNotes).unwrap();
-    assert_eq!(asked, r#"{"ask":"open_notes"}"#);
-}
-
-#[test]
 fn sessions_with_none_one_and_two() {
     let held = agents_at_1000();
     let (agents, clock) = &held;

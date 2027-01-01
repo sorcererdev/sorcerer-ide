@@ -4,7 +4,7 @@ mod support;
 
 use sorcerer_ide_view::buffers::{Buffer, Buffers};
 use sorcerer_ide_view::input::Input;
-use support::two_buffers::{NOTES, TwoBuffers};
+use support::two_buffers::{FIRST_NOTE, NOTES, TwoBuffers};
 use support::{A_PATH, Desk, TestCore, VERSION_A, head};
 
 #[test]
@@ -15,8 +15,8 @@ fn space_p_shows_the_notes_and_space_p_the_code_at_its_old_place() {
 
     two.press("space p");
     assert_eq!(two.buffers.shown(), Buffer::Notes);
-    assert_eq!(two.text_of_the_notes(), "");
-    assert_eq!(two.core.disk.read(NOTES).as_deref(), Some(""));
+    assert_eq!(two.listed_in_the_notes(), ["0 note: "]);
+    assert_eq!(two.core.disk.read(FIRST_NOTE).as_deref(), Some(""));
     two.press("i a enter b escape k");
     let notes = head(two.buffers.view());
 
@@ -31,7 +31,7 @@ fn space_p_shows_the_notes_and_space_p_the_code_at_its_old_place() {
 fn no_file_is_made_before_the_notes_are_shown() {
     let two = TwoBuffers::over_version_a();
 
-    assert_eq!(two.core.disk.read(NOTES), None);
+    assert_eq!(two.core.disk.read(FIRST_NOTE), None);
     assert_eq!(two.notes.requests_seen().len(), 1);
 }
 
@@ -119,11 +119,11 @@ fn with_no_notes_the_code_stays_and_the_status_says_why() {
 fn leaving_the_notes_saves_them() {
     let mut two = TwoBuffers::over_version_a();
     two.press("space p i a escape");
-    assert_eq!(two.core.disk.read(NOTES).as_deref(), Some(""));
+    assert_eq!(two.core.disk.read(FIRST_NOTE).as_deref(), Some(""));
 
     two.press("space p");
 
-    assert_eq!(two.core.disk.read(NOTES).as_deref(), Some("a"));
+    assert_eq!(two.core.disk.read(FIRST_NOTE).as_deref(), Some("a"));
 }
 
 /// With no core the notes cannot be saved, and the code is shown all the same.
@@ -141,15 +141,22 @@ fn the_notes_are_left_with_no_core_too() {
 }
 
 #[test]
-fn space_x_in_the_notes_takes_nothing_out() {
-    let mut two = TwoBuffers::over_version_a();
-    two.press("space p i a escape");
+fn space_x_in_the_notes_takes_one_block_out_and_no_key_takes_all() {
+    let core = TestCore::with_version_a();
+    core.disk.write(NOTES, "a wish\n- [ ] go\n");
+    let mut two = TwoBuffers::over(core);
+    two.press("space p space X space z space d");
+    assert_eq!(two.view(Buffer::Notes).blocks().len(), 2);
 
-    two.press("space x space X space z space d");
-
-    assert_eq!(two.view(Buffer::Notes).blocks().len(), 1);
-    assert_eq!(two.text_of_the_notes(), "a");
+    two.press("space x");
+    assert_eq!(two.listed_in_the_notes(), ["0 task open: go"]);
     assert_eq!(two.buffers.shown(), Buffer::Notes);
+
+    two.press("u");
+    assert_eq!(
+        two.listed_in_the_notes(),
+        ["0 note: a wish", "0 task open: go"]
+    );
 }
 
 /// What finds something for the code goes there first, and its list opens there.

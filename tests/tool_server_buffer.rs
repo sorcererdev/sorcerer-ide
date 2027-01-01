@@ -18,8 +18,8 @@ use sorcerer_ide::tool_server::Tool;
 use sorcerer_ide::tool_server::commands::call_tool::{CallToolRequest, ToolAnswer, call_tool};
 use sorcerer_ide::tool_server::main::ToolServer;
 use sorcerer_ide::workspace::SessionNumber;
+use support::blocks_core::OLD_NOTES as NOTES;
 use support::document_core::{Core, FN_AT, file};
-use support::notes_core::NOTES;
 use support::{A_PATH, MovedClock, NOW_COMMENTED, VERSION_A, definitions_nobody_reads};
 
 const NOW_ID: &str = "106@5613ed51.76887934";

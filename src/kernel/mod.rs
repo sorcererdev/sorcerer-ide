@@ -12,7 +12,6 @@
 //! - node ids (`node_id`): the name of a node in one version of a file;
 //! - carry (`carry`): which node of an old tree is which node of a new one;
 //! - a text that is looked for (`sought`): where it is in another text, in any case or in its own;
-//! - the mark of a line of the notes (`note_line`): a question or a task, and where it stands.
 //!
 //! Everything here is deterministic and fast. The same input always gives the same output: no
 //! files, no processes, no network, no clock, no randomness and no ports. An id is worked out
@@ -32,7 +31,6 @@ pub mod hash;
 pub mod hex_start;
 pub mod kept;
 pub mod node_id;
-pub mod note_line;
 pub mod sought;
 pub mod text;
 pub mod tree;

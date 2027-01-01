@@ -7,16 +7,16 @@ use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::view::View;
-use support::two_buffers::{NOTES, TwoBuffers};
+use support::two_buffers::{NOTES, TwoBuffers, some_block_has};
 use support::{A_PATH, RecordingLink, SYSTEM_CLOCK_PATH, TestCore};
 
 const NOW: &str = "fn now(&self) -> SystemTime {";
 const START: &str = "const START_OF_2026: u64 = 1_767_225_600;";
 
-/// A window on an empty document, with `text` as the notes. They were shown once, and the code has the keys.
-fn on_the_start_page(text: &str) -> TwoBuffers {
+/// A window on an empty document, with the note `a wish`. The notes were shown once, and the code has the keys.
+fn on_the_start_page() -> TwoBuffers {
     let core = TestCore::with_version_a();
-    core.disk.write(NOTES, text);
+    core.disk.write(NOTES, "a wish\n");
     let code = View::opening(None, Box::new(NoColors), default_mapping());
     let notes = View::opening_the_notes(Box::new(NoColors), default_mapping());
     let mut buffers = Buffers::of(code);
@@ -55,7 +55,7 @@ fn first_agent_answers(two: &mut TwoBuffers) {
 
 fn agent_answers(two: &mut TwoBuffers, program: usize, words: &str) {
     two.core.task_agents.is_done(program, words);
-    two.take_until(Buffer::Notes, |view| view.blocks()[0].text.contains(words));
+    two.take_until(Buffer::Notes, some_block_has(words));
     two.take_what_has_come();
 }
 
@@ -66,20 +66,24 @@ fn press_and_hear(two: &mut TwoBuffers, keys: &str) {
 
 #[test]
 fn what_is_asked_on_the_start_page_is_shown_and_answered_and_taken_back() {
-    for (key, mark) in [("space q", "- [?x1] "), ("space t", "- [x1] ")] {
-        let mut two = on_the_start_page("a wish\n");
+    for (key, kind) in [("space q", "question"), ("space t", "task")] {
+        let mut two = on_the_start_page();
         two.press(key);
         two.press("w h y enter");
         assert!(shows_the_start_page(&two));
 
         first_agent_brings_two_blocks(&mut two);
         first_agent_answers(&mut two);
-        let notes = format!("a wish\n{mark}why\n  It is so.\n");
-        assert_eq!(two.text_of_the_notes(), notes);
+        let notes = [
+            "0 note: a wish".to_string(),
+            format!("0 {kind} done: why"),
+            "1 answer: It is so.".to_string(),
+        ];
+        assert_eq!(two.listed_in_the_notes(), notes);
 
         press_and_hear(&mut two, "u");
         assert!(shows_the_start_page(&two));
-        assert_eq!(two.text_of_the_notes(), notes);
+        assert_eq!(two.listed_in_the_notes(), notes);
 
         press_and_hear(&mut two, "ctrl-r");
         assert_eq!(two.view(Buffer::Code).blocks().len(), 2);
@@ -88,8 +92,8 @@ fn what_is_asked_on_the_start_page_is_shown_and_answered_and_taken_back() {
 
 /// The cursor was in the second block. Once both are gone there is nothing to go to.
 #[test]
-fn enter_on_the_done_line_goes_to_the_first_block_that_was_brought() {
-    let mut two = on_the_start_page("");
+fn enter_on_the_done_task_goes_to_the_first_block_that_was_brought() {
+    let mut two = on_the_start_page();
     two.press("space t g o enter");
     first_agent_brings_two_blocks(&mut two);
     first_agent_answers(&mut two);
@@ -114,14 +118,20 @@ fn enter_on_the_done_line_goes_to_the_first_block_that_was_brought() {
 /// The answers come in another order than the questions were given in.
 #[test]
 fn two_that_are_given_at_once_on_the_start_page() {
-    let mut two = on_the_start_page("");
+    let mut two = on_the_start_page();
     two.press("space t o n e enter space q t w o enter");
     two.core.task_agents.connects(0);
     two.core.task_agents.connects(1);
     agent_answers(&mut two, 1, "The second.");
     first_agent_answers(&mut two);
 
-    let notes = "\n- [x1] one\n  It is so.\n- [?x2] two\n  The second.\n";
-    assert_eq!(two.text_of_the_notes(), notes);
+    let notes = [
+        "0 note: a wish",
+        "0 task done: one",
+        "1 answer: It is so.",
+        "0 question done: two",
+        "1 answer: The second.",
+    ];
+    assert_eq!(two.listed_in_the_notes(), notes);
     assert!(shows_the_start_page(&two));
 }

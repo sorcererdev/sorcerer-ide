@@ -6,7 +6,7 @@ use sorcerer_ide_view::actions::action::{
 use sorcerer_ide_view::actions::registry::{registry, sentence_of};
 use sorcerer_ide_view::buffers::Buffer;
 
-use sorcerer_ide_view::sorcerer_ide::protocol::messages::WireWhat;
+use sorcerer_ide_view::sorcerer_ide::protocol::messages::{WireToMake, WireWhat};
 
 const PLAIN_TARGETS: [Target; 33] = [
     Target::Left,
@@ -146,10 +146,15 @@ fn one_of_every_action() -> Vec<Action> {
     );
     actions.extend(
         [
-            AgentAction::InsertQuestion,
-            AgentAction::InsertTask,
-            AgentAction::GiveLine,
+            AgentAction::Insert(WireToMake::ANote),
+            AgentAction::Insert(WireToMake::AQuestion),
+            AgentAction::Insert(WireToMake::ATask),
+            AgentAction::GiveBlock,
             AgentAction::CodeOfTask(3),
+            AgentAction::CodeAt {
+                file: "src/a file.rs".to_string(),
+                lines: (35, 37),
+            },
             AgentAction::KeepHere,
             AgentAction::TakeBackHere,
         ]

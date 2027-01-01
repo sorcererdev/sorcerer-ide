@@ -20,12 +20,14 @@ use crate::workspace::{Author, ChangeMade, Event, FilePath};
 /// before it is missing, the workspace is asked for all that came since. A file that somebody made, deleted or renamed
 /// is as the event says, whatever it was caught up to: what came after that comes in the events after it.
 ///
+/// The editor's own files, such as the notes, are passed over: nothing in them is ever to review.
+///
 /// What is to review in a file that was saved is noted here, to be kept: by the time `keep_review` runs the workspace may
 /// be closed, as when a person saves and stops the core, and then it does not say any more what is saved.
 pub fn follow_changes(review: &Review, events: &[Event]) -> BTreeSet<FilePath> {
     let mut reviewed = review.held.locked();
     let mut to_be_told = BTreeSet::new();
-    for event in events {
+    for event in events.iter().filter(|event| !is_of_the_editors_own(event)) {
         let files = files_whose_lines_change(event);
         let had_a_row = |file: &&FilePath| reviewed.has_a_row_for(file);
         to_be_told.extend(files.iter().copied().filter(had_a_row).cloned());
@@ -60,6 +62,13 @@ fn files_whose_lines_change(event: &Event) -> Vec<&FilePath> {
             Vec::new()
         }
     }
+}
+
+/// Whether `event` is of the editor's own files alone, such as an answer that an agent wrote into the notes. It is there to
+/// be read, and nobody has to accept it.
+fn is_of_the_editors_own(event: &Event) -> bool {
+    let files = files_whose_lines_change(event);
+    !files.is_empty() && files.iter().all(|file| file.is_the_editors_own())
 }
 
 fn follow_one(review: &Review, reviewed: &mut Reviewed, event: &Event) {

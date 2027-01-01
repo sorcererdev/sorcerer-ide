@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use sorcerer_ide::protocol::messages::Message;
+use sorcerer_ide::protocol::messages::{Message, WireBlock};
 use sorcerer_ide_view::buffers::{Buffer, Buffers};
 use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::effect::Effect;
@@ -15,8 +15,11 @@ use super::core::{A_PATH, TestCore};
 use super::keys::key_input;
 use super::recording_link::{RecordingLink, WAIT};
 
-/// The file of the notes.
+/// The file that an older core had the notes in. What a test writes there becomes blocks as the notes are opened.
 pub const NOTES: &str = ".sorcerer-ide/notes.md";
+
+/// The file of the first block of the notes.
+pub const FIRST_NOTE: &str = ".sorcerer-ide/blocks/1.md";
 
 /// The rows of text of the window.
 const ROWS: usize = 20;
@@ -159,6 +162,12 @@ impl TwoBuffers {
         self.view(Buffer::Notes).blocks()[0].text.clone()
     }
 
+    /// Each block of the notes as its depth, what it is, how far, and its text, such as `1 question done: why?`.
+    pub fn listed_in_the_notes(&self) -> Vec<String> {
+        let blocks = self.view(Buffer::Notes).blocks().iter();
+        blocks.map(in_short).collect()
+    }
+
     /// The context `mode` of the view that is shown.
     pub fn mode(&self) -> Option<&str> {
         self.buffers.view().context("mode")
@@ -168,4 +177,17 @@ impl TwoBuffers {
 /// How long any message is awaited, for a test that waits by itself.
 pub fn until() -> Instant {
     Instant::now() + WAIT
+}
+
+/// Whether a block of a view has `text`, as `take_until` asks it.
+pub fn some_block_has(text: &str) -> impl Fn(&View) -> bool + '_ {
+    move |view| view.blocks().iter().any(|block| block.text.contains(text))
+}
+
+fn in_short(block: &WireBlock) -> String {
+    let role = block.role.as_ref().unwrap();
+    let state = role.state.iter().map(|state| format!(" {state}"));
+    let state: String = state.collect();
+    let text = block.text.trim_end_matches('\n');
+    format!("{} {}{state}: {text}", role.depth, role.kind)
 }

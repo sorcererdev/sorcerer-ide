@@ -5,7 +5,7 @@
 //! `set prompt open`, `register +`, `insert_text x`. The words of every argument live in the
 //! tables below, and both reading and writing use those tables, so the two cannot drift apart.
 
-use sorcerer_ide::protocol::messages::WireWhat;
+use sorcerer_ide::protocol::messages::{WireToMake, WireWhat};
 
 use crate::buffers::Buffer;
 
@@ -223,16 +223,18 @@ pub enum RowStep {
 }
 
 /// What a person does about the agents where they write: in the notes, and in the code that agents changed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentAction {
-    /// Marks a line of the notes as a question: the line of the cursor where that is blank, and else a new one below it.
-    InsertQuestion,
-    /// The same as a task.
-    InsertTask,
-    /// Gives the marked line of the cursor to an agent. On a task that is done it goes to the code that was changed.
-    GiveLine,
+    /// Makes an empty block in the notes, for what a person writes next: below the block with the cursor and all that is
+    /// under it. An empty block that nobody was asked about becomes it.
+    Insert(WireToMake),
+    /// Gives the block with the cursor to an agent, a question or a task of the notes. On one that is done it goes to its
+    /// code.
+    GiveBlock,
     /// Goes to the first change to review that the agent of the task with this number made.
     CodeOfTask(u64),
+    /// Goes to these lines of the code, where something was asked. The file may have changed since.
+    CodeAt { file: String, lines: (usize, usize) },
     /// Accepts the changes of agents that are marked on the lines with the selections.
     KeepHere,
     /// Rejects them: the lines of before come back.
@@ -374,6 +376,7 @@ const SET: &str = "set";
 const INSERT_TEXT: &str = "insert_text";
 const ROW: &str = "row";
 const CODE_OF_TASK: &str = "code_of_task";
+const CODE_AT: &str = "code_at";
 
 /// The actions that take no argument, with their names.
 static PLAIN: &[(&str, Action)] = &[
@@ -418,11 +421,18 @@ static PLAIN: &[(&str, Action)] = &[
     ("keep_here", Action::Agent(AgentAction::KeepHere)),
     ("take_back_here", Action::Agent(AgentAction::TakeBackHere)),
     (
-        "insert_question",
-        Action::Agent(AgentAction::InsertQuestion),
+        "insert_note",
+        Action::Agent(AgentAction::Insert(WireToMake::ANote)),
     ),
-    ("insert_task", Action::Agent(AgentAction::InsertTask)),
-    ("give_line", Action::Agent(AgentAction::GiveLine)),
+    (
+        "insert_question",
+        Action::Agent(AgentAction::Insert(WireToMake::AQuestion)),
+    ),
+    (
+        "insert_task",
+        Action::Agent(AgentAction::Insert(WireToMake::ATask)),
+    ),
+    ("give_block", Action::Agent(AgentAction::GiveBlock)),
     ("answer_yes", Action::AnswerYes),
     ("choose_next", Action::ChooseNext),
     ("choose_previous", Action::ChoosePrevious),
@@ -634,6 +644,7 @@ impl Action {
             CODE_OF_TASK => one_word(name, "a task", &words)
                 .and_then(task_number)
                 .map(|task| Action::Agent(AgentAction::CodeOfTask(task))),
+            CODE_AT => code_at(rest),
             SET => set_of_words(&words),
             INSERT_TEXT => Ok(Action::InsertText(
                 (!rest.is_empty()).then(|| rest.to_string()),
@@ -662,6 +673,9 @@ impl Action {
             Action::CountDigit(digit) => format!("{COUNT_DIGIT} {digit}"),
             Action::Panel(PanelAction::Row(step)) => format!("{ROW} {}", word_of(ROW_STEPS, step)),
             Action::Agent(AgentAction::CodeOfTask(task)) => format!("{CODE_OF_TASK} {task}"),
+            Action::Agent(AgentAction::CodeAt { file, lines }) => {
+                format!("{CODE_AT} {}-{} {file}", lines.0, lines.1)
+            }
             Action::Set { context, value } => format!("{SET} {context} {value}"),
             Action::InsertText(text) => {
                 format!(
@@ -882,6 +896,20 @@ fn digit(word: &str) -> Result<u8, String> {
 fn task_number(word: &str) -> Result<u64, String> {
     word.parse::<u64>()
         .map_err(|_| format!("code_of_task takes the number of a task, but got {word}"))
+}
+
+/// Reads `35-37 src/a.rs`. The path is all that is behind the lines, as it may have a blank in it.
+fn code_at(rest: &str) -> Result<Action, String> {
+    let read = || {
+        let (lines, file) = rest.split_once(' ')?;
+        let (first, last) = lines.split_once('-')?;
+        let lines = (first.parse().ok()?, last.parse().ok()?);
+        let file = file.to_string();
+        (!file.is_empty()).then_some(Action::Agent(AgentAction::CodeAt { file, lines }))
+    };
+    read().ok_or_else(|| {
+        format!("code_at takes lines and a file, such as 35-37 src/a.rs, but got {rest}")
+    })
 }
 
 fn set_of_words(words: &[&str]) -> Result<Action, String> {

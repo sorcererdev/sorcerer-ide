@@ -45,14 +45,12 @@ use sorcerer_ide::history::commands::{
 use sorcerer_ide::history::main::History;
 use sorcerer_ide::history::queries::is_it_kept::is_it_kept;
 use sorcerer_ide::history::{IsKept, TRIED_AFTER_THE_END};
-use sorcerer_ide::notes::commands::write_ends::write_ends;
-use sorcerer_ide::notes::main::Notes;
 use sorcerer_ide::platform::adapters::unix_core_sockets::UnixCoreSockets;
 use sorcerer_ide::platform::ports::core_sockets::CoreSockets;
 use sorcerer_ide::protocol::commands::{
     close_watching::close_watching, listen::listen, pass_told_on::pass_told_on,
     push_list_read::push_list_read, push_tasks::push_tasks, send::send, serve::serve,
-    tell_to_review::tell_to_review,
+    tell_the_ends::tell_the_ends, tell_to_review::tell_to_review,
 };
 use sorcerer_ide::protocol::main::Protocol;
 use sorcerer_ide::protocol::messages::Request;
@@ -275,13 +273,8 @@ impl Drop for EndsTasksWhenDropped<'_> {
 /// Tells the windows of the tasks each time that something became of one, until the news ends. A panic ends that push only,
 /// and the next one has every task again.
 fn pass_tasks_on(ways_in: &WaysIn) {
-    let notes = Notes::over(
-        Arc::clone(&ways_in.workspace),
-        Arc::clone(&ways_in.documents),
-        Arc::clone(&ways_in.tasks),
-    );
     while wait_for_news(&ways_in.tasks).is_some() {
-        going_on_after_a_panic(|| write_ends(&notes), tasks_not_told_text);
+        going_on_after_a_panic(|| tell_the_ends(&ways_in.protocol), tasks_not_told_text);
         going_on_after_a_panic(|| push_tasks(&ways_in.protocol), tasks_not_told_text);
     }
 }

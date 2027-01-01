@@ -7,6 +7,7 @@ use crate::documents::commands::lay_out_blocks::{LaidOut, LayOutBlocksRequest, l
 use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use crate::documents::commands::open_document::open_document;
 use crate::documents::queries::every_block::{BlockListed, ShownOrAway, every_block};
+use crate::documents::queries::had_a_block::had_a_block;
 use crate::documents::{DocumentsRefusal, Place, Role, RoleKind};
 use crate::notes::internals::domain::block_files::{
     BlockFile, folder_of_the_blocks, places_of_the_old_notes,
@@ -53,7 +54,7 @@ pub fn open_blocks(notes: &Notes) -> Result<(), NotesRefusal> {
 /// The same for a command that has the lock.
 fn open_them(notes: &Notes) -> Result<(), NotesRefusal> {
     made_where_missing(notes, ignore_file()?, ALL_OF_THE_FOLDER)?;
-    let list = list_that_was_kept(notes);
+    let list = list_that_was_kept(notes)?;
     open_document(&notes.documents, &notes_document()?)?;
     make_blocks_of_old_notes(notes)?;
     match list {
@@ -74,7 +75,7 @@ pub(super) enum AreThere {
 /// those that are open.
 pub(super) fn open_those_that_are_there(notes: &Notes) -> Result<AreThere, NotesRefusal> {
     let are_old = file_text(&notes.workspace, &notes_file()?).is_ok();
-    let is_new = list_that_was_kept(notes) == List::IsNew;
+    let is_new = list_that_was_kept(notes)? == List::IsNew;
     if is_new && !are_old && files_that_no_list_names(notes)?.is_empty() {
         return Ok(AreThere::No);
     }
@@ -96,6 +97,8 @@ pub(super) fn make_file(
     text: &str,
     author: Author,
 ) -> Result<FilePath, NotesRefusal> {
+    // The person may have deleted the folder since it was opened.
+    made_where_missing(notes, ignore_file()?, ALL_OF_THE_FOLDER)?;
     let files = blocks_listed(notes)?;
     let numbers = files.iter().filter_map(|block| BlockFile::of(&block.file));
     let highest = numbers.max().unwrap_or(BlockFile::BEFORE_ALL);
@@ -129,10 +132,11 @@ enum List {
     IsNew,
 }
 
-fn list_that_was_kept(notes: &Notes) -> List {
-    match blocks_listed(notes) {
-        Err(NotesRefusal::Documents(DocumentsRefusal::NoSuchDocument { .. })) => List::IsNew,
-        _ => List::WasKept,
+fn list_that_was_kept(notes: &Notes) -> Result<List, NotesRefusal> {
+    match had_a_block(&notes.documents, &notes_document()?) {
+        Ok(true) => Ok(List::WasKept),
+        Ok(false) | Err(DocumentsRefusal::NoSuchDocument { .. }) => Ok(List::IsNew),
+        Err(refusal) => Err(refusal.into()),
     }
 }
 
@@ -194,25 +198,34 @@ fn lay_out(notes: &Notes, blocks: Vec<LaidOut>) -> Result<(), NotesRefusal> {
 /// One that cannot be moved stays where it is, and the next opening tries again.
 fn set_aside_what_no_list_names(notes: &Notes) -> Result<(), NotesRefusal> {
     for block in files_that_no_list_names(notes)? {
-        let places = block.places_when_removed();
-        drop(move_to_the_first_free(notes, &block.path()?, places));
+        let file = block.path()?;
+        // What was typed into it before it was taken out may be on no disk yet.
+        drop(save(notes, &file, Author::Person));
+        drop(move_to_the_first_free(
+            notes,
+            &file,
+            block.places_when_removed(),
+        ));
     }
     Ok(())
 }
 
 /// One that is no text stays where it is and is no block.
 fn bring_back_what_no_list_names(notes: &Notes) -> Result<(), NotesRefusal> {
-    let mut blocks = blocks_shown(notes)?;
-    if !blocks.is_empty() {
+    if !blocks_shown(notes)?.is_empty() {
         // The old notes are blocks by now, and these files were made of them before.
         return set_aside_what_no_list_names(notes);
     }
+    let mut blocks = Vec::new();
     for block in files_that_no_list_names(notes)? {
         let file = block.path()?;
         if file_text(&notes.workspace, &file).is_ok() {
             let role = A_NOTE;
             blocks.push(LaidOut { file, role });
         }
+    }
+    if blocks.is_empty() {
+        return Ok(());
     }
     lay_out(notes, blocks)
 }

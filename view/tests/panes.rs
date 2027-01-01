@@ -8,7 +8,7 @@ use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::view::View;
 use support::by_hand::refused;
-use support::two_buffers::{NOTES, TwoBuffers};
+use support::two_buffers::{FIRST_NOTE, NOTES, TwoBuffers};
 use support::{A_PATH, Chance, TestCore, VERSION_A, head};
 
 /// The columns of a window as it opens.
@@ -404,7 +404,7 @@ fn a_list_opens_in_the_pane_with_the_keys() {
 fn the_notes_are_saved_as_their_pane_is_left() {
     let mut two = side_by_side("");
     two.press("ctrl-l i a ctrl-h");
-    assert_eq!(two.core.disk.read(NOTES).as_deref(), Some("a"));
+    assert_eq!(two.core.disk.read(FIRST_NOTE).as_deref(), Some("a"));
 }
 
 /// No key has asked for the save, so the status row of the notes stays as it was.
@@ -421,14 +421,14 @@ fn only_a_refused_save_of_the_notes_left_is_said() {
 
     two.press("ctrl-l i a escape ctrl-h");
     assert_eq!(
-        two.core.disk.read(NOTES).as_deref(),
+        two.core.disk.read(FIRST_NOTE).as_deref(),
         Some("aa wish\n"),
         "saved"
     );
     assert_eq!(said(&two), quiet);
 
     two.press("ctrl-l i b escape");
-    two.core.disk.write(NOTES, "of another program\n");
+    two.core.disk.write(FIRST_NOTE, "of another program\n");
     two.press("ctrl-h");
     assert!(said(&two).contains("changed on disk"), "{}", said(&two));
 }
@@ -451,15 +451,15 @@ fn an_answer_that_came_in_the_notes_is_not_told_of_in_the_code() {
 
 /// The keys are pressed before the notes have heard of the line, and nothing ends the last line there.
 #[test]
-fn words_typed_ahead_at_the_end_stay_out_of_the_line_of_the_code() {
+fn words_typed_ahead_at_the_end_stay_out_of_the_question_of_the_code() {
     let mut two = side_by_side("a wish");
     two.press("3 5 G space q w h y");
     two.press_at_once("enter ctrl-l G A x y z");
     two.settle();
-    two.take_until(Buffer::Notes, |view| view.blocks()[0].text.contains("why"));
+    two.take_until(Buffer::Notes, |view| view.blocks().len() == 2);
     two.press("e n d escape");
-    let line = "- [?~1] why  @ src/platform/adapters/fixed_clock.rs:35";
-    let text = two.text_of_the_notes();
-    assert!(text.lines().any(|each| each == line), "{text}");
-    assert!(text.contains("xyzend"), "{text}");
+    assert_eq!(
+        two.listed_in_the_notes(),
+        ["0 note: a wishxyzend", "0 question at_work: why"]
+    );
 }

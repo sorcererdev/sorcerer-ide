@@ -43,6 +43,7 @@ fn task(number: u64, title: &str) -> WireTask {
         words: String::new(),
         session: None,
         noted: false,
+        in_block: None,
     }
 }
 

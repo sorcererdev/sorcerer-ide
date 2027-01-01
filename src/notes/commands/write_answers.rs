@@ -28,8 +28,19 @@ use crate::workspace::Author;
 /// A question that was taken out keeps its end waiting until an undo shows it. Once a save has forgotten it there is nowhere
 /// to write, and the answer is with the task. Each end is written once, whoever calls this at the same time.
 pub fn write_answers(notes: &Notes) {
+    if !is_something_to_write(notes) {
+        return;
+    }
     let _alone = notes.one_at_a_time();
     write_each_answer(notes);
+}
+
+/// Asked with no lock held, so that an undo does not wait while an agent is started. What is at work on a block that was
+/// given just now is told of again once it ends.
+fn is_something_to_write(notes: &Notes) -> bool {
+    let tasks = tasks_now(&notes.tasks);
+    let is_due = |task: &Task| matches!(task.noted, Noted::In(_)) && task.state.is_over();
+    tasks.iter().any(is_due) || !blocks_nobody_works_on(notes).is_empty()
 }
 
 /// The same for a command that has the lock.
@@ -124,19 +135,26 @@ fn set_state(notes: &Notes, block: &BlockListed, state: AskingState) -> Result<(
 
 /// A block whose task is gone, as 20 newer ones ended while it was away, would say for good that an agent is at work.
 fn open_what_nobody_works_on(notes: &Notes) {
+    for block in blocks_nobody_works_on(notes) {
+        drop(set_state(notes, &block, AskingState::Open));
+    }
+}
+
+/// The blocks that say that an agent is at work, and of which no task is one that is to be written there.
+fn blocks_nobody_works_on(notes: &Notes) -> Vec<BlockListed> {
     let Ok(list) = list_now(notes) else {
-        return;
+        return Vec::new();
     };
     let tasks = tasks_now(&notes.tasks);
     let has_a_task = |block: &BlockListed| {
         let mut blocks = tasks.iter().map(|task| task.noted);
         blocks.any(|noted| noted == Noted::In(block.number))
     };
-    for block in list.iter().filter(|block| says_it_is_at_work(block)) {
-        if !has_a_task(block) {
-            drop(set_state(notes, block, AskingState::Open));
-        }
-    }
+    let at_work = list.iter().filter(|block| says_it_is_at_work(block));
+    at_work
+        .filter(|block| !has_a_task(block))
+        .cloned()
+        .collect()
 }
 
 fn says_it_is_at_work(block: &BlockListed) -> bool {

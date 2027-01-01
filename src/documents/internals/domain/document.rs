@@ -110,6 +110,11 @@ impl Document {
         self.blocks.iter()
     }
 
+    /// Whether it ever had a block, in this run of the core or in one before. Its numbers say so, as none is used twice.
+    pub fn had_a_block(&self) -> bool {
+        self.next_number != BlockNumber::FIRST
+    }
+
     /// The document with no block, shown or away, and with nothing to undo or to redo. Its numbers go on.
     pub fn with_no_blocks(&self) -> Document {
         Document {

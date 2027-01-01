@@ -4,7 +4,8 @@
 use std::collections::VecDeque;
 
 use sorcerer_ide::protocol::messages::{
-    Reply, Request, WireBlockChange, WireByteInFile, WireNode, WirePlace, WireRefusal, WireWhat,
+    Reply, Request, WireBlockChange, WireByteInFile, WireNode, WirePlace, WireRefusal, WireToMake,
+    WireWhat,
 };
 
 use crate::actions::action::Action;
@@ -54,6 +55,10 @@ pub(crate) enum Asked {
     History { opening: u64 },
     /// A block, to be taken out.
     Removed,
+    /// An empty block, to be taken out. The cursor is at `landing` then.
+    Left { landing: Position },
+    /// An empty block of the notes, to be made.
+    Made,
     /// The definition at the cursor, for the question whether to delete it. It is look number `look`.
     Definition { look: usize },
     /// Something about the task whose instruction is in the prompt.
@@ -109,6 +114,16 @@ enum Wanted {
     Remove(u64),
     /// Every block out of the document.
     RemoveAll,
+    /// An empty block of this number out of the document, with the cursor at `landing` then.
+    Leave {
+        block: u64,
+        landing: Position,
+    },
+    /// An empty block of the notes for `what`, with the cursor in the block `at` or in none.
+    MakeHere {
+        at: Option<u64>,
+        what: WireToMake,
+    },
     /// The definition at the cursor, with `request`. It is look number `look`: the core may still be reading the
     /// file.
     Definition {
@@ -361,6 +376,12 @@ impl Exchange {
                 Some((request_to_remove(document, block), Asked::Removed))
             }
             Some(Wanted::RemoveAll) => Some((request_to_remove_all(document), Asked::Removed)),
+            Some(Wanted::Leave { block, landing }) => {
+                Some((request_to_remove(document, block), Asked::Left { landing }))
+            }
+            Some(Wanted::MakeHere { at, what }) => {
+                Some((Request::MakeBlockHere { at, what }, Asked::Made))
+            }
             Some(Wanted::Definition { request, look }) => {
                 Some((request, Asked::Definition { look }))
             }
@@ -404,12 +425,12 @@ impl Exchange {
     pub(crate) fn has_typing_in_doubt(&self) -> bool {
         let is_awaited = match &self.awaited {
             Some(Asked::Typed(_) | Asked::Turned | Asked::Deleted) => true,
-            Some(Asked::Review(step)) => step.changes_the_text(),
+            Some(Asked::Review(step)) => step.has_something_in_doubt(),
             _ => self.awaits_a_task(),
         };
         let is_wanted = match &self.wanted {
             Some(Wanted::Edits { .. } | Wanted::Turns(_) | Wanted::Delete { .. }) => true,
-            Some(Wanted::Review(step)) => step.changes_the_text(),
+            Some(Wanted::Review(step)) => step.has_something_in_doubt(),
             _ => false,
         };
         let is_for_the_tree = self.rows_awaited.is_some();
@@ -484,11 +505,19 @@ impl Exchange {
         matches!(
             self.wanted,
             Some(
-                Wanted::Add { .. } | Wanted::WholeFile(_) | Wanted::Review(ReviewStep::Add { .. })
+                Wanted::Add { .. }
+                    | Wanted::MakeHere { .. }
+                    | Wanted::WholeFile(_)
+                    | Wanted::Review(ReviewStep::Add { .. })
             )
         ) || matches!(
             self.awaited,
-            Some(Asked::Added { .. } | Asked::WholeFile(_) | Asked::Review(ReviewStep::Add { .. }))
+            Some(
+                Asked::Added { .. }
+                    | Asked::Made
+                    | Asked::WholeFile(_)
+                    | Asked::Review(ReviewStep::Add { .. })
+            )
         )
     }
 
@@ -502,6 +531,17 @@ impl Exchange {
     pub(crate) fn ask_to_remove_all(&mut self, shown: Vec<u64>) {
         self.wanted = Some(Wanted::RemoveAll);
         self.taken_out = shown;
+    }
+
+    /// Has the empty `block` taken out of the document, with the cursor at `landing` then.
+    pub(crate) fn ask_to_leave(&mut self, block: u64, landing: Position) {
+        self.wanted = Some(Wanted::Leave { block, landing });
+        self.taken_out = vec![block];
+    }
+
+    /// Has an empty block of the notes made for `what`, with the cursor in the block `at` or in none.
+    pub(crate) fn ask_to_make_here(&mut self, at: Option<u64>, what: WireToMake) {
+        self.wanted = Some(Wanted::MakeHere { at, what });
     }
 
     /// The core has refused to take it out.
@@ -696,6 +736,8 @@ impl Exchange {
                 | Wanted::Add { .. }
                 | Wanted::Remove(_)
                 | Wanted::RemoveAll
+                | Wanted::Leave { .. }
+                | Wanted::MakeHere { .. }
                 | Wanted::Definition { .. }
                 | Wanted::AboutATask { .. }
                 | Wanted::Review(_)

@@ -2,7 +2,6 @@
 
 mod support;
 
-use sorcerer_ide::protocol::messages::Request;
 use sorcerer_ide::review::queries::to_review::to_review;
 use sorcerer_ide::workspace::FilePath;
 use sorcerer_ide::workspace::queries::file_text::file_text;
@@ -10,8 +9,8 @@ use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::sorcerer_ide;
 use sorcerer_ide_view::to_review::Margin;
-use support::two_buffers::{NOTES, TwoBuffers};
-use support::{A_PATH, TestCore, VERSION_A, head};
+use support::two_buffers::TwoBuffers;
+use support::{A_PATH, TestCore, VERSION_A};
 
 const FN_AT: &str = "pub fn at(time: SystemTime) -> Self {";
 const FN_NOW: &str = "fn now(&self) -> SystemTime {";
@@ -253,39 +252,4 @@ fn a_change_over_two_blocks_that_are_both_shown_is_decided_on() {
     two.press("space b");
     assert_eq!(changes_left(&two), 0);
     assert_eq!(text_of_b(&two), THREE_FUNCTIONS);
-}
-
-/// Two answers are in no definition, and so in one row of the panel. Only the one with the cursor goes.
-#[test]
-fn in_the_notes_space_b_takes_an_answer_out() {
-    let core = TestCore::with_version_a();
-    core.disk.write(NOTES, "- [?] who?\n- [?] why?\nend\n");
-    let mut two = TwoBuffers::over(core);
-    two.press("space p enter j enter");
-    for (program, answer) in ["Nobody.", "Because."].into_iter().enumerate() {
-        two.core.task_agents.connects(program);
-        two.core.task_agents.is_done(program, answer);
-        two.take_until(Buffer::Notes, |notes| {
-            notes.blocks()[0].text.contains(answer)
-        });
-    }
-    let answered = "- [?x1] who?\n  Nobody.\n- [?x2] why?\n  Because.\nend\n";
-    assert_eq!(two.text_of_the_notes(), answered);
-    two.take_until(Buffer::Notes, |notes| {
-        notes.frame().status.contains("2 to review")
-    });
-
-    two.press("g g j space b");
-
-    let without = "- [?x1] who?\n- [?x2] why?\n  Because.\nend\n";
-    assert_eq!(two.text_of_the_notes(), without);
-    two.press("u");
-    assert_eq!(two.text_of_the_notes(), answered);
-    assert!(
-        !two.code
-            .requests_seen()
-            .iter()
-            .any(|request| matches!(request, Request::Reject { .. }))
-    );
-    assert_eq!(head(two.view(Buffer::Code)), 0);
 }

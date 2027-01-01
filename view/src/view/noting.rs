@@ -1,27 +1,24 @@
-//! What a person does with a line of the notes that is for an agent: marks it, gives it, and goes to what came of it.
+//! What a person does with the blocks of the notes: makes one, gives one to an agent, goes to what came of it, and leaves an
+//! empty one.
 
-use std::ops::Range;
-
-use sorcerer_ide::kernel::note_line::{
-    NOTES_FILE, NoteKind, NoteMark, NoteState, place_in_the_code,
+use sorcerer_ide::protocol::messages::{
+    WireBlock, WirePlaceAsked, WireReviewGroup, WireRole, WireTask, WireToMake,
 };
-use sorcerer_ide::protocol::messages::{WireBlock, WireReviewGroup, WireTask};
 
 use crate::actions::action::{Action, AgentAction, PaneAction};
 use crate::actions::row::Ran;
 use crate::actions::typing::Typing;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::prompt::WantedOfAnAgent;
-use crate::review_step::{Decision, LineToGive, PlaceInAFile, ReviewStep};
-use crate::tasks::{given_for, is_over};
+use crate::review_step::{Decision, PlaceInAFile, ReviewStep};
+use crate::selections::position::Position;
+use crate::selections::selection::Selection;
+use crate::tasks::given_for;
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
 
-/// Shown when a line without a mark is to be given.
+/// Shown when a block is to be given that asks for nothing.
 const ONLY_A_NOTE: &str = "a note is only for you: space q asks, space t makes a task";
-
-/// Shown when a line is to be given whose agent has not ended yet.
-const AT_WORK_ALREADY: &str = "the agent is at work on this line";
 
 /// Shown when a question is to be given that was answered.
 const ANSWERED_ALREADY: &str = "it is answered: the answer is below it";
@@ -30,54 +27,95 @@ const ANSWERED_ALREADY: &str = "it is answered: the answer is below it";
 const NOT_KNOWN_ANY_MORE: &str =
     "what its agent changed is not known any more: space r has all that is to review";
 
-/// What a key that gives a line has to do.
+/// What a key that gives a block has to do.
 enum WhatToDo {
-    Give(LineToGive),
-    /// Go to the code that this task changed.
-    ShowItsCode(u64),
+    /// Give the block with this number. The core refuses one that an agent is at work on.
+    Give(u64),
+    /// Go to the code, which this action does there.
+    ShowItsCode(AgentAction),
 }
 
-/// The line of the notes that the cursor is on.
-struct LineHere<'a> {
-    block: &'a WireBlock,
-    bytes: Range<usize>,
+/// An empty block that a person leaves, and where the cursor is then.
+struct Leaving {
+    block: u64,
+    landing: Position,
 }
 
 impl View {
-    pub(crate) fn run_about_the_agents(&mut self, action: AgentAction) -> Ran {
+    pub(crate) fn run_about_the_agents(&mut self, action: &AgentAction) -> Ran {
         match action {
-            AgentAction::InsertQuestion => self.mark_a_line(NoteKind::Question),
-            AgentAction::InsertTask => self.mark_a_line(NoteKind::Task),
-            AgentAction::GiveLine => self.give_the_line(),
-            AgentAction::CodeOfTask(task) => self.ask_for_the_code_of(task),
+            AgentAction::Insert(what) => self.make_a_block_here(*what),
+            AgentAction::GiveBlock => self.give_the_block(),
+            AgentAction::CodeOfTask(task) => self.ask_for_the_code_of(*task),
+            AgentAction::CodeAt { file, lines } => self.go_to_the_code_at(file, *lines),
             AgentAction::KeepHere => self.decide_here(Decision::Accept),
             AgentAction::TakeBackHere => self.decide_here(Decision::Reject),
             AgentAction::AskQuestion => self.ask_for_an_instruction(WantedOfAnAgent::AnAnswer),
         }
     }
 
-    fn mark_a_line(&mut self, kind: NoteKind) -> Ran {
-        let state = NoteState::Open;
-        let mark = NoteMark { kind, state }.text();
-        self.have_made(Typing::in_view(self).mark_a_line(&mark))
-    }
+    // --- Making a block and leaving it ---
 
-    /// Has the core start an agent on the line. The number of the task comes into the mark as any change of the text does,
-    /// and so does the answer later: the keys are free as soon as the core has said that the agent was started.
-    fn give_the_line(&mut self) -> Ran {
+    /// Has the core make an empty block for `what`. The cursor is in it then, and what is pressed meanwhile is for it.
+    fn make_a_block_here(&mut self, what: WireToMake) -> Ran {
         if self.take_out_the_indents(DoneWith::All) {
             return Ran::PausesAndRunsAgain;
         }
         self.drop_what_waits();
-        match self.what_to_do_with_the_line() {
-            Ok(WhatToDo::Give(line)) => {
+        let head = self.first_head();
+        let at = head.and_then(|head| self.document.copy().listed_at_or_above(head.block));
+        self.exchange.ask_to_make_here(at, what);
+        Ran::Pauses
+    }
+
+    /// Takes out what is before each cursor. In an empty block of the notes it takes the block out, as the line that one is.
+    /// The cursor is then at the end of the block above, or where there is none at the beginning of the one below. The last
+    /// block stays.
+    pub(crate) fn delete_back_or_leave(&mut self) -> Ran {
+        let Some(leaving) = self.empty_block_to_leave() else {
+            return self.have_made(Typing::in_view(self).delete_back());
+        };
+        self.drop_what_waits();
+        self.exchange.ask_to_leave(leaving.block, leaving.landing);
+        Ran::Pauses
+    }
+
+    fn empty_block_to_leave(&self) -> Option<Leaving> {
+        let [selection] = self.selections() else {
+            return None;
+        };
+        let number = selection.head().block;
+        let blocks = self.blocks();
+        let index = blocks.iter().position(|block| block.number == number)?;
+        let block = &blocks[index];
+        if !Selection::is_empty(selection) || block.role.is_none() || !is_blank(block) {
+            return None;
+        }
+        let above = index.checked_sub(1).map(|above| end_of(&blocks[above]));
+        let below = blocks.get(index + 1).map(beginning_of);
+        Some(Leaving {
+            block: number,
+            landing: above.or(below)?,
+        })
+    }
+
+    // --- Giving a block ---
+
+    /// Has the core start an agent on the block. That one is at work comes with the role of the block, and so does the end
+    /// later: the keys are free as soon as the core has said that the agent was started.
+    fn give_the_block(&mut self) -> Ran {
+        if self.take_out_the_indents(DoneWith::All) {
+            return Ran::PausesAndRunsAgain;
+        }
+        self.drop_what_waits();
+        match self.what_to_do_with_the_block() {
+            Ok(WhatToDo::Give(block)) => {
                 self.exchange
-                    .ask_about_the_review(ReviewStep::GiveLine(line));
+                    .ask_about_the_review(ReviewStep::GiveBlock(block));
                 Ran::Pauses
             }
-            Ok(WhatToDo::ShowItsCode(task)) => {
-                let show_it = Action::Agent(AgentAction::CodeOfTask(task));
-                self.go_on_in_a_pane(PaneAction::Other, vec![show_it]);
+            Ok(WhatToDo::ShowItsCode(action)) => {
+                self.go_on_in_a_pane(PaneAction::Other, vec![Action::Agent(action)]);
                 Ran::GoesOn
             }
             Err(why) => {
@@ -87,73 +125,62 @@ impl View {
         }
     }
 
-    /// What is to be done with the line at the cursor, or why there is nothing to do. A line that says it was given, and on
-    /// which no agent is at work, was given in an earlier run of the core: it can be given again.
-    fn what_to_do_with_the_line(&self) -> Result<WhatToDo, String> {
-        let here = self.line_here().ok_or_else(|| ONLY_A_NOTE.to_string())?;
-        if let Some(why) = why_out_of_date(here.block) {
-            return Err(why.refusal_text(&here.block.file));
+    /// What is to be done with the block at the cursor, or why there is nothing to do.
+    fn what_to_do_with_the_block(&self) -> Result<WhatToDo, String> {
+        let head = self.first_head();
+        let block = head.and_then(|head| self.block_number(head.block));
+        let block = block.ok_or_else(|| ONLY_A_NOTE.to_string())?;
+        if let Some(why) = why_out_of_date(block) {
+            return Err(why.refusal_text(&block.file));
         }
-        let line = &here.block.text[here.bytes.clone()];
-        let (mark, asked) = NoteMark::read(line).ok_or_else(|| ONLY_A_NOTE.to_string())?;
-        match mark.state {
-            NoteState::Given(task) if self.is_at_work_on_the_notes(task) => {
-                Err(AT_WORK_ALREADY.to_string())
+        match &block.role {
+            Some(role) if role.state.as_deref() == Some("done") => {
+                self.what_came_of(block.number, role)
             }
-            NoteState::Open | NoteState::Failed(_) | NoteState::Given(_) => {
-                Ok(WhatToDo::Give(LineToGive::of(here.block, here.bytes)))
-            }
-            NoteState::Done(task) => self.what_came_of(task, mark.kind, asked),
+            Some(role) if role.state.is_some() => Ok(WhatToDo::Give(block.number)),
+            _ => Err(ONLY_A_NOTE.to_string()),
         }
     }
 
-    /// Where `enter` leads on the done line of `task`, whose text is `asked`. A question of the notes changed nothing and
-    /// has no place in the code, and neither has one that was asked where no code was shown. One that was asked in the code
-    /// has.
-    fn what_came_of(&self, task: u64, kind: NoteKind, asked: &str) -> Result<WhatToDo, String> {
-        match (self.known_task(task, asked), kind) {
-            (Some(known), NoteKind::Question) if code_given_for(known).is_some() => {
-                Ok(WhatToDo::ShowItsCode(task))
-            }
-            (_, NoteKind::Question) => Err(ANSWERED_ALREADY.to_string()),
-            (Some(_), NoteKind::Task) => Ok(WhatToDo::ShowItsCode(task)),
-            (None, NoteKind::Task) => Err(NOT_KNOWN_ANY_MORE.to_string()),
-        }
-    }
-
-    fn line_here(&self) -> Option<LineHere<'_>> {
-        let head = self.first_head()?;
-        let line = self.text().line_at(head)?;
-        Some(LineHere {
-            block: self.block_number(head.block)?,
-            bytes: line.start()..line.end(),
-        })
-    }
-
-    fn is_at_work_on_the_notes(&self, number: u64) -> bool {
-        self.task_of_the_notes(number)
-            .is_some_and(|task| !is_over(task))
-    }
-
-    /// Task `number` of this run of the core, if it is the one that the line with the text `asked` was given as. Another
-    /// run gave the same numbers to other lines.
-    fn known_task(&self, number: u64, asked: &str) -> Option<&WireTask> {
-        let is_the_same = |task: &&WireTask| match code_given_for(task) {
-            Some((file, lines)) => {
-                let place = place_in_the_code(file, lines.0);
-                has_the_title_and_the_place(asked, &task.title, &place)
-            }
-            None => task.instruction.trim_start().starts_with(asked.trim()),
+    /// Where `enter` leads on a block that is done: for a task to the first change that its agent made, while this core knows
+    /// the task, and else to the place in the code that it was asked at. A question changed nothing, and one that was asked
+    /// at no code has its answer below it and nothing more.
+    fn what_came_of(&self, block: u64, role: &WireRole) -> Result<WhatToDo, String> {
+        let is_a_question = role.kind == "question";
+        let task = self
+            .task_of_the_block(block)
+            .filter(|_| !is_a_question)
+            .map(|task| AgentAction::CodeOfTask(task.number));
+        let place = role.place.as_ref().map(code_at);
+        let why_not = if is_a_question {
+            ANSWERED_ALREADY
+        } else {
+            NOT_KNOWN_ANY_MORE
         };
-        self.task_of_the_notes(number).filter(is_the_same)
+        let action = task.or(place).ok_or_else(|| why_not.to_string())?;
+        Ok(WhatToDo::ShowItsCode(action))
     }
 
-    fn task_of_the_notes(&self, number: u64) -> Option<&WireTask> {
-        let mut listed = self.tasks.listed().iter();
-        listed.find(|task| task.number == number && (task.noted || task.file == NOTES_FILE))
+    /// The newest task of this run of the core that the block asked for.
+    fn task_of_the_block(&self, block: u64) -> Option<&WireTask> {
+        let listed = self.tasks.listed().iter();
+        listed
+            .filter(|task| task.in_block == Some(block))
+            .max_by_key(|task| task.number)
     }
 
     // --- The code of a task ---
+
+    /// Goes to these lines of the code, in the block that shows them, or has one added first.
+    fn go_to_the_code_at(&mut self, file: &str, lines: (usize, usize)) -> Ran {
+        self.drop_what_waits();
+        self.go_to_the_place(PlaceInAFile::where_something_was_asked(file, lines));
+        if self.exchange.is_settled() {
+            Ran::GoesOnFromALanding
+        } else {
+            Ran::Pauses
+        }
+    }
 
     /// Asks the core where the changes of the task are now.
     fn ask_for_the_code_of(&mut self, task: u64) -> Ran {
@@ -163,20 +190,19 @@ impl View {
         Ran::Pauses
     }
 
-    /// Goes to the first change of `task` in `groups`, the list as it is now. What its agent wrote into the notes is no
-    /// code. Where it has left none, a task that was given in the code leads to the place it was given at, and any other to
-    /// the first block that its agent brought.
+    /// Goes to the first change of `task` in `groups`, the list as it is now. Where it has left none, a task that was given in
+    /// the code leads to the place it was given at, and any other to the first block that its agent brought.
     pub(super) fn go_to_the_code_of(&mut self, task: u64, groups: &[WireReviewGroup]) {
         let of_the_task = groups.iter().filter(|group| group.task == Some(task));
         let mut rows = of_the_task.flat_map(|group| &group.rows);
-        if let Some(row) = rows.find(|row| row.file != NOTES_FILE) {
+        if let Some(row) = rows.next() {
             return self.go_to_where_it_is_now(row, groups);
         }
         let mut listed = self.tasks.listed().iter();
         let given = listed
             .find(|other| other.number == task)
-            .and_then(code_given_for)
-            .map(|(file, lines)| PlaceInAFile::where_a_task_was_given(file, lines));
+            .and_then(given_for)
+            .map(|(file, lines)| PlaceInAFile::where_something_was_asked(file, lines));
         match given.or_else(|| self.first_code_brought_for(task)) {
             Some(place) => self.go_to_the_place(place),
             None => self.stop_reviewing_saying(format!("task {task} has left nothing to review")),
@@ -194,15 +220,32 @@ impl View {
     }
 }
 
-/// Whether `asked`, the text of a line, is that of a task with this `title` that was given at `place` in the code:
-/// `read it once  @ src/a.rs:35` for `read it once` and `@ src/a.rs:35`. The
-/// title has no control character, so a tab does not count.
-fn has_the_title_and_the_place(asked: &str, title: &str, place: &str) -> bool {
-    asked.replace('\t', "").starts_with(title) && asked.contains(place)
+fn code_at(place: &WirePlaceAsked) -> AgentAction {
+    AgentAction::CodeAt {
+        file: place.file.clone(),
+        lines: place.lines,
+    }
 }
 
-/// The file and the lines of the code that `task` was given for. `None` for one of the notes, and for one that was given
-/// where no code was shown.
-fn code_given_for(task: &WireTask) -> Option<(&str, (usize, usize))> {
-    given_for(task).filter(|(file, _)| *file != NOTES_FILE)
+/// Whether nothing is in the block but the end of its one line.
+fn is_blank(block: &WireBlock) -> bool {
+    matches!(&*block.text, "" | "\n" | "\r\n")
+}
+
+fn beginning_of(block: &WireBlock) -> Position {
+    Position {
+        block: block.number,
+        byte: 0,
+    }
+}
+
+/// Behind the last character of the block's last line.
+fn end_of(block: &WireBlock) -> Position {
+    let text = &block.text;
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    let text = text.strip_suffix('\r').unwrap_or(text);
+    Position {
+        block: block.number,
+        byte: text.len(),
+    }
 }

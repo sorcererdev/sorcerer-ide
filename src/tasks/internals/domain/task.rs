@@ -39,19 +39,18 @@ pub struct Task {
     pub words: String,
     /// The agent's session, once it is known.
     pub session: Option<SessionNumber>,
-    /// Whether a line of the person's notes has its number, so that what becomes of it is to be written there.
+    /// The block of the person's notes that asks for it, so that what becomes of it is written there.
     pub noted: Noted,
     /// By this a later version could go on with the conversation. It is told to nobody.
     pub conversation: Option<ConversationId>,
 }
 
-/// Whether a task stands in the person's notes. A mark there with its number does not say so by itself: that may be of an
-/// earlier run of the core, whose tasks had the same numbers.
+/// Whether a task stands in the person's notes, and in which block. That the block says that an agent is at work does not say
+/// so: an earlier run of the core may have left it, whose tasks had the same numbers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Noted {
     #[default]
     No,
-    Yes,
     /// This block of the notes asks for it, and what becomes of it is still to be written there.
     In(BlockNumber),
     /// The same once that was written. It is written once.
@@ -63,7 +62,7 @@ impl Noted {
     pub fn block(self) -> Option<BlockNumber> {
         match self {
             Noted::In(block) | Noted::Written(block) => Some(block),
-            Noted::No | Noted::Yes => None,
+            Noted::No => None,
         }
     }
 }

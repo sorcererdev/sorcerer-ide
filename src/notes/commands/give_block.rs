@@ -28,7 +28,7 @@ use crate::workspace::{Author, FilePath};
 /// 4. Save the block. No text is changed.
 ///
 /// A block that is open or failed can be given. A second press while the agent is at work is refused (`AtWork`), as is one
-/// that is done (`DoneAlready`) and one that asks for nothing (`PlainLine`).
+/// that is done (`DoneAlready`) and one that asks for nothing (`AsksForNothing`).
 pub fn give_block(notes: &Notes, number: BlockNumber) -> Result<Task, NotesRefusal> {
     let _alone = notes.one_at_a_time();
     write_each_answer(notes);
@@ -60,12 +60,12 @@ struct Given {
 
 impl Given {
     fn of(notes: &Notes, block: &BlockListed) -> Result<Given, NotesRefusal> {
-        let role = block.role.clone().ok_or(NotesRefusal::PlainLine)?;
+        let role = block.role.clone().ok_or(NotesRefusal::AsksForNothing)?;
         let (asked, asking) = match role.kind {
             RoleKind::Question(asking) => (Asked::AnAnswer, asking),
             RoleKind::Task(asking) => (Asked::AChange, asking),
             RoleKind::Note | RoleKind::Answer | RoleKind::Code => {
-                return Err(NotesRefusal::PlainLine);
+                return Err(NotesRefusal::AsksForNothing);
             }
         };
         match asking.state {

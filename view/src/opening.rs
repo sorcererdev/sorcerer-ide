@@ -28,15 +28,15 @@ pub(crate) enum Opening {
 pub(crate) enum Awaited {
     /// The document, whose `Watch` the link sent, and what it is to show then.
     Document { to_show: ToShow },
-    /// The file of the notes, which the core makes where it is missing.
+    /// That the document shows the notes.
     NotesOpen,
     /// The own node of `file`, to add it.
     OwnNode { file: String },
     /// The block made of that node.
     Block,
     /// The document once more, now with that block: the reply before says nothing of the others, and so not
-    /// where the block is among them.
-    DocumentWithTheBlock,
+    /// where the block is among them. The notes are read like that too.
+    DocumentAgain,
 }
 
 /// What a document is to show once it has come. Each new connection is to show it too.
@@ -46,7 +46,7 @@ pub(crate) enum ToShow {
     Nothing,
     /// This file, which the window was opened with.
     TheFile(String),
-    /// The person's notes, wherever the core has them.
+    /// The person's notes, which the core puts in the document.
     TheNotes,
 }
 
@@ -73,13 +73,8 @@ impl Opening {
                 }),
                 Reply::Ok(Answer::Document(_)),
             ) => Opening::of_the_notes(),
-            (Opening::Awaiting(Awaited::NotesOpen), Reply::Ok(Answer::NotesOpen { file }))
-                if !copy.shows(file) =>
-            {
-                Opening::with_the_block_added(copy, file.clone(), None)
-            }
-            (Opening::Awaiting(Awaited::NotesOpen), Reply::Ok(Answer::NotesOpen { .. })) => {
-                Opening::Done
+            (Opening::Awaiting(Awaited::NotesOpen), Reply::Ok(Answer::NoteBlocksOpen)) => {
+                Opening::with_the_document_again(copy)
             }
             (
                 Opening::Awaiting(Awaited::Document {
@@ -91,7 +86,7 @@ impl Opening {
                 then: Awaited::OwnNode { file },
             },
             (
-                Opening::Awaiting(Awaited::Document { .. } | Awaited::DocumentWithTheBlock),
+                Opening::Awaiting(Awaited::Document { .. } | Awaited::DocumentAgain),
                 Reply::Ok(Answer::Document(_)),
             ) => Opening::Done,
             (Opening::Awaiting(Awaited::OwnNode { file }), Reply::Ok(Answer::Nodes(lines))) => {
@@ -101,20 +96,25 @@ impl Opening {
                 }
             }
             (Opening::Awaiting(Awaited::Block), Reply::Ok(Answer::BlockAdded { .. })) => {
-                Opening::ToSend {
-                    request: request_to_read(copy.name()),
-                    then: Awaited::DocumentWithTheBlock,
-                }
+                Opening::with_the_document_again(copy)
             }
             (unchanged, _) => unchanged,
         }
     }
 
-    /// The core is to make the notes where they are missing, and to say where they are.
+    /// The core is to have the document show the notes, and to make the first one where there is none.
     pub(crate) fn of_the_notes() -> Opening {
         Opening::ToSend {
-            request: Request::OpenNotes,
+            request: Request::OpenNoteBlocks,
             then: Awaited::NotesOpen,
+        }
+    }
+
+    /// The document is to be read once more, with the blocks that it has now.
+    fn with_the_document_again(copy: &DocumentCopy) -> Opening {
+        Opening::ToSend {
+            request: request_to_read(copy.name()),
+            then: Awaited::DocumentAgain,
         }
     }
 
