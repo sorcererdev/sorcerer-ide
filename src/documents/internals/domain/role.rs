@@ -3,6 +3,8 @@
 
 use std::time::SystemTime;
 
+use crate::agents::ConversationId;
+
 use crate::workspace::FilePath;
 
 /// What a block is, and how deep it is below others. A block of the code buffer has no role.
@@ -54,6 +56,18 @@ pub struct Asking {
     pub state: AskingState,
     /// `None` where it was asked at no code.
     pub place: Option<PlaceAsked>,
+    pub begins: Begins,
+}
+
+/// What the agent of a question or a task begins with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Begins {
+    /// With nothing that was said before.
+    #[default]
+    Anew,
+    /// With the conversation of what was asked above it. Which block that is, the order of the list says: no block names
+    /// another, so a move or a block that goes leaves none that is wrong.
+    FromAbove,
 }
 
 impl Asking {
@@ -77,6 +91,8 @@ pub enum AskingState {
     Done {
         /// `None` where nobody knows it any more, as in notes from before there were blocks.
         at: Option<SystemTime>,
+        /// By this a later question can go on from it. `None` where no agent of this core or an earlier one had it.
+        conversation: Option<ConversationId>,
     },
     Failed {
         /// As for one that is done.

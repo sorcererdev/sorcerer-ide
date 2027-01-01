@@ -2,7 +2,7 @@
 
 mod support;
 
-use sorcerer_ide::documents::{Asking, AskingState, PlaceAsked, RoleKind};
+use sorcerer_ide::documents::{Asking, AskingState, Begins, PlaceAsked, RoleKind};
 use support::blocks_core::BlocksCore;
 use support::document_core::file;
 
@@ -27,24 +27,38 @@ fn failed(why: &str) -> AskingState {
     }
 }
 
+/// The notes of an older core say neither when nor in which conversation.
+fn done() -> AskingState {
+    AskingState::Done {
+        at: None,
+        conversation: None,
+    }
+}
+
 #[test]
 fn each_mark_becomes_a_role() {
     let unknown = || failed("the notes did not say why");
     let marks = [
         ("- [ ] ", "task", AskingState::Open),
         ("- [~3] ", "task", AskingState::Open),
-        ("- [x3] ", "task", AskingState::Done { at: None }),
+        ("- [x3] ", "task", done()),
         ("- [!3] ", "task", unknown()),
         ("- [?] ", "question", AskingState::Open),
         ("- [?~3] ", "question", AskingState::Open),
-        ("- [?x3] ", "question", AskingState::Done { at: None }),
+        ("- [?x3] ", "question", done()),
         ("- [?!3] ", "question", unknown()),
     ];
     for (mark, kind, state) in marks {
         let core = opened(&format!("{mark}which clock?\n"));
 
         assert_eq!(core.shows(), [format!("{kind} 0 which clock?\n")], "{mark}");
-        assert_eq!(asking(&core, 0), Asking { state, place: None }, "{mark}");
+        let (place, begins) = (None, Begins::Anew);
+        let expected = Asking {
+            state,
+            place,
+            begins,
+        };
+        assert_eq!(asking(&core, 0), expected, "{mark}");
     }
 }
 

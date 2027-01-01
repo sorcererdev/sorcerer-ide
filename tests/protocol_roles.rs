@@ -6,7 +6,8 @@ mod support;
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
-use sorcerer_ide::documents::{Asking, AskingState, PlaceAsked, Role, RoleKind};
+use sorcerer_ide::agents::ConversationId;
+use sorcerer_ide::documents::{Asking, AskingState, Begins, PlaceAsked, Role, RoleKind};
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::pass_told_on::pass_told_on;
 use sorcerer_ide::protocol::messages::{Answer, Message, Push, Reply, Request, WireBlock};
@@ -28,6 +29,7 @@ fn a_question(state: AskingState) -> Role {
         kind: RoleKind::Question(Asking {
             state,
             place: Some(place),
+            begins: Begins::Anew,
         }),
         depth: 1,
     }
@@ -35,6 +37,14 @@ fn a_question(state: AskingState) -> Role {
 
 fn at(seconds: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
+/// Done, with a conversation, of which no message may speak.
+fn done() -> AskingState {
+    AskingState::Done {
+        at: Some(at(120)),
+        conversation: ConversationId::read("9f0c4e00-0000-4000-8000-000000000001"),
+    }
 }
 
 /// The one block that the document `main` shows.
@@ -56,6 +66,7 @@ fn a_role_on_the_wire() {
     let asked_nowhere = Asking {
         state: AskingState::Open,
         place: None,
+        begins: Begins::FromAbove,
     };
     let roles = [
         (a_role(RoleKind::Note), json!({"kind": "note", "depth": 0})),
@@ -77,7 +88,7 @@ fn a_role_on_the_wire() {
             json!({"kind": "question", "depth": 1, "state": "at_work", "at": 60, "place": place}),
         ),
         (
-            a_question(AskingState::Done { at: Some(at(120)) }),
+            a_question(done()),
             json!({"kind": "question", "depth": 1, "state": "done", "at": 120, "place": place}),
         ),
         (
@@ -120,7 +131,7 @@ fn a_window_is_told_of_another_role() {
         pass_told_on(&core.protocol);
         let watched = core.watching("main");
 
-        core.set_role(1, a_question(AskingState::Done { at: Some(at(120)) }));
+        core.set_role(1, a_question(done()));
         pass_told_on(&core.protocol);
 
         let Message::Push(Push::BlocksChanged { order, blocks, .. }) = next(&watched) else {

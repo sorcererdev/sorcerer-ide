@@ -1,5 +1,6 @@
 //! The `write_answers` command of the notes feature: writes into the notes what has become of the blocks that were given.
 
+use crate::agents::WhyFailed;
 use crate::documents::commands::add_block::AddBlockRequest;
 use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use crate::documents::commands::set_role::{SetRoleRequest, set_role};
@@ -7,14 +8,16 @@ use crate::documents::queries::every_block::every_block;
 use crate::documents::{
     Asking, AskingState, BlockListed, BlockNumber, Place, Role, RoleKind, ShownOrAway,
 };
+use crate::notes::commands::give_block::give_anew;
 use crate::notes::commands::open_blocks::{list_now, make_file};
 use crate::notes::internals::domain::places::notes_document;
 use crate::notes::internals::domain::refusal::NotesRefusal;
 use crate::notes::internals::domain::told::text_of_a_block;
 use crate::notes::main::Notes;
+use crate::tasks::commands::forget_task::forget_task;
 use crate::tasks::commands::take_the_end::take_the_end;
 use crate::tasks::queries::tasks_now::tasks_now;
-use crate::tasks::{Noted, State, Task};
+use crate::tasks::{Noted, State, Task, Why};
 use crate::workspace::Author;
 
 /// The `write_answers` command: for each task that a block of the notes asks for and that is over, what the block is now,
@@ -23,7 +26,8 @@ use crate::workspace::Author;
 ///
 /// A question that was answered is done, and the answer is a block below all that is under it, one deeper, by the agent.
 /// One that failed says why, and one that the person stopped is open again. No cursor moves, and it is no step of the
-/// history: an undo is still about what the person did last.
+/// history: an undo is still about what the person did last. One whose agent did not take up an earlier conversation is given
+/// again at once, as one that begins anew.
 ///
 /// A question that was taken out keeps its end waiting until an undo shows it. Once a save has forgotten it there is nowhere
 /// to write, and the answer is with the task. Each end is written once, whoever calls this at the same time.
@@ -72,7 +76,13 @@ pub(super) fn write_each_answer(notes: &Notes) {
 fn write_the_end(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), NotesRefusal> {
     let at = task.ended_at;
     let state = match &task.state {
-        State::Done => AskingState::Done { at },
+        State::Done => AskingState::Done {
+            at,
+            conversation: task.conversation.clone(),
+        },
+        State::Failed(Why::TheProgram(WhyFailed::NotTakenUp)) => {
+            return begin_anew(notes, block, task);
+        }
         State::Failed(why) => {
             let why = why.text();
             AskingState::Failed { at, why }
@@ -85,6 +95,21 @@ fn write_the_end(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), 
         write_the_answer(notes, block.number, task)?;
     }
     Ok(())
+}
+
+/// The conversation that `task` was to go on from is gone, and nothing was done. So its block is given again as one that
+/// begins anew, which cannot fail for this. The person hears of it only where that is refused.
+fn begin_anew(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), NotesRefusal> {
+    // It is over, so it can be forgotten.
+    drop(forget_task(&notes.tasks, task.number));
+    let Err(refusal) = give_anew(notes, block.number) else {
+        return Ok(());
+    };
+    let failed = AskingState::Failed {
+        at: task.ended_at,
+        why: refusal.text(),
+    };
+    set_state(notes, block, failed)
 }
 
 /// An agent that said nothing has no answer.
@@ -114,9 +139,9 @@ fn set_state(notes: &Notes, block: &BlockListed, state: AskingState) -> Result<(
     let Some(role) = block.role.as_ref() else {
         return Ok(());
     };
-    let now = |asking: &Asking| {
-        let place = asking.place.clone();
-        Asking { state, place }
+    let now = |asking: &Asking| Asking {
+        state,
+        ..asking.clone()
     };
     let kind = match &role.kind {
         RoleKind::Question(asking) => RoleKind::Question(now(asking)),

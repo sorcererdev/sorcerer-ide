@@ -8,7 +8,7 @@
 //! | `- [x3] ` | is done                      | `- [?x3] ` | is answered                      |
 //! | `- [!3] ` | failed                       | `- [?!3] ` | failed                           |
 
-use crate::documents::{Asking, AskingState, PlaceAsked, Role, RoleKind};
+use crate::documents::{Asking, AskingState, Begins, PlaceAsked, Role, RoleKind};
 use crate::workspace::FilePath;
 
 /// What a line below a marked one begins with when it belongs to that one.
@@ -99,14 +99,21 @@ fn asked_and_answered(mark: Mark, asked: &str, belongs: &[&str]) -> Vec<OldBlock
     let text = text_of(&[vec![first], without_the_blanks(&more)].concat());
     let state = match mark.state {
         MarkState::Open => AskingState::Open,
-        MarkState::Done => AskingState::Done { at: None },
+        MarkState::Done => AskingState::Done {
+            at: None,
+            conversation: None,
+        },
         MarkState::Failed => AskingState::Failed {
             at: None,
             why: why_it_failed(belongs),
         },
     };
     let role = Role {
-        kind: (mark.kind)(Asking { state, place }),
+        kind: (mark.kind)(Asking {
+            state,
+            place,
+            begins: Begins::Anew,
+        }),
         depth: 0,
     };
     let answered = note_of(&without_the_blanks(&answer)).map(|note| OldBlock {

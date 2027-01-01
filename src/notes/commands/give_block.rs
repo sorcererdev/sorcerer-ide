@@ -25,26 +25,31 @@ use crate::workspace::{Author, FilePath};
 /// 3. Have the block say that an agent is at work, and since when. Its end is written there.
 /// 4. Save the block. No text is changed.
 ///
+/// One that was made on an exchange (`Begins::FromAbove`) goes on from the conversation of what was asked above it, and is
+/// told what the notes say since. Where there is none yet, as an agent is at work on that, nobody waits: it begins anew.
+///
 /// A block that is open or failed can be given. A second press while the agent is at work is refused (`AtWork`), as is one
 /// that is done (`DoneAlready`) and one that asks for nothing (`AsksForNothing`).
 pub fn give_block(notes: &Notes, number: BlockNumber) -> Result<Task, NotesRefusal> {
     let _alone = notes.one_at_a_time();
     write_each_answer(notes);
     let list = list_now(notes)?;
-    let block = list.block(number);
-    let block = block.ok_or(DocumentsRefusal::NoSuchBlock { block: number })?;
-    let given = Given::of(notes, block)?;
-    let task = give_task(&notes.tasks, &given.to_the_agent(notes, &list)?)?;
-    if let Err(refusal) = say_it_is_at_work(notes, &given, &task) {
-        // Nobody would hear of its end in the notes.
-        drop(stop_task(&notes.tasks, task.number));
-        return Err(refusal);
-    }
+    let given = Given::of(&list, number)?;
+    given.may_be_given(notes)?;
+    let task = given.start(notes, given.about(notes, &list))?;
     write_each_answer(notes);
     // One that cannot be saved stays unsaved, and the person is told of that as for any other file.
     drop(save(notes, &given.file, Author::Person));
     let noted = Noted::In(number);
     Ok(Task { noted, ..task })
+}
+
+/// Gives the block `number` once more, whose agent did not take up the conversation that it was to go on from: now in a new
+/// one, with all that stands above it. The block says all along that an agent is at work.
+pub(super) fn give_anew(notes: &Notes, number: BlockNumber) -> Result<Task, NotesRefusal> {
+    let list = list_now(notes)?;
+    let given = Given::of(&list, number)?;
+    given.start(notes, given.about_all_above(notes, &list))
 }
 
 /// A block that may be given.
@@ -56,7 +61,9 @@ struct Given {
 }
 
 impl Given {
-    fn of(notes: &Notes, block: &BlockListed) -> Result<Given, NotesRefusal> {
+    fn of(list: &NotesList, number: BlockNumber) -> Result<Given, NotesRefusal> {
+        let block = list.block(number);
+        let block = block.ok_or(DocumentsRefusal::NoSuchBlock { block: number })?;
         let role = block.role.clone().ok_or(NotesRefusal::AsksForNothing)?;
         let (asked, asking) = match role.kind {
             RoleKind::Question(asking) => (Asked::AnAnswer, asking),
@@ -65,37 +72,56 @@ impl Given {
                 return Err(NotesRefusal::AsksForNothing);
             }
         };
-        match asking.state {
-            AskingState::Open | AskingState::Failed { .. } => {}
-            AskingState::Done { .. } => return Err(NotesRefusal::DoneAlready),
-            AskingState::AtWork { .. } => {
-                let task = task_of(notes, block.number);
-                return Err(NotesRefusal::AtWork { task });
-            }
-        }
         Ok(Given {
-            number: block.number,
+            number,
             file: block.file.clone(),
             asked,
             asking,
         })
     }
 
-    fn to_the_agent(
-        &self,
-        notes: &Notes,
-        list: &NotesList,
-    ) -> Result<GiveTaskRequest, NotesRefusal> {
-        let text_of = |file: &FilePath| file_text(&notes.workspace, file).map(|read| read.text);
-        // A block whose file cannot be read now has nothing to tell.
-        let told = |block| ToldBlock::of(block, || text_of(&block.file).unwrap_or_default());
-        let above = notes_told(list.above(self.number).map(told));
-        Ok(GiveTaskRequest {
+    /// Whether a person may give it as it is now.
+    fn may_be_given(&self, notes: &Notes) -> Result<(), NotesRefusal> {
+        match self.asking.state {
+            AskingState::Open | AskingState::Failed { .. } => Ok(()),
+            AskingState::Done { .. } => Err(NotesRefusal::DoneAlready),
+            AskingState::AtWork { .. } => {
+                let task = task_of(notes, self.number);
+                Err(NotesRefusal::AtWork { task })
+            }
+        }
+    }
+
+    /// Starts its agent, and has the block say so.
+    fn start(&self, notes: &Notes, about: About) -> Result<Task, NotesRefusal> {
+        let request = GiveTaskRequest {
             place: None,
-            instruction: text_of(&self.file)?,
+            instruction: file_text(&notes.workspace, &self.file)?.text,
             asked: self.asked,
-            about: About::TheNotesAbove(above),
-        })
+            about,
+        };
+        let task = give_task(&notes.tasks, &request)?;
+        if let Err(refusal) = say_it_is_at_work(notes, self, &task) {
+            // Nobody would hear of its end in the notes.
+            drop(stop_task(&notes.tasks, task.number));
+            return Err(refusal);
+        }
+        Ok(task)
+    }
+
+    /// The conversation that it goes on from with what the notes say since, or all that stands above it.
+    fn about(&self, notes: &Notes, list: &NotesList) -> About {
+        match list.goes_on_from(self.number) {
+            Some((from, conversation)) => About::GoingOn {
+                conversation: conversation.clone(),
+                since: told(notes, list.since(from, self.number)),
+            },
+            None => self.about_all_above(notes, list),
+        }
+    }
+
+    fn about_all_above(&self, notes: &Notes, list: &NotesList) -> About {
+        About::TheNotesAbove(told(notes, list.above(self.number)))
     }
 
     fn at_work(&self, task: &Task) -> RoleKind {
@@ -103,13 +129,23 @@ impl Given {
             state: AskingState::AtWork {
                 since: task.given_at,
             },
-            place: self.asking.place.clone(),
+            ..self.asking.clone()
         };
         match self.asked {
             Asked::AnAnswer => RoleKind::Question(asking),
             Asked::AChange => RoleKind::Task(asking),
         }
     }
+}
+
+/// What an agent is told of `blocks`, which come the nearest first.
+fn told<'a>(notes: &Notes, blocks: impl Iterator<Item = &'a BlockListed>) -> String {
+    // A block whose file cannot be read now has nothing to tell.
+    let text_of = |file: &FilePath| {
+        let read = file_text(&notes.workspace, file);
+        read.map_or_else(|_| String::new(), |read| read.text)
+    };
+    notes_told(blocks.map(|block| ToldBlock::of(block, || text_of(&block.file))))
 }
 
 /// The newest one.

@@ -340,6 +340,29 @@ fn enter_on_an_answered_question_says_where_the_answer_is() {
     assert_eq!(programs_started(&two), 0);
 }
 
+/// The keys are those of any other question. That it was made on the answer says that it goes on.
+#[test]
+fn space_q_on_an_answer_goes_on_from_its_conversation() {
+    let mut two = on_the_notes("- [?] who reads it?\n");
+    two.press("enter");
+    two.core.task_agents.connects(0);
+    two.core.task_agents.is_done(0, "Nobody does.");
+    two.take_until(Buffer::Notes, some_block_has("Nobody"));
+
+    two.press("j space q w h y escape enter");
+
+    two.take_what_has_come();
+
+    let listed = [
+        "0 question done: who reads it?",
+        "1 answer: Nobody does.",
+        "0 question at_work: why",
+    ];
+    assert_eq!(two.listed_in_the_notes(), listed);
+    let started = two.core.task_agents.programs.started();
+    assert!(started[1].arguments.contains(&"--resume".to_string()));
+}
+
 const TASK: &str = "- [ ] name it at_time\n";
 const FN_AT: &str = "pub fn at(time: SystemTime) -> Self {";
 const FN_AT_TIME: &str =

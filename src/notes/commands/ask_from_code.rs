@@ -2,7 +2,9 @@
 
 use crate::documents::commands::add_block::AddBlockRequest;
 use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
-use crate::documents::{Asking, AskingState, BlockNumber, Place, PlaceAsked, Role, RoleKind};
+use crate::documents::{
+    Asking, AskingState, Begins, BlockNumber, Place, PlaceAsked, Role, RoleKind,
+};
 use crate::notes::commands::open_blocks::{AreThere, make_file, open_those_that_are_there};
 use crate::notes::commands::write_answers::write_each_answer;
 use crate::notes::internals::domain::places::notes_document;
@@ -68,6 +70,7 @@ fn its_role(task: &Task) -> Role {
             since: task.given_at,
         },
         place,
+        begins: Begins::Anew,
     };
     let kind = match task.asked {
         Asked::AnAnswer => RoleKind::Question(asking),

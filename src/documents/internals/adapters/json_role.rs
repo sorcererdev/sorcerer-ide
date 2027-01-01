@@ -4,7 +4,10 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
-use crate::documents::internals::domain::role::{Asking, AskingState, PlaceAsked, Role, RoleKind};
+use crate::agents::ConversationId;
+use crate::documents::internals::domain::role::{
+    Asking, AskingState, Begins, PlaceAsked, Role, RoleKind,
+};
 use crate::workspace::FilePath;
 
 /// A role: `{"depth":0,"kind":"note"}`, or, for a question that was asked at code and answered,
@@ -33,6 +36,23 @@ struct JsonAsking {
     state: JsonState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     place: Option<JsonPlace>,
+    /// Not in a store of format 1 to 5, nor of one that begins anew.
+    #[serde(default, skip_serializing_if = "JsonBegins::is_anew")]
+    begins: JsonBegins,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum JsonBegins {
+    #[default]
+    Anew,
+    FromAbove,
+}
+
+impl JsonBegins {
+    fn is_anew(&self) -> bool {
+        *self == JsonBegins::Anew
+    }
 }
 
 /// Each time is in whole seconds since the start of 1970, UTC.
@@ -46,6 +66,9 @@ enum JsonState {
     Done {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<u64>,
+        /// Not in a store of format 1 to 5.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        conversation: Option<String>,
     },
     Failed {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -97,6 +120,10 @@ impl JsonAsking {
         JsonAsking {
             state: JsonState::of(&asking.state),
             place: asking.place.as_ref().map(JsonPlace::of),
+            begins: match asking.begins {
+                Begins::Anew => JsonBegins::Anew,
+                Begins::FromAbove => JsonBegins::FromAbove,
+            },
         }
     }
 
@@ -104,6 +131,10 @@ impl JsonAsking {
         Ok(Asking {
             state: self.state.kept()?,
             place: self.place.map(JsonPlace::kept).transpose()?,
+            begins: match self.begins {
+                JsonBegins::Anew => Begins::Anew,
+                JsonBegins::FromAbove => Begins::FromAbove,
+            },
         })
     }
 }
@@ -115,8 +146,9 @@ impl JsonState {
             AskingState::AtWork { since } => JsonState::AtWork {
                 since: seconds_of(*since),
             },
-            AskingState::Done { at } => JsonState::Done {
+            AskingState::Done { at, conversation } => JsonState::Done {
                 at: at.map(seconds_of),
+                conversation: conversation.as_ref().map(ConversationId::to_string),
             },
             AskingState::Failed { at, why } => JsonState::Failed {
                 at: at.map(seconds_of),
@@ -131,8 +163,9 @@ impl JsonState {
             JsonState::AtWork { since } => AskingState::AtWork {
                 since: time_of(since)?,
             },
-            JsonState::Done { at } => AskingState::Done {
+            JsonState::Done { at, conversation } => AskingState::Done {
                 at: at.map(time_of).transpose()?,
+                conversation: conversation.map(kept_conversation).transpose()?,
             },
             JsonState::Failed { at, why } => AskingState::Failed {
                 at: at.map(time_of).transpose()?,
@@ -158,6 +191,11 @@ impl JsonPlace {
             lines: self.lines,
         })
     }
+}
+
+/// It becomes an argument of a program, so what is no conversation is a fault of the store.
+fn kept_conversation(name: String) -> Result<ConversationId, String> {
+    ConversationId::read(&name).ok_or_else(|| format!("`{name}` is not a conversation"))
 }
 
 /// 0 for a time before 1970, which a clock that is wrong can give.

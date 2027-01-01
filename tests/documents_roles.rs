@@ -9,7 +9,7 @@ use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, Added};
 use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use sorcerer_ide::documents::commands::set_role::{SetRoleRequest, set_role};
 use sorcerer_ide::documents::{
-    Asking, AskingState, BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName,
+    Asking, AskingState, Begins, BlockNow, BlockNumber, BlockState, DocumentEvent, DocumentName,
     DocumentsRefusal, Place, PlaceAsked, Role, RoleKind,
 };
 use support::document_core::{Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, file};
@@ -35,6 +35,7 @@ fn a_question(state: AskingState) -> Role {
         kind: RoleKind::Question(Asking {
             state,
             place: Some(place),
+            begins: Begins::Anew,
         }),
         depth: 1,
     }
@@ -49,6 +50,13 @@ fn code_below() -> Role {
 
 fn at(seconds: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
+fn done() -> AskingState {
+    AskingState::Done {
+        at: Some(at(120)),
+        conversation: None,
+    }
 }
 
 /// A core with a file for a note and one for a question, and no block.
@@ -100,7 +108,7 @@ fn each_state() -> [AskingState; 4] {
     [
         AskingState::Open,
         AskingState::AtWork { since: at(60) },
-        AskingState::Done { at: Some(at(120)) },
+        done(),
         AskingState::Failed {
             at: Some(at(180)),
             why,
@@ -304,7 +312,7 @@ fn a_note_becomes_a_question_and_then_is_done() {
 #[test]
 fn another_role_is_no_step() {
     let core = with_a_note_and_a_question();
-    let done = a_question(AskingState::Done { at: Some(at(120)) });
+    let done = a_question(done());
     core.type_in(2, 0..0, "And ");
 
     set(&core, 2, done.clone());
@@ -326,7 +334,7 @@ fn a_block_that_is_away_gets_its_role_and_nobody_is_told() {
     core.take_out(2);
     told(&core.documents);
 
-    let done = a_question(AskingState::Done { at: Some(at(120)) });
+    let done = a_question(done());
     set(&core, 2, done.clone());
 
     assert!(told(&core.documents).is_empty());
@@ -360,7 +368,7 @@ fn a_lost_block_gets_its_role() {
     core.rename(QUESTION, "elsewhere.txt");
     told(&core.documents);
 
-    let done = a_question(AskingState::Done { at: Some(at(120)) });
+    let done = a_question(done());
     set(&core, 2, done.clone());
 
     let lost = core.block(2);

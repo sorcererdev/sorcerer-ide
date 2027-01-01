@@ -216,10 +216,13 @@ fn an_answer_is_a_block_below_its_question() {
         core.shows(),
         ["question 0 which clock?\n", answer, "task 0 later\n"]
     );
+    let conversation = core.tasks.task(1).conversation;
+    assert!(conversation.is_some());
     assert_eq!(
         state(&core, 1),
         AskingState::Done {
-            at: Some(at(1_060))
+            at: Some(at(1_060)),
+            conversation,
         }
     );
     assert_eq!(
