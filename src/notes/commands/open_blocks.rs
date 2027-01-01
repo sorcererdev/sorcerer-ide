@@ -6,12 +6,12 @@ use crate::documents::commands::add_block::AddBlockRequest;
 use crate::documents::commands::lay_out_blocks::{LaidOut, LayOutBlocksRequest, lay_out_blocks};
 use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use crate::documents::commands::open_document::open_document;
-use crate::documents::queries::document_text::document_text;
 use crate::documents::queries::every_block::{BlockListed, ShownOrAway, every_block};
 use crate::documents::{DocumentsRefusal, Place, Role, RoleKind};
 use crate::notes::internals::domain::block_files::{
     BlockFile, folder_of_the_blocks, places_of_the_old_notes,
 };
+use crate::notes::internals::domain::list::NotesList;
 use crate::notes::internals::domain::old_notes::blocks_of_old_notes;
 use crate::notes::internals::domain::places::{ignore_file, notes_document, notes_file};
 use crate::notes::internals::domain::refusal::NotesRefusal;
@@ -47,6 +47,11 @@ const A_NOTE: Role = Role {
 /// It is no step of the history. Notes that are open already stay as they are.
 pub fn open_blocks(notes: &Notes) -> Result<(), NotesRefusal> {
     let _alone = notes.one_at_a_time();
+    open_them(notes)
+}
+
+/// The same for a command that has the lock.
+fn open_them(notes: &Notes) -> Result<(), NotesRefusal> {
     made_where_missing(notes, ignore_file()?, ALL_OF_THE_FOLDER)?;
     let list = list_that_was_kept(notes);
     open_document(&notes.documents, &notes_document()?)?;
@@ -56,6 +61,32 @@ pub fn open_blocks(notes: &Notes) -> Result<(), NotesRefusal> {
         List::IsNew => bring_back_what_no_list_names(notes)?,
     }
     make_a_note_where_there_is_none(notes)
+}
+
+/// Whether the person has notes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AreThere {
+    Yes,
+    No,
+}
+
+/// Opens the notes of a person who has some, where no window has done that yet. It makes none, and has nothing to do for
+/// those that are open.
+pub(super) fn open_those_that_are_there(notes: &Notes) -> Result<AreThere, NotesRefusal> {
+    let are_old = file_text(&notes.workspace, &notes_file()?).is_ok();
+    let is_new = list_that_was_kept(notes) == List::IsNew;
+    if is_new && !are_old && files_that_no_list_names(notes)?.is_empty() {
+        return Ok(AreThere::No);
+    }
+    if is_new || are_old {
+        open_them(notes)?;
+    }
+    Ok(AreThere::Yes)
+}
+
+/// The list of the notes as it is now.
+pub(super) fn list_now(notes: &Notes) -> Result<NotesList, NotesRefusal> {
+    Ok(NotesList::of(blocks_listed(notes)?))
 }
 
 /// Makes the file of a new block with `text`, by `author`, and saves it at once. Its number is one above the highest that the
@@ -87,7 +118,7 @@ fn make_file_after(
 }
 
 fn blocks_listed(notes: &Notes) -> Result<Vec<BlockListed>, NotesRefusal> {
-    Ok(every_block(&notes.documents, &notes_document()?))
+    Ok(every_block(&notes.documents, &notes_document()?)?)
 }
 
 /// Whether the store had a list of the notes, or this core had one already. A list with no block is one too: the person took
@@ -99,9 +130,8 @@ enum List {
 }
 
 fn list_that_was_kept(notes: &Notes) -> List {
-    let read = notes_document().and_then(|name| document_text(&notes.documents, &name));
-    match read {
-        Err(DocumentsRefusal::NoSuchDocument { .. }) => List::IsNew,
+    match blocks_listed(notes) {
+        Err(NotesRefusal::Documents(DocumentsRefusal::NoSuchDocument { .. })) => List::IsNew,
         _ => List::WasKept,
     }
 }
@@ -189,7 +219,8 @@ fn bring_back_what_no_list_names(notes: &Notes) -> Result<(), NotesRefusal> {
 
 /// From the lowest number to the highest, from the first 1,000 entries of the folder.
 fn files_that_no_list_names(notes: &Notes) -> Result<Vec<BlockFile>, NotesRefusal> {
-    let listed = blocks_listed(notes)?;
+    // Notes that nobody opened have no list, so it names none.
+    let listed = blocks_listed(notes).unwrap_or_default();
     let named = |block: &BlockFile| {
         let mut files = listed.iter().filter_map(|it| BlockFile::of(&it.file));
         files.any(|file| file == *block)
@@ -254,7 +285,7 @@ fn make(notes: &Notes, file: FilePath, text: &str, author: Author) -> Result<Mad
     }
 }
 
-fn save(notes: &Notes, file: &FilePath, author: Author) -> Result<(), Refusal> {
+pub(super) fn save(notes: &Notes, file: &FilePath, author: Author) -> Result<(), Refusal> {
     let file = Some(file.clone());
     save_file(&notes.workspace, &SaveFileRequest { file, author }).map(|_| ())
 }

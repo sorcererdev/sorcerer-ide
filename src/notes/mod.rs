@@ -8,4 +8,5 @@ pub mod commands;
 mod internals;
 pub mod main;
 pub mod queries;
+pub use internals::domain::list::ToMake;
 pub use internals::domain::refusal::NotesRefusal;

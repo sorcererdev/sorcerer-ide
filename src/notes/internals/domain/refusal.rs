@@ -31,11 +31,11 @@ impl NotesRefusal {
             NotesRefusal::Documents(refusal) => refusal.text(),
             NotesRefusal::Tasks(refusal) => refusal.text(),
             NotesRefusal::NotTheNotes => "only a line of the notes can be given".to_string(),
-            NotesRefusal::PlainLine => "this line is a note, and no question or task".to_string(),
+            NotesRefusal::PlainLine => "this is no question and no task".to_string(),
             NotesRefusal::AtWork { task } => {
-                format!("the agent of task {task} is at work on this line")
+                format!("the agent of task {task} is at work on this")
             }
-            NotesRefusal::DoneAlready => "this line is done".to_string(),
+            NotesRefusal::DoneAlready => "this is done: ask below it to go on".to_string(),
         }
     }
 }

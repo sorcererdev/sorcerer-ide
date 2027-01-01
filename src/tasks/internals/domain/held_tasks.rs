@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use std::time::SystemTime;
+
 use crate::agents::{ConversationId, ProgramEnd, StopHow, ToolCalled, WhyFailed};
+use crate::documents::BlockNumber;
 use crate::workspace::SessionNumber;
 
 use super::refusal::TasksRefusal;
@@ -162,6 +165,7 @@ impl<Program: Clone> HeldTasks<Program> {
     pub fn ended(
         &mut self,
         number: TaskNumber,
+        at: SystemTime,
         end: ProgramEnd,
         session: Option<SessionNumber>,
         tools: ToolsAtTheEnd,
@@ -170,6 +174,7 @@ impl<Program: Clone> HeldTasks<Program> {
             return;
         };
         held.task.session = session.or(held.task.session);
+        held.task.ended_at = Some(at);
         if let ProgramEnd::Answered(words) = &end {
             held.keep_words(words);
         }
@@ -218,6 +223,32 @@ impl<Program: Clone> HeldTasks<Program> {
         let held = held.ok_or(TasksRefusal::NoSuchTask { task: number })?;
         held.task.noted = Noted::Yes;
         Ok(())
+    }
+
+    /// A block of the person's notes asks for the task.
+    pub fn is_in_block(
+        &mut self,
+        number: TaskNumber,
+        block: BlockNumber,
+    ) -> Result<(), TasksRefusal> {
+        let held = self.tasks.get_mut(&number);
+        let held = held.ok_or(TasksRefusal::NoSuchTask { task: number })?;
+        held.task.noted = Noted::In(block);
+        Ok(())
+    }
+
+    /// The task, if it is over and its end is still to be written in its block. That is so once: whoever gets it here writes
+    /// it.
+    pub fn take_the_end(&mut self, number: TaskNumber) -> Option<Task> {
+        let held = self.tasks.get_mut(&number)?;
+        let Noted::In(block) = held.task.noted else {
+            return None;
+        };
+        if !held.task.state.is_over() {
+            return None;
+        }
+        held.task.noted = Noted::Written(block);
+        Some(held.task.clone())
     }
 
     /// The tasks whose program was started, the oldest first.

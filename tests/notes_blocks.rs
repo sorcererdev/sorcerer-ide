@@ -1,0 +1,354 @@
+//! A question or a task of the notes is given to an agent, and what becomes of it is written there.
+
+mod support;
+
+use std::thread;
+use std::time::{Duration, SystemTime};
+
+use sorcerer_ide::documents::commands::save_document::save_document;
+use sorcerer_ide::documents::{AskingState, BlockNumber, PlaceAsked, RoleKind};
+use sorcerer_ide::notes::NotesRefusal;
+use sorcerer_ide::notes::commands::ask_from_code::ask_from_code;
+use sorcerer_ide::notes::commands::give_block::give_block;
+use sorcerer_ide::notes::commands::write_answers::write_answers;
+use sorcerer_ide::tasks::{Noted, Task, TasksRefusal};
+use sorcerer_ide::workspace::Author;
+use support::A_PATH;
+use support::blocks_core::{BlocksCore, notes_document};
+use support::document_core::file;
+use support::task_core::{answers, at_no_code, in_now};
+
+fn opened(old: &str) -> BlocksCore {
+    let core = BlocksCore::with_old_notes(old);
+    core.opens();
+    core
+}
+
+fn gives(core: &BlocksCore, block: u64) -> Task {
+    give_block(&core.notes, BlockNumber(block)).unwrap()
+}
+
+fn refusal(core: &BlocksCore, block: u64) -> NotesRefusal {
+    give_block(&core.notes, BlockNumber(block)).unwrap_err()
+}
+
+/// The agent of `program` connects, answers with `words` and is gone. Nothing is written yet.
+fn answered(core: &BlocksCore, program: usize, words: &str) {
+    core.tasks.connects(program).unwrap();
+    core.tasks.programs.prints(program, answers(words));
+    core.tasks.programs.ends(program);
+}
+
+fn state(core: &BlocksCore, block: u64) -> AskingState {
+    let blocks = core.blocks();
+    let block = blocks.iter().find(|it| it.number.0 == block).unwrap();
+    match &block.role.as_ref().unwrap().kind {
+        RoleKind::Question(asking) | RoleKind::Task(asking) => asking.state.clone(),
+        kind => panic!("nobody is asked by {kind:?}"),
+    }
+}
+
+/// The instruction that the program `program` was started with.
+fn told(core: &BlocksCore, program: usize) -> String {
+    core.tasks.programs.started()[program].input.clone()
+}
+
+fn at(seconds: u64) -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+}
+
+#[test]
+fn a_question_is_given_and_says_so() {
+    let core = opened("the clock\n- [?] which clock?\n");
+
+    let task = gives(&core, 2);
+
+    assert_eq!(task.noted, Noted::In(BlockNumber(2)));
+    assert_eq!(state(&core, 2), AskingState::AtWork { since: at(1_000) });
+    assert_eq!(
+        core.shows(),
+        ["note 0 the clock\n", "question 0 which clock?\n"]
+    );
+    let told = told(&core, 0);
+    assert!(
+        told.contains("note:\nthe clock\n\nThe question:\nwhich clock?\n"),
+        "{told}"
+    );
+    assert!(told.contains("so change no file"));
+}
+
+#[test]
+fn a_task_is_given_with_the_tools_that_change() {
+    let core = opened("- [ ] read it once\n");
+
+    gives(&core, 1);
+
+    assert!(told(&core, 0).contains("The task:\nread it once\n"));
+}
+
+#[test]
+fn what_was_typed_is_given_and_saved() {
+    let core = opened("- [?] \n");
+    core.types(1, "which clock?");
+
+    gives(&core, 1);
+
+    assert!(told(&core, 0).contains("The question:\nwhich clock?\n"));
+    assert_eq!(core.on_disk("blocks/1.md").as_deref(), Some("which clock?"));
+}
+
+#[test]
+fn what_asks_for_nothing_is_refused() {
+    let core = opened("one\n- [?x1] two?\n  Two.\n- [?] \n");
+
+    assert_eq!(refusal(&core, 1), NotesRefusal::PlainLine);
+    assert_eq!(refusal(&core, 2), NotesRefusal::DoneAlready);
+    assert_eq!(refusal(&core, 3), NotesRefusal::PlainLine);
+    let empty = NotesRefusal::Tasks(TasksRefusal::BadInstruction);
+    assert_eq!(refusal(&core, 4), empty);
+    assert_eq!(state(&core, 4), AskingState::Open);
+    assert!(matches!(refusal(&core, 9), NotesRefusal::Documents(_)));
+}
+
+#[test]
+fn a_second_press_starts_no_second_agent() {
+    let core = opened("- [?] which clock?\n");
+    gives(&core, 1);
+
+    assert_eq!(refusal(&core, 1), NotesRefusal::AtWork { task: 1 });
+    assert_eq!(core.tasks.now().len(), 1);
+}
+
+#[test]
+fn the_nearest_notes_are_told_until_8_kib_are_full() {
+    let long = |letter: &str| format!("{}\n", letter.repeat(99)).repeat(50);
+    let old = format!(
+        "{}- [?x1] asked?\n  Said.\n\n{}- [?] now?\n",
+        long("a"),
+        long("b")
+    );
+    let core = opened(&old);
+
+    gives(&core, 5);
+
+    let told = told(&core, 0);
+    let (_, notes) = told.split_once("for context only:\n").unwrap();
+    let (notes, _) = notes.split_once("\n\nThe question:").unwrap();
+    assert!(
+        notes.len() <= 8 * 1024 && notes.len() > 8_000,
+        "{}",
+        notes.len()
+    );
+    assert!(notes.starts_with(&format!("note:\n{}\n", "a".repeat(99))));
+    assert!(notes.contains("question:\nasked?\n\nanswer:\nSaid.\n\nnote:\nbbb"));
+}
+
+#[test]
+fn an_answer_is_a_block_below_its_question() {
+    let core = opened("- [?] which clock?\n- [ ] later\n");
+    gives(&core, 1);
+    core.tasks.clock.forward(60);
+
+    answered(&core, 0, "  The fixed one.  \n\n\u{1b}It never moves.\n");
+    write_answers(&core.notes);
+
+    let answer = "answer 1 The fixed one.\n\nIt never moves.\n";
+    assert_eq!(
+        core.shows(),
+        ["question 0 which clock?\n", answer, "task 0 later\n"]
+    );
+    assert_eq!(
+        state(&core, 1),
+        AskingState::Done {
+            at: Some(at(1_060))
+        }
+    );
+    assert_eq!(
+        core.on_disk("blocks/3.md").as_deref(),
+        Some("The fixed one.\n\nIt never moves.\n")
+    );
+    assert!(core.undoes().is_err(), "an answer is no step");
+}
+
+/// It is called after each piece of news, also where that is of another task.
+#[test]
+fn an_answer_is_written_once() {
+    let core = opened("one\n- [?] which clock?\n");
+    gives(&core, 2);
+    answered(&core, 0, "First.");
+    write_answers(&core.notes);
+    write_answers(&core.notes);
+
+    let shown = [
+        "note 0 one\n",
+        "question 0 which clock?\n",
+        "answer 1 First.\n",
+    ];
+    assert_eq!(core.shows(), shown);
+}
+
+#[test]
+fn an_agent_that_said_nothing_leaves_no_block() {
+    let core = opened("- [ ] do it\n");
+    gives(&core, 1);
+
+    answered(&core, 0, "  \n");
+    write_answers(&core.notes);
+
+    assert_eq!(core.shows(), ["task 0 do it\n"]);
+}
+
+#[test]
+fn a_failed_one_says_why_and_can_be_given_again() {
+    let core = opened("- [?] which clock?\n");
+    gives(&core, 1);
+    core.tasks.connects(0).unwrap();
+    core.tasks.programs.ends(0);
+
+    // The end of the first is written by the press, and not for the second.
+    gives(&core, 1);
+    assert_eq!(state(&core, 1), AskingState::AtWork { since: at(1_000) });
+
+    answered(&core, 1, "The fixed one.");
+    write_answers(&core.notes);
+    assert_eq!(core.shows().len(), 2);
+}
+
+#[test]
+fn the_reason_of_a_failure_is_on_its_block() {
+    let core = opened("- [?] which clock?\n");
+    gives(&core, 1);
+
+    core.tasks.connects(0).unwrap();
+    core.tasks.programs.ends(0);
+    write_answers(&core.notes);
+
+    let why = "claude ended with no answer".to_string();
+    let at = Some(at(1_000));
+    assert_eq!(state(&core, 1), AskingState::Failed { at, why });
+}
+
+#[test]
+fn a_stopped_one_is_open() {
+    let core = opened("- [?] which clock?\n");
+    gives(&core, 1);
+
+    core.tasks.stops(1).unwrap();
+    core.tasks.programs.ends(0);
+    write_answers(&core.notes);
+
+    assert_eq!(state(&core, 1), AskingState::Open);
+    assert_eq!(core.shows().len(), 1);
+}
+
+#[test]
+fn a_question_that_was_taken_out_is_answered_once_it_is_back() {
+    let core = opened("- [?] which clock?\n- [ ] later\n");
+    gives(&core, 1);
+    core.takes_out(1);
+    answered(&core, 0, "The fixed one.");
+    write_answers(&core.notes);
+    assert_eq!(core.shows(), ["task 0 later\n"]);
+
+    core.undoes().unwrap();
+    write_answers(&core.notes);
+
+    assert_eq!(core.shows()[1], "answer 1 The fixed one.\n");
+    assert!(matches!(state(&core, 1), AskingState::Done { .. }));
+}
+
+#[test]
+fn a_question_that_was_forgotten_is_answered_nowhere() {
+    let core = opened("- [?] which clock?\n- [ ] later\n");
+    gives(&core, 1);
+    core.takes_out(1);
+    core.types(2, "much ");
+    save_document(core.documents(), &notes_document(), Author::Person).unwrap();
+
+    answered(&core, 0, "The fixed one.");
+    write_answers(&core.notes);
+
+    assert_eq!(core.tasks.now()[0].words, "The fixed one.");
+    assert_eq!(core.shows().len(), 1);
+}
+
+/// 20 newer tasks ended, and the first is kept no longer.
+#[test]
+fn a_question_whose_task_is_gone_is_open_again() {
+    let core = opened("- [?] which clock?\n- [ ] later\n");
+    gives(&core, 1);
+    core.takes_out(1);
+    answered(&core, 0, "The fixed one.");
+    for program in 1..=20 {
+        core.tasks.gives("another");
+        answered(&core, program, "Done.");
+    }
+
+    core.undoes().unwrap();
+    write_answers(&core.notes);
+
+    assert_eq!(state(&core, 1), AskingState::Open);
+}
+
+#[test]
+fn what_was_asked_at_the_code_stands_at_the_end_with_its_place() {
+    let core = opened("one\n");
+
+    let request = in_now(&core.tasks.core, 44..44, "make now monotonic");
+    let task = ask_from_code(&core.notes, &request).unwrap();
+
+    assert_eq!(task.noted, Noted::In(BlockNumber(2)));
+    assert_eq!(
+        core.shows(),
+        ["note 0 one\n", "task 0 make now monotonic\n"]
+    );
+    let role = core.blocks()[1].role.clone().unwrap();
+    let RoleKind::Task(asking) = role.kind else {
+        panic!("it is a task");
+    };
+    let place = PlaceAsked {
+        file: file(A_PATH),
+        lines: (35, 37),
+    };
+    assert_eq!(asking.place, Some(place));
+    assert!(core.undoes().is_err(), "it is no step");
+    answered(&core, 0, "Done.");
+    write_answers(&core.notes);
+    assert_eq!(core.shows()[2], "answer 1 Done.\n");
+}
+
+#[test]
+fn old_notes_that_no_window_opened_become_blocks_first() {
+    let core = BlocksCore::with_old_notes("one\n");
+
+    let request = at_no_code(sorcerer_ide::tasks::Asked::AnAnswer, "why?");
+    ask_from_code(&core.notes, &request).unwrap();
+
+    assert_eq!(core.shows(), ["note 0 one\n", "question 0 why?\n"]);
+}
+
+#[test]
+fn a_person_without_notes_gets_none() {
+    let core = BlocksCore::new();
+
+    let request = at_no_code(sorcerer_ide::tasks::Asked::AnAnswer, "why?");
+    let task = ask_from_code(&core.notes, &request).unwrap();
+
+    assert_eq!(task.noted, Noted::No);
+    assert_eq!(core.on_disk(".gitignore"), None);
+}
+
+#[test]
+fn two_threads_write_one_answer() {
+    let core = opened("- [?] which clock?\n");
+    gives(&core, 1);
+    answered(&core, 0, "The fixed one.");
+
+    thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| write_answers(&core.notes));
+        }
+    });
+
+    assert_eq!(core.shows().len(), 2);
+}

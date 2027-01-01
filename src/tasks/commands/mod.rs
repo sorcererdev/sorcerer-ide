@@ -6,7 +6,9 @@ pub mod end_news;
 pub mod forget_task;
 pub mod give_task;
 pub mod say_it_is_noted;
+pub mod say_its_block;
 pub mod stop_every_task;
 pub mod stop_task;
+pub mod take_the_end;
 pub mod wait_for_news;
 // spellbook:end files-of-a-folder

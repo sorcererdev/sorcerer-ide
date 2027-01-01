@@ -2,11 +2,16 @@
 
 use std::sync::Arc;
 
+use sorcerer_ide::documents::commands::remove_block::remove_block;
 use sorcerer_ide::documents::commands::restore_documents::restore_documents;
+use sorcerer_ide::documents::commands::type_in_blocks::{TypeInBlocksRequest, type_in_blocks};
 use sorcerer_ide::documents::commands::undo::undo;
 use sorcerer_ide::documents::main::{Documents, TestStore};
 use sorcerer_ide::documents::queries::document_text::document_text;
-use sorcerer_ide::documents::{BlockNow, DocumentName, DocumentsRefusal, RoleKind};
+use sorcerer_ide::documents::{
+    BlockNow, BlockNumber, BlockTextEdit, DocumentName, DocumentsRefusal, InGroup, RoleKind,
+};
+use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::notes::NotesRefusal;
 use sorcerer_ide::notes::commands::open_blocks::open_blocks;
 use sorcerer_ide::notes::main::Notes;
@@ -62,6 +67,30 @@ impl BlocksCore {
 
     pub fn undoes(&self) -> Result<(), DocumentsRefusal> {
         undo(self.documents(), &notes_document(), Author::Person).map(|_| ())
+    }
+
+    /// Types `text` at the beginning of block `number`.
+    pub fn types(&self, number: u64, text: &str) {
+        let blocks = self.blocks();
+        let block = blocks.iter().find(|it| it.number.0 == number).unwrap();
+        let request = TypeInBlocksRequest {
+            document: notes_document(),
+            edits: vec![BlockTextEdit {
+                block: block.number,
+                version: HexStart::parse(&block.version.to_string()).unwrap(),
+                last_change: block.last_change,
+                finding: block.finding,
+                range: 0..0,
+                text: text.to_string(),
+            }],
+            group: InGroup::New,
+            author: Author::Person,
+        };
+        type_in_blocks(self.documents(), &request).unwrap();
+    }
+
+    pub fn takes_out(&self, number: u64) {
+        remove_block(self.documents(), &notes_document(), BlockNumber(number)).unwrap();
     }
 
     pub fn over(core: Core) -> BlocksCore {

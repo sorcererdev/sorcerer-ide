@@ -11,6 +11,7 @@ use crate::agents::queries::session_of_ticket::session_of_ticket;
 use crate::agents::queries::sessions::sessions;
 use crate::agents::{Grant, Heard, ProgramSaid, Ticket};
 use crate::documents::queries::place_in_block::{PlaceInBlockRequest, PlaceInFile, place_in_block};
+use crate::platform::ports::clock::Clock;
 use crate::tasks::internals::domain::asked::Asked;
 use crate::tasks::internals::domain::held_tasks::ToolsAtTheEnd;
 use crate::tasks::internals::domain::instruction::{GivenAt, Instruction};
@@ -113,6 +114,7 @@ impl<'a> Slot<'a> {
             words: String::new(),
             session: None,
             noted: Noted::No,
+            ended_at: None,
             conversation: None,
         };
         let number = tasks.shared.change(|held| held.take_a_slot(new))?;
@@ -142,6 +144,7 @@ impl<'a> Slot<'a> {
         let hearing = Hearing {
             agents: Arc::clone(&self.tasks.agents),
             shared: Arc::clone(&self.tasks.shared),
+            clock: Arc::clone(&self.tasks.clock),
             number: self.number,
             ticket: self.ticket.clone(),
         };
@@ -178,6 +181,7 @@ impl Drop for Slot<'_> {
 struct Hearing {
     agents: Arc<Agents>,
     shared: Arc<SharedTasks<StartedProgram>>,
+    clock: Arc<dyn Clock>,
     number: TaskNumber,
     ticket: Ticket,
 }
@@ -203,8 +207,9 @@ impl Hearing {
                 expect_no_more(&self.agents, &self.ticket);
                 let end = end.clone();
                 let tools = self.tools_now(session);
+                let at = self.clock.now();
                 self.shared
-                    .change(|held| held.ended(number, end, session, tools));
+                    .change(|held| held.ended(number, at, end, session, tools));
             }
         }
     }

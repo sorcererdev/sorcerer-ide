@@ -40,7 +40,7 @@ fn lay_out(core: &Core, blocks: Vec<LaidOut>) -> Result<(), DocumentsRefusal> {
 }
 
 fn listed(core: &Core) -> Vec<BlockListed> {
-    every_block(&core.documents, &DocumentName::main())
+    every_block(&core.documents, &DocumentName::main()).unwrap()
 }
 
 #[test]
@@ -119,10 +119,11 @@ fn a_block_that_is_away_is_listed_until_a_save_forgets_it() {
 }
 
 #[test]
-fn a_document_that_was_never_opened_lists_nothing() {
+fn a_document_that_was_never_opened_has_no_list() {
     let core = with_the_first();
 
-    let notes = DocumentName::new("notes").unwrap();
+    let name = DocumentName::new("notes").unwrap();
 
-    assert!(every_block(&core.documents, &notes).is_empty());
+    let refused = every_block(&core.documents, &name);
+    assert_eq!(refused, Err(DocumentsRefusal::NoSuchDocument { name }));
 }

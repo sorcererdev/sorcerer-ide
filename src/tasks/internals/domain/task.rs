@@ -4,7 +4,7 @@ use std::fmt;
 use std::time::SystemTime;
 
 use crate::agents::{ConversationId, WhyFailed};
-use crate::documents::PlaceInFile;
+use crate::documents::{BlockNumber, PlaceInFile};
 use crate::workspace::SessionNumber;
 
 use super::asked::Asked;
@@ -32,6 +32,8 @@ pub struct Task {
     pub place: Option<PlaceInFile>,
     pub instruction: String,
     pub given_at: SystemTime,
+    /// When its program was gone. `None` until then.
+    pub ended_at: Option<SystemTime>,
     pub state: State,
     /// The last that the agent said, 8 KiB of it at most. A question to the person is here.
     pub words: String,
@@ -50,6 +52,20 @@ pub enum Noted {
     #[default]
     No,
     Yes,
+    /// This block of the notes asks for it, and what becomes of it is still to be written there.
+    In(BlockNumber),
+    /// The same once that was written. It is written once.
+    Written(BlockNumber),
+}
+
+impl Noted {
+    /// The block of the notes that asks for the task.
+    pub fn block(self) -> Option<BlockNumber> {
+        match self {
+            Noted::In(block) | Noted::Written(block) => Some(block),
+            Noted::No | Noted::Yes => None,
+        }
+    }
 }
 
 impl Task {
