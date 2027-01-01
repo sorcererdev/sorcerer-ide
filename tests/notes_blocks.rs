@@ -10,7 +10,7 @@ use sorcerer_ide::agents::commands::open_session::{OpenSessionRequest, open_sess
 use sorcerer_ide::agents::queries::may_call::{MayCallRequest, may_call};
 use sorcerer_ide::agents::{Claimed, Grant, Permission};
 use sorcerer_ide::documents::commands::save_document::save_document;
-use sorcerer_ide::documents::{AskingState, BlockNumber, PlaceAsked, RoleKind};
+use sorcerer_ide::documents::{AskingState, BlockNumber, PlaceAsked, RoleKind, Sent};
 use sorcerer_ide::notes::NotesRefusal;
 use sorcerer_ide::notes::commands::ask_from_code::ask_from_code;
 use sorcerer_ide::notes::commands::give_block::give_block;
@@ -64,7 +64,7 @@ fn at(seconds: u64) -> SystemTime {
 
 #[test]
 fn a_question_is_given_and_says_so() {
-    let core = opened("the clock\n- [?] which clock?\n");
+    let core = opened("the clock\n- [?] which clock?\n- [ ] later\n");
 
     let task = gives(&core, 2);
 
@@ -72,13 +72,22 @@ fn a_question_is_given_and_says_so() {
     assert_eq!(state(&core, 2), AskingState::AtWork { since: at(1_000) });
     assert_eq!(
         core.shows(),
-        ["note 0 the clock\n", "question 0 which clock?\n"]
+        [
+            "note 0 the clock\n",
+            "question 0 which clock?\n",
+            "task 0 later\n"
+        ]
     );
     let told = told(&core, 0);
+    let notes = "note:\nthe clock\n\n\
+                 question, which is the one that you are asked:\nwhich clock?\n\n\
+                 task:\nlater\n\nThe code buffer, in full:\n\ncode, ";
+    assert!(told.contains(notes), "{told}");
     assert!(
-        told.contains("note:\nthe clock\n\nThe question:\nwhich clock?\n"),
+        told.ends_with("\n\nThe question:\nwhich clock?\n\n"),
         "{told}"
     );
+    assert!(!told.contains("at no code"), "{told}");
     assert!(told.contains("so change no file"));
 }
 
@@ -180,27 +189,63 @@ fn a_second_press_starts_no_second_agent() {
 }
 
 #[test]
-fn the_nearest_notes_are_told_until_8_kib_are_full() {
-    let long = |letter: &str| format!("{}\n", letter.repeat(99)).repeat(50);
-    let old = format!(
-        "{}- [?x1] asked?\n  Said.\n\n{}- [?] now?\n",
-        long("a"),
-        long("b")
-    );
+fn long_notes_are_told_in_full() {
+    let long = |letter: &str| format!("{}\n", letter.repeat(99)).repeat(200);
+    let old = format!("{}- [?] now?\n- [ ] later\n", long("a"));
     let core = opened(&old);
 
-    gives(&core, 5);
+    gives(&core, 2);
 
     let told = told(&core, 0);
-    let (_, notes) = told.split_once("for context only:\n").unwrap();
-    let (notes, _) = notes.split_once("\n\nThe question:").unwrap();
-    assert!(
-        notes.len() <= 8 * 1024 && notes.len() > 8_000,
-        "{}",
-        notes.len()
-    );
-    assert!(notes.starts_with(&format!("note:\n{}\n", "a".repeat(99))));
-    assert!(notes.contains("question:\nasked?\n\nanswer:\nSaid.\n\nnote:\nbbb"));
+    assert!(told.contains(&format!("note:\n{}\nquestion,", long("a"))));
+    assert!(told.contains("task:\nlater\n"));
+}
+
+/// The bytes of all that the program of `program` was given.
+fn sent(core: &BlocksCore, program: usize, seconds: u64) -> Option<Sent> {
+    Some(Sent {
+        bytes: told(core, program).len(),
+        at: at(seconds),
+    })
+}
+
+fn sent_of(core: &BlocksCore, block: u64) -> Option<Sent> {
+    let blocks = core.blocks();
+    let block = blocks.iter().find(|it| it.number.0 == block).unwrap();
+    match &block.role.as_ref().unwrap().kind {
+        RoleKind::Question(asking) | RoleKind::Task(asking) => asking.sent,
+        kind => panic!("nobody is asked by {kind:?}"),
+    }
+}
+
+#[test]
+fn how_much_was_sent_is_on_the_block_also_after_the_end() {
+    let core = opened("the clock\n- [?] which clock?\n");
+    assert_eq!(sent_of(&core, 2), None);
+
+    gives(&core, 2);
+    assert_eq!(sent_of(&core, 2), sent(&core, 0, 1_000));
+
+    core.tasks.clock.forward(60);
+    answered(&core, 0, "The fixed one.");
+    write_answers(&core.notes);
+    assert!(matches!(state(&core, 2), AskingState::Done { .. }));
+    assert_eq!(sent_of(&core, 2), sent(&core, 0, 1_000));
+}
+
+#[test]
+fn what_is_given_again_says_how_much_was_sent_then() {
+    let core = opened("- [?] which clock?\n");
+    gives(&core, 1);
+    core.tasks.programs.ends(0);
+    core.follows();
+    write_answers(&core.notes);
+    core.types(1, "of these two, ");
+    core.tasks.clock.forward(60);
+
+    gives(&core, 1);
+
+    assert_eq!(sent_of(&core, 1), sent(&core, 1, 1_060));
 }
 
 #[test]
@@ -406,6 +451,47 @@ fn what_is_asked_in_the_code_begins_the_notes() {
     answered(&core, 0, "It is so.");
     write_answers(&core.notes);
     assert_eq!(core.shows()[1], "answer 1 It is so.\n");
+}
+
+#[test]
+fn what_is_asked_at_the_code_is_told_its_place_and_all_that_the_person_has() {
+    let core = opened("one\n- [?] why?\n");
+
+    let request = in_now(&core.tasks.core, 44..44, "make now monotonic");
+    ask_from_code(&core.notes, &request).unwrap();
+
+    let told = told(&core, 0);
+    assert!(told.contains("note:\none\n\nquestion:\nwhy?\n"), "{told}");
+    assert!(told.contains("The code buffer, in full:"), "{told}");
+    let place = format!("\n\nWhere the task was given:\n- file: {A_PATH}\n- lines: 35-37\n");
+    assert!(told.contains(&place), "{told}");
+    assert_eq!(sent_of(&core, 3), sent(&core, 0, 1_000));
+}
+
+#[test]
+fn before_the_notes_were_opened_the_code_alone_is_told() {
+    let core = BlocksCore::with_old_notes("one\n");
+
+    let request = at_no_code(Asked::AnAnswer, "why?");
+    ask_from_code(&core.notes, &request).unwrap();
+
+    let told = told(&core, 0);
+    assert!(told.contains("The code buffer, in full:"), "{told}");
+    assert!(!told.contains("The notes"), "{told}");
+    assert_eq!(core.shows().len(), 2);
+}
+
+/// The start page is there where the buffer shows nothing.
+#[test]
+fn with_nothing_to_see_an_agent_is_told_that_it_was_asked_at_no_code() {
+    let core = BlocksCore::new();
+    core.tasks.core.take_all_out();
+
+    let request = at_no_code(Asked::AnAnswer, "why?");
+    ask_from_code(&core.notes, &request).unwrap();
+
+    let told = told(&core, 0);
+    assert!(told.contains("- at no code: the person's buffer showed none\n"));
 }
 
 #[test]

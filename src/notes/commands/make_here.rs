@@ -104,6 +104,7 @@ fn kind_of(what: ToMake, begins: Begins) -> RoleKind {
         place: None,
         begins,
         changed: 0,
+        sent: None,
     };
     match what {
         ToMake::ANote => RoleKind::Note,

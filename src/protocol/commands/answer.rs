@@ -59,8 +59,8 @@ use crate::protocol::messages::{
     WireDirection, WireDocument, WireEdit, WireEntry, WireEvent, WireFileInside, WireFolder,
     WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow,
     WireNodeToAdd, WirePlace, WirePlaceAsked, WireRefusal, WireReviewGroup, WireReviewRow,
-    WireRole, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireToMake,
-    WireUnsaved, WireWhat,
+    WireRole, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSent, WireSession,
+    WireToMake, WireUnsaved, WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -70,7 +70,7 @@ use crate::review::{
     AgentNow, Hunk, HunkNumber, ReviewRefusal, Row, RowIs, RowSeen, Seen, ToReview,
 };
 use crate::tasks::commands::forget_task::forget_task;
-use crate::tasks::commands::give_task::{About, GiveTaskRequest};
+use crate::tasks::commands::give_task::GiveTaskRequest;
 use crate::tasks::commands::stop_task::stop_task;
 use crate::tasks::queries::tasks_now::tasks_now;
 use crate::tasks::{Asked, Task, TaskNumber, TasksRefusal};
@@ -696,7 +696,8 @@ fn give_a_task(
         place,
         instruction,
         asked,
-        about: About::ThePlace,
+        seen: String::new(),
+        goes_on_from: None,
     };
     let task = ask_from_code(&protocol.notes, &request).map_err(tasks_refusal)?;
     pass_told_on(protocol);
@@ -1390,6 +1391,7 @@ fn wire_role(role: Role, fold: Fold) -> WireRole {
         RoleKind::Code => ("code", None),
     };
     let changed = asking.as_ref().map_or(0, |it| it.changed);
+    let sent = asking.as_ref().and_then(|it| it.sent);
     let (state, place) = asking.map(|it| (it.state, it.place)).unzip();
     let (state, at, why) = state.map_or((None, None, None), wire_asking_state);
     WireRole {
@@ -1404,6 +1406,10 @@ fn wire_role(role: Role, fold: Fold) -> WireRole {
             lines: place.lines,
         }),
         changed,
+        sent: sent.map(|sent| WireSent {
+            bytes: sent.bytes,
+            at: in_seconds(sent.at),
+        }),
     }
 }
 

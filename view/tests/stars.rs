@@ -26,6 +26,7 @@ fn is(kind: &str, state: Option<&str>, depth: usize) -> WireRole {
         why: None,
         place: None,
         changed: 0,
+        sent: None,
     }
 }
 

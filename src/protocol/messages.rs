@@ -611,10 +611,21 @@ pub struct WireRole {
     /// How many definitions and files its agent had changed when it ended. Left out where that is none.
     #[serde(default, skip_serializing_if = "is_none_changed")]
     pub changed: usize,
+    /// How much its agent was told when it was last given. Left out where it never was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<WireSent>,
 }
 
 fn is_none_changed(changed: &usize) -> bool {
     *changed == 0
+}
+
+/// The bytes of all that an agent was told, and when, in whole seconds since the start of 1970, UTC:
+/// `{"bytes":5120,"at":1798571100}`. Nothing of the text is in any message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireSent {
+    pub bytes: usize,
+    pub at: u64,
 }
 
 /// Where in the code something was asked, as the file was then: `{"file":"src/a.rs","lines":[35,37]}`.

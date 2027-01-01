@@ -5,12 +5,14 @@ use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_bloc
 use crate::documents::{
     Asking, AskingState, Begins, BlockNumber, BlocksInside, Place, PlaceAsked, Role, RoleKind,
 };
+use crate::notes::commands::give_block::sent_with;
 use crate::notes::commands::open_blocks::{make_file, open_where_nobody_has};
 use crate::notes::commands::write_answers::write_each_answer;
 use crate::notes::internals::domain::places::notes_document;
 use crate::notes::internals::domain::refusal::NotesRefusal;
 use crate::notes::internals::domain::told::text_of_a_block;
 use crate::notes::main::Notes;
+use crate::notes::queries::what_is_seen::what_is_seen;
 use crate::tasks::commands::give_task::{GiveTaskRequest, give_task};
 use crate::tasks::commands::say_its_block::say_its_block;
 use crate::tasks::{Asked, Noted, Task, TasksRefusal};
@@ -19,7 +21,8 @@ use crate::workspace::Author;
 /// The `ask_from_code` command: gives a task where the person is in the code, and has it stand at the end of the notes.
 ///
 /// `make now monotonic`, given in `now`, is a task there that an agent is at work on, with the file and the lines in its role.
-/// So its end is written below it, as for one that was given in the notes. Given where the buffer shows no code it has no
+/// So its end is written below it, as for one that was given in the notes. Its agent is told all that the person has in the
+/// editor, as for one of those ([`what_is_seen`]), and not what `request` says of that. Given where the buffer shows no code it has no
 /// place.
 ///
 /// The block comes by itself: an undo in the notes is about what the person did there. Where there are no notes yet, this is
@@ -27,7 +30,11 @@ use crate::workspace::Author;
 /// refusal is always of the task itself.
 pub fn ask_from_code(notes: &Notes, request: &GiveTaskRequest) -> Result<Task, TasksRefusal> {
     let _alone = notes.one_at_a_time();
-    let task = give_task(&notes.tasks, request)?;
+    let request = GiveTaskRequest {
+        seen: what_is_seen(notes, None),
+        ..request.clone()
+    };
+    let task = give_task(&notes.tasks, &request)?;
     let Ok(block) = make_its_block(notes, &task) else {
         return Ok(task);
     };
@@ -74,6 +81,7 @@ fn its_role(task: &Task) -> Role {
         place,
         begins: Begins::Anew,
         changed: 0,
+        sent: Some(sent_with(task)),
     };
     let kind = match task.asked {
         Asked::AnAnswer => RoleKind::Question(asking),

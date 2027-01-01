@@ -22,6 +22,7 @@ fn role(kind: &str) -> WireRole {
         why: None,
         place: None,
         changed: 0,
+        sent: None,
     }
 }
 

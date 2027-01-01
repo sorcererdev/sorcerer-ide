@@ -14,7 +14,7 @@ use sorcerer_ide::review::commands::follow_changes::follow_changes;
 use sorcerer_ide::review::queries::to_review::to_review;
 use sorcerer_ide::tasks::commands::end_news::end_news;
 use sorcerer_ide::tasks::commands::forget_task::forget_task;
-use sorcerer_ide::tasks::commands::give_task::{About, GiveTaskRequest, give_task};
+use sorcerer_ide::tasks::commands::give_task::{GiveTaskRequest, give_task};
 use sorcerer_ide::tasks::commands::stop_every_task::stop_every_task;
 use sorcerer_ide::tasks::commands::stop_task::stop_task;
 use sorcerer_ide::tasks::commands::wait_for_news::wait_for_news;
@@ -26,6 +26,9 @@ use support::task_core::{TaskCore, answers, at_no_code, calls, connects, in_now,
 use support::{A_PATH, VERSION_A, review_over};
 
 const NODES: &str = "mcp__sorcerer__nodes";
+
+/// What the person has in the editor, as the notes write it.
+const SEEN: &str = "What the person has.\n\nThe notes, in full:\n\nanswer:\nIt is fixed.\n";
 
 fn working(tool: Option<&str>) -> State {
     let tool = tool.map(str::to_string);
@@ -99,12 +102,9 @@ fn what_an_agent_is_told_that_goes_on() {
     let core = TaskCore::new();
     let first = core.gives("x").conversation.unwrap();
     for asked in [Asked::AChange, Asked::AnAnswer] {
-        let about = About::GoingOn {
-            conversation: first.clone(),
-            since: "answer:\nIt is fixed.\n".to_string(),
-        };
         let request = GiveTaskRequest {
-            about,
+            goes_on_from: Some(first.clone()),
+            seen: SEEN.to_string(),
             ..at_no_code(asked, "/clear")
         };
         give_task(&core.tasks, &request).unwrap();
@@ -118,13 +118,47 @@ fn what_an_agent_is_told_that_goes_on() {
         assert!(told.starts_with("The person goes on from this"), "{told}");
         assert!(told.contains("The code may have changed since"), "{told}");
         assert!(!told.contains("You work on one task"), "{told}");
-        let since = "from there on, as they are now, for context only:\nanswer:\nIt is fixed.\n\n";
-        assert!(told.contains(since), "{told}");
+        assert!(told.contains(&format!("\n\n{SEEN}\nThe ")), "{told}");
+        assert!(!told.contains("at no code"), "{told}");
     }
     assert!(started[1].input.contains("Change files only through"));
     assert!(started[1].input.ends_with("\n\nThe task:\n/clear\n"));
     assert!(started[2].input.contains("so change no file"));
     assert!(started[2].input.ends_with("\n\nThe question:\n/clear\n"));
+}
+
+/// What the person has is long, so the place stands right above the task.
+#[test]
+fn what_the_person_has_is_told_above_the_place() {
+    let core = TaskCore::new();
+    let request = GiveTaskRequest {
+        seen: SEEN.to_string(),
+        ..in_now(&core.core, 44..44, "make now monotonic")
+    };
+    let given = give_task(&core.tasks, &request).unwrap();
+
+    let told = &core.programs.started()[0].input;
+    let place = format!("\n\n{SEEN}\nWhere the task was given:\n- file: {A_PATH}\n");
+    assert!(told.contains(&place), "{told}");
+    assert!(told.ends_with("\n\nThe task:\nmake now monotonic\n"));
+    assert_eq!(given.told_bytes, told.len());
+}
+
+#[test]
+fn an_agent_is_told_what_all_that_is_for() {
+    let core = TaskCore::new();
+    core.gives("x");
+
+    let told = &core.programs.started()[0].input;
+
+    assert!(
+        told.contains("It is for context and asks for nothing by itself"),
+        "{told}"
+    );
+    assert!(
+        told.contains("read code with these tools before you change it"),
+        "{told}"
+    );
 }
 
 #[test]

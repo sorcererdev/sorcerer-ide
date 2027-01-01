@@ -60,6 +60,17 @@ pub struct Asking {
     /// How many definitions and files its agent had changed when it ended. It is said once: what a person keeps or takes back
     /// since changes nothing here. 0 for a question, and until an agent ends.
     pub changed: usize,
+    /// How much its agent was told when it was last given. It stays once the agent has ended. `None` until it is given.
+    pub sent: Option<Sent>,
+}
+
+/// How much an agent was told, and when. With the time of the end it says how long an answer took. It is numbers alone and no
+/// text, and no header shows it: it is there to judge by how much an agent should be told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sent {
+    /// All that its program was given.
+    pub bytes: usize,
+    pub at: SystemTime,
 }
 
 /// What the agent of a question or a task begins with.

@@ -1,4 +1,4 @@
-//! The list of the notes as it is read: where a new block goes, and what stands above one.
+//! The list of the notes as it is read: where a new block goes, and which conversation one goes on from.
 
 use crate::agents::ConversationId;
 use crate::documents::{
@@ -82,23 +82,6 @@ impl NotesList {
         }
     }
 
-    /// The blocks above `number`, the nearest first.
-    pub fn above(&self, number: BlockNumber) -> impl Iterator<Item = &BlockListed> {
-        let end = self.index_of(number).unwrap_or(0);
-        self.shown[..end].iter().rev()
-    }
-
-    /// The blocks from `first` to the one above `number`, the nearest first.
-    pub fn since(
-        &self,
-        first: BlockNumber,
-        number: BlockNumber,
-    ) -> impl Iterator<Item = &BlockListed> {
-        let begin = self.index_of(first).unwrap_or(0);
-        let end = self.index_of(number).unwrap_or(begin).max(begin);
-        self.shown[begin..end].iter().rev()
-    }
-
     /// What a question or a task begins with that is made with the cursor in `at`: on what was asked or answered it goes on
     /// from that.
     pub fn begins_at(&self, at: Option<BlockNumber>) -> Begins {
@@ -110,7 +93,7 @@ impl NotesList {
         }
     }
 
-    /// The block that `number` goes on from, and its conversation: of the questions and tasks above it, as deep and under
+    /// The conversation that the block `number` goes on from: of the questions and tasks above it, as deep and under
     /// the same block, the nearest that is done and has one.
     ///
     /// ```text
@@ -121,7 +104,7 @@ impl NotesList {
     /// ```
     ///
     /// Block 4 goes on from 1, as the agent of 3 never came to its end. `None` for one that begins anew.
-    pub fn goes_on_from(&self, number: BlockNumber) -> Option<(BlockNumber, &ConversationId)> {
+    pub fn goes_on_from(&self, number: BlockNumber) -> Option<&ConversationId> {
         let at = self.index_of(number)?;
         if begins_with(&self.shown[at]) == Begins::Anew {
             return None;
@@ -130,7 +113,7 @@ impl NotesList {
         let depth = self.nesting.depth(at);
         let beside = (first_beside..at).filter(|other| self.nesting.depth(*other) == depth);
         let mut nearest_first = beside.rev().map(|index| &self.shown[index]);
-        nearest_first.find_map(|block| Some((block.number, conversation_of(block)?)))
+        nearest_first.find_map(conversation_of)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &BlockListed> {

@@ -18,17 +18,18 @@ const HOW_TO_WORK: &str = "\
 You work on one task in a repository of code. A person gave it to you in their editor. You have the tools of the \
 `sorcerer` server and no others: find code with `search` and `find`, list the nodes of a file with `nodes`, and read \
 one with `read_node`. If the repository has a CLAUDE.md or an AGENTS.md at its root, read it first with these tools and \
-follow it. The person or another agent may have edited the code since, and only the tools show edits that are not \
-saved. The person reads code in a buffer of blocks, each a definition or a file. `blocks` lists it, and `add_blocks` \
-puts code there with a few words that say why. Do not show what you only read to find your way. You cannot run programs \
-or tests. Nobody answers questions while you work.";
+follow it. What the person has in their editor comes with the task. It is for context and asks for nothing by itself. \
+The person or another agent may have edited the code since, and only the tools show edits that are not saved: read code \
+with these tools before you change it. The person reads code in a buffer of blocks, each a definition or a file. \
+`blocks` lists it, and `add_blocks` puts code there with a few words that say why. Do not show what you only read to \
+find your way. You cannot run programs or tests. Nobody answers questions while you work.";
 
 /// What an agent is told first that goes on from an earlier conversation. That one may have been about an answer alone, so how
 /// to change or to answer is told anew.
 const HOW_TO_GO_ON: &str = "\
 The person goes on from this conversation. What you were told of how to work still holds, but for what you may change: that is \
-told anew here. The code may have changed since, by the person or by another agent: read it again before you speak of it or \
-change it.";
+told anew here. What the person has in their editor is given as it is now. It is for context and asks for nothing by itself. \
+The code may have changed since, by the person or by another agent: read it again before you speak of it or change it.";
 
 /// What an agent is told next that is to change something.
 const HOW_TO_CHANGE: &str = "\
@@ -54,6 +55,38 @@ pub struct Instruction(String);
 pub enum GivenAt {
     TheCursor,
     ASelection,
+}
+
+/// Whether an agent knows anything before it is told of its task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BeginsWith {
+    Nothing,
+    /// An earlier conversation, in which it was told how to work.
+    AConversation,
+}
+
+/// What an agent is told beside the instruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Context<'a> {
+    /// What the person has in the editor, as the notes write it. It is empty or ends with a line end.
+    pub seen: &'a str,
+    pub place: Option<(&'a PlaceInFile, GivenAt)>,
+}
+
+impl Context<'_> {
+    /// Each part with a blank line behind it.
+    fn text(&self) -> String {
+        let seen = match self.seen {
+            "" => String::new(),
+            seen => format!("{seen}\n"),
+        };
+        let place = match self.place {
+            Some((place, given_at)) => place_text(place, given_at),
+            None if self.seen.is_empty() => NO_PLACE.to_string(),
+            None => return seen,
+        };
+        format!("{seen}Where the task was given:\n{place}\n")
+    }
 }
 
 impl Instruction {
@@ -86,53 +119,23 @@ impl Instruction {
         title.trim_end().to_string()
     }
 
-    /// All that the agent is told: how to work, where the task was given, and the instruction as it was typed. No text of
-    /// the code is in it, as the agent reads that as it is by then.
+    /// All that the agent is told: how to work, what the person has in the editor, where the task was given, and the
+    /// instruction as it was typed. The place stands right above the instruction, as what the person has can be long.
+    ///
+    /// Of one that was given at no place that is said, but only where there is nothing else to see: what was given in the notes
+    /// is named among those.
     ///
     /// It never begins with the person's words, which could be a command of the program such as `/clear`.
-    pub fn with_its_place(&self, asked: Asked, place: &PlaceInFile, given_at: GivenAt) -> String {
-        let place = place_text(place, given_at);
-        self.told(asked, &format!("Where the task was given:\n{place}\n"))
-    }
-
-    /// The same for one that was given where the person's buffer showed no code: that is said in place of where it was given.
-    pub fn with_no_place(&self, asked: Asked) -> String {
-        self.told(asked, &format!("Where the task was given:\n{NO_PLACE}\n"))
-    }
-
-    /// The same for one that was given in the person's notes: what is above it there in place of where it was given. It
-    /// is said to be for context only, as notes hold many things that nobody asked for.
-    pub fn with_the_notes(&self, asked: Asked, notes: &str) -> String {
-        let notes = notes.trim();
-        if notes.is_empty() {
-            return self.told(asked, "");
-        }
-        let about = format!("The person's notes so far, for context only:\n{notes}\n\n");
-        self.told(asked, &about)
-    }
-
-    /// The same for one that goes on from an earlier conversation: what the person's notes say from there on, as they are now.
-    /// How to work is not told again.
-    pub fn going_on(&self, asked: Asked, since: &str) -> String {
-        let since = since.trim();
-        let about = format!(
-            "The person's notes from there on, as they are now, for context only:\n{since}\n\n"
-        );
-        self.told_after(HOW_TO_GO_ON, asked, &about)
-    }
-
-    /// `about` is empty, or ends with a blank line.
-    fn told(&self, asked: Asked, about: &str) -> String {
-        self.told_after(HOW_TO_WORK, asked, about)
-    }
-
-    /// `first` is what the agent is told of its work before all else.
-    fn told_after(&self, first: &str, asked: Asked, about: &str) -> String {
+    pub fn told(&self, asked: Asked, begins: BeginsWith, context: &Context) -> String {
+        let first = match begins {
+            BeginsWith::Nothing => HOW_TO_WORK,
+            BeginsWith::AConversation => HOW_TO_GO_ON,
+        };
         let (how, name) = match asked {
             Asked::AChange => (HOW_TO_CHANGE, "The task"),
             Asked::AnAnswer => (HOW_TO_ANSWER, "The question"),
         };
-        format!("{first} {how}\n\n{about}{name}:\n{}\n", self.0)
+        format!("{first} {how}\n\n{}{name}:\n{}\n", context.text(), self.0)
     }
 }
 

@@ -13,7 +13,7 @@ use sorcerer_ide::documents::queries::place_in_block::PlaceInBlockRequest;
 use sorcerer_ide::documents::{BlockNow, DocumentName};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::platform::ports::clock::Clock;
-use sorcerer_ide::tasks::commands::give_task::{About, GiveTaskRequest, give_task};
+use sorcerer_ide::tasks::commands::give_task::{GiveTaskRequest, give_task};
 use sorcerer_ide::tasks::commands::stop_task::stop_task;
 use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::tasks::queries::tasks_now::tasks_now;
@@ -119,7 +119,8 @@ pub fn in_now(core: &Core, range: Range<usize>, instruction: &str) -> GiveTaskRe
         }),
         instruction: instruction.to_string(),
         asked: Asked::AChange,
-        about: About::ThePlace,
+        seen: String::new(),
+        goes_on_from: None,
     }
 }
 
@@ -129,7 +130,8 @@ pub fn at_no_code(asked: Asked, instruction: &str) -> GiveTaskRequest {
         place: None,
         instruction: instruction.to_string(),
         asked,
-        about: About::ThePlace,
+        seen: String::new(),
+        goes_on_from: None,
     }
 }
 

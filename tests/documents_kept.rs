@@ -34,7 +34,7 @@ use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
     Asking, AskingState, Begins, BlockNow, BlockNumber, BlockState, BlockTextEdit, BlocksInside,
     Brought, DocumentEvent, DocumentName, DocumentsRefusal, Fold, InGroup, Place, PlaceAsked, Role,
-    RoleKind, Why,
+    RoleKind, Sent, Why,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::close_workspace::{
@@ -282,6 +282,7 @@ fn a_question(state: AskingState) -> Role {
             place: Some(place),
             begins: Begins::Anew,
             changed: 0,
+            sent: None,
         }),
         depth: 1,
     }
@@ -740,7 +741,7 @@ fn the_store_is_one_json_file() {
         "kind": "function_item", "first_line": FN_NOW,
         "hash": hash, "rank_of_the_hash": 1, "rank_of_the_label": 1
     });
-    let expected = json!({"format": 7, "documents": [
+    let expected = json!({"format": 8, "documents": [
         {"name": "main", "next_number": 2, "blocks": [block]}
     ]});
     assert_eq!(written, expected);
@@ -796,7 +797,7 @@ fn an_unreadable_store_is_set_aside(bytes: &[u8]) {
 
 /// A store with `blocks` in the document `name`, whose next block is number 3.
 fn a_store_with(name: &str, blocks: &[Value]) -> Vec<u8> {
-    let store = json!({"format": 7, "documents": [
+    let store = json!({"format": 8, "documents": [
         {"name": name, "next_number": 3, "blocks": blocks}
     ]});
     store.to_string().into_bytes()
@@ -837,8 +838,8 @@ fn a_store_of_a_format_that_never_was_is_set_aside() {
 #[test]
 fn a_store_of_a_later_format_is_left_where_it_is() {
     for bytes in [
-        &br#"{"format":8,"documents":[]}"#[..],
-        &br#"{"format":8,"pages":{}}"#[..],
+        &br#"{"format":9,"documents":[]}"#[..],
+        &br#"{"format":9,"pages":{}}"#[..],
     ] {
         let dir = repository();
         put_a_store(&dir, bytes);
@@ -856,7 +857,7 @@ fn a_store_of_a_later_format_is_left_where_it_is() {
 
 /// The core before this one wrote it. It has all that a block had then, so nobody loses their document.
 #[test]
-fn a_store_of_format_1_is_read_and_written_as_7_at_the_next_change() {
+fn a_store_of_format_1_is_read_and_written_as_8_at_the_next_change() {
     let dir = repository();
     let before = json!({"format": 1, "documents": [
         {"name": "main", "next_number": 3, "blocks": [a_kept_block(1, A_PATH)]}
@@ -870,7 +871,7 @@ fn a_store_of_format_1_is_read_and_written_as_7_at_the_next_change() {
 
     core.remove(1);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 7);
+    assert_eq!(written["format"], 8);
     assert_eq!(written["documents"][0]["next_number"], 3);
 }
 
@@ -925,9 +926,17 @@ fn a_store_with_roles_reads_as_it_is_written() {
         place: None,
         begins: Begins::Anew,
         changed: 0,
+        sent: None,
     };
     let that_changed_2 = Asking {
         changed: 2,
+        ..asked_nowhere.clone()
+    };
+    let that_was_sent = Asking {
+        sent: Some(Sent {
+            bytes: 5_120,
+            at: at(60),
+        }),
         ..asked_nowhere.clone()
     };
     let of_kind = |kind| Role { kind, depth: 0 };
@@ -941,6 +950,10 @@ fn a_store_with_roles_reads_as_it_is_written() {
         (
             of_kind(RoleKind::Task(asked_nowhere)),
             json!({"depth": 0, "kind": {"task": {"state": "open"}}}),
+        ),
+        (
+            of_kind(RoleKind::Task(that_was_sent)),
+            json!({"depth": 0, "kind": {"task": {"state": "open", "sent": {"bytes": 5_120, "at": 60}}}}),
         ),
         (
             of_kind(RoleKind::Task(that_changed_2)),
@@ -1028,7 +1041,7 @@ fn a_store_with_a_role_that_is_not_known_is_set_aside() {
 
 /// The core before this one wrote it. Every block is there, with who brought it.
 #[test]
-fn a_store_of_format_2_is_read_and_written_as_7_at_the_next_change() {
+fn a_store_of_format_2_is_read_and_written_as_8_at_the_next_change() {
     let dir = repository();
     let mut block = a_kept_block(1, A_PATH);
     block["brought"] = json!({"by": "task 1  show the clock", "why": "says the time"});
@@ -1046,7 +1059,7 @@ fn a_store_of_format_2_is_read_and_written_as_7_at_the_next_change() {
     assert!(!set_aside_of(&dir).exists());
     core.add(A_PATH, FN_AT);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 7);
+    assert_eq!(written["format"], 8);
     let kept = &written["documents"][0]["blocks"][0];
     assert_eq!(kept["brought"], block["brought"]);
 }
@@ -1054,7 +1067,7 @@ fn a_store_of_format_2_is_read_and_written_as_7_at_the_next_change() {
 /// A core of format 3 has a time for each question that is done. One that is done at no known time it cannot read, so the
 /// store says another format, and such a core leaves it where it is.
 #[test]
-fn a_store_of_format_3_is_read_and_written_as_7_at_the_next_change() {
+fn a_store_of_format_3_is_read_and_written_as_8_at_the_next_change() {
     let dir = repository();
     let role = a_kept_question(&json!({"done": {"at": 120}}));
     let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
@@ -1067,7 +1080,7 @@ fn a_store_of_format_3_is_read_and_written_as_7_at_the_next_change() {
     assert_eq!(core.blocks()[0].role, Some(a_question(done)));
     core.add(A_PATH, FN_AT);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 7);
+    assert_eq!(written["format"], 8);
 }
 
 /// The note 1 with the note 2 under it. The file of 2 is not there, so 2 is lost.
@@ -1110,6 +1123,7 @@ fn a_conversation_and_what_goes_on_from_it_are_kept() {
         place: None,
         begins: Begins::FromAbove,
         changed: 0,
+        sent: None,
     };
     let second = Role {
         kind: RoleKind::Question(asking),
@@ -1139,7 +1153,7 @@ fn a_store_with_what_is_no_conversation_is_set_aside() {
 
 /// A core of format 5 kept no conversation, so what it asked is gone on from as anything else that stands above.
 #[test]
-fn a_store_of_format_5_is_read_and_written_as_7_at_the_next_change() {
+fn a_store_of_format_5_is_read_and_written_as_8_at_the_next_change() {
     let dir = repository();
     let role = a_kept_question(&json!({"done": {"at": 120}}));
     let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
@@ -1152,12 +1166,12 @@ fn a_store_of_format_5_is_read_and_written_as_7_at_the_next_change() {
     assert_eq!(core.blocks()[0].role, Some(role));
     core.add(A_PATH, FN_AT);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 7);
+    assert_eq!(written["format"], 8);
 }
 
 /// A core of format 6 would say that a store with such a count cannot be read, so it is to leave it where it is.
 #[test]
-fn a_store_of_format_6_is_read_and_written_as_7_at_the_next_change() {
+fn a_store_of_format_6_is_read_and_written_as_8_at_the_next_change() {
     let dir = repository();
     let role = a_kept_question(&json!({"done": {"at": 120}}));
     let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
@@ -1170,7 +1184,25 @@ fn a_store_of_format_6_is_read_and_written_as_7_at_the_next_change() {
     assert_eq!(core.blocks()[0].role, Some(role), "it changed nothing");
     core.add(A_PATH, FN_AT);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 7);
+    assert_eq!(written["format"], 8);
+}
+
+/// A core of format 7 did not say how much an agent was sent, and would say that a store with that cannot be read.
+#[test]
+fn a_store_of_format_7_is_read_and_written_as_8_at_the_next_change() {
+    let dir = repository();
+    let role = a_kept_question(&json!({"done": {"at": 120}}));
+    let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
+    before["format"] = 7.into();
+    put_a_store(&dir, before.to_string().as_bytes());
+
+    let core = Core::serving(dir.path());
+
+    let role = a_question(done(Some(at(120))));
+    assert_eq!(core.blocks()[0].role, Some(role), "nobody knows how much");
+    core.add(A_PATH, FN_AT);
+    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
+    assert_eq!(written["format"], 8);
 }
 
 #[test]

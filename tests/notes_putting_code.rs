@@ -396,6 +396,45 @@ fn a_question_on_the_code_goes_under_it() {
     assert_eq!(all(&core), ["1 0 note", "2 1 code", "3 2 question"]);
 }
 
+/// A line is typed above the code between the two, and nothing is saved.
+#[test]
+fn an_agent_is_told_which_code_is_meant_and_where_it_is_now() {
+    let core = opened("one\n");
+    puts(&core, Some(1), FN_NOW);
+    let asked = asks(&core, 2);
+    core.types(asked, "who calls this?");
+    core.tasks.core.type_in(1, 0..0, "    // typed\n");
+
+    gives(&core, asked);
+
+    let told = told_to_the_first(&core);
+    let code = "  code, src/platform/adapters/fixed_clock.rs, lines 36 to 38:\n  fn now";
+    assert!(told.contains(code), "{told}");
+    let question = "    question, which is the one that you are asked:\n    who calls this?\n";
+    assert!(told.contains(question), "{told}");
+}
+
+#[test]
+fn code_that_git_ignores_by_then_is_not_told() {
+    let core = opened("one\n");
+    puts(&core, Some(1), FN_NOW);
+    let asked = asks(&core, 2);
+    core.types(asked, "who calls this?");
+    core.tasks.core.disk.ignore(A_PATH);
+
+    gives(&core, asked);
+
+    let told = told_to_the_first(&core);
+    assert!(!told.contains("fixed_clock"), "{told}");
+    assert!(!told.contains("fn now"), "{told}");
+    assert!(told.ends_with("The question:\nwho calls this?\n"), "{told}");
+}
+
+/// All that the first program was given.
+fn told_to_the_first(core: &BlocksCore) -> String {
+    core.tasks.programs.started()[0].input.clone()
+}
+
 #[test]
 fn notes_with_only_code_come_back_after_a_restart() {
     let store = TestStore::default();

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::agents::ConversationId;
 use crate::documents::internals::domain::role::{
-    Asking, AskingState, Begins, PlaceAsked, Role, RoleKind,
+    Asking, AskingState, Begins, PlaceAsked, Role, RoleKind, Sent,
 };
 use crate::workspace::FilePath;
 
@@ -42,6 +42,9 @@ struct JsonAsking {
     /// Not in a store of format 1 to 6, nor of one whose agent changed nothing.
     #[serde(default, skip_serializing_if = "is_none_changed")]
     changed: usize,
+    /// Not in a store of format 1 to 7, nor of one that was never given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sent: Option<JsonSent>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +94,14 @@ struct JsonPlace {
     lines: (usize, usize),
 }
 
+/// `{"bytes":5120,"at":1798571100}`.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JsonSent {
+    bytes: usize,
+    at: u64,
+}
+
 impl JsonRole {
     pub fn of(role: &Role) -> JsonRole {
         let kind = match &role.kind {
@@ -132,6 +143,7 @@ impl JsonAsking {
                 Begins::FromAbove => JsonBegins::FromAbove,
             },
             changed: asking.changed,
+            sent: asking.sent.as_ref().map(JsonSent::of),
         }
     }
 
@@ -144,6 +156,7 @@ impl JsonAsking {
                 JsonBegins::FromAbove => Begins::FromAbove,
             },
             changed: self.changed,
+            sent: self.sent.map(JsonSent::kept).transpose()?,
         })
     }
 }
@@ -180,6 +193,22 @@ impl JsonState {
                 at: at.map(time_of).transpose()?,
                 why,
             },
+        })
+    }
+}
+
+impl JsonSent {
+    fn of(sent: &Sent) -> JsonSent {
+        JsonSent {
+            bytes: sent.bytes,
+            at: seconds_of(sent.at),
+        }
+    }
+
+    fn kept(self) -> Result<Sent, String> {
+        Ok(Sent {
+            bytes: self.bytes,
+            at: time_of(self.at)?,
         })
     }
 }
