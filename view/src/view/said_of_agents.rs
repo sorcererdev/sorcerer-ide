@@ -67,7 +67,7 @@ impl View {
 
     /// `u brings them back` for the action `undo` and more than one block.
     fn brings_back_text(&self, action: &str, blocks: usize) -> String {
-        let key = key_at_the_start(self.keys.mapping(), action);
+        let key = key_at_the_start(self.keys.mapping(), self.buffer(), action);
         let what = if blocks == 1 { "it" } else { "them" };
         format!("{key} brings {what} back")
     }

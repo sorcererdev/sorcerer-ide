@@ -11,6 +11,7 @@ use crate::actions::row::{Beginning, Row};
 use crate::actions::run::{
     RowIs, can_run, could_run, could_run_with_a_core, is_of_use, run_in_order,
 };
+use crate::buffers::Neighbor;
 use crate::changes::{Changes, Record};
 use crate::color::colors::Colors;
 use crate::composition::{Composition, PressWould};
@@ -111,8 +112,10 @@ pub struct View {
     listed_keys: Option<Vec<KeyHint>>,
     /// What is shown of the list of the document's lines while it is open. It is kept for the same reason.
     listed_lines: Option<Choices>,
-    /// The lines of the start page's keys. They follow from the mapping, which is the same one from the start.
+    /// The lines of the start page's keys. They follow from the mapping, and from whether the other pane is beside this one.
     pub(super) start_keys: Vec<StartKey>,
+    /// Whether the document has come once, and the notes in it where they are to. Until then nobody knows that it is empty.
+    pub(super) has_opened_once: bool,
     /// How often the stars have moved on.
     pub(super) star_step: u32,
     /// What is waited for of the core, and which of it has lasted long.
@@ -193,7 +196,8 @@ impl View {
             done_by_an_agent: None,
             last_typed: LastTyped::HasAnAnswer,
             colors,
-            start_keys: start_keys(&mapping),
+            start_keys: start_keys(&mapping, to_show.buffer(), Neighbor::None),
+            has_opened_once: false,
             star_step: 0,
             waits: Waits::default(),
             keys: KeyState::at_the_start(mapping).in_the_buffer(to_show.buffer()),

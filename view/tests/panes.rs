@@ -3,9 +3,11 @@
 mod support;
 
 use sorcerer_ide::protocol::messages::Request;
-use sorcerer_ide_view::buffers::{Buffer, Panes};
+use sorcerer_ide_view::buffers::{Buffer, Buffers, Panes};
+use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::{Input, Pointer};
+use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::view::View;
 use support::by_hand::refused;
 use support::two_buffers::{FIRST_NOTE, NOTES, TwoBuffers};
@@ -234,6 +236,61 @@ fn a_narrow_window_shows_one_and_says_why() {
     two.buffers.take(Input::Width { columns: 81 });
     assert_eq!(two.buffers.panes(), Panes::One(Buffer::Notes));
     assert_eq!(two.buffers.frame().status, why);
+}
+
+/// The code and the notes as a window opens with them, before it has told its width.
+fn as_a_window_opens() -> TwoBuffers {
+    let core = TestCore::with_version_a();
+    core.disk.write(NOTES, "a wish\n");
+    let mut two = TwoBuffers::over(core);
+    two.buffers.open_with_both();
+    two
+}
+
+#[test]
+fn a_window_opens_with_both_and_the_keys_in_the_code() {
+    let mut two = as_a_window_opens();
+    two.buffers.take(Input::Width { columns: COLUMNS });
+    two.settle();
+
+    assert_eq!(two.buffers.panes(), Panes::Both { left: 59 });
+    assert_eq!(two.buffers.shown(), Buffer::Code);
+    assert_eq!(rows_of_text(&frames(&two)[1])[0], "a wish");
+
+    two.press("space v");
+    assert_eq!(two.buffers.panes(), Panes::One(Buffer::Code));
+}
+
+/// Nobody asked for two with a key. Once they did, they are told.
+#[test]
+fn a_narrow_window_opens_with_the_code_and_says_nothing() {
+    let mut two = as_a_window_opens();
+    two.buffers.take(Input::Width { columns: 81 });
+    two.settle();
+    assert_eq!(two.buffers.panes(), Panes::One(Buffer::Code));
+    let status = two.buffers.frame().status;
+    assert!(status.starts_with("main  1 block"), "{status}");
+
+    two.press("space v");
+    let status = two.buffers.frame().status;
+    assert!(status.contains("too narrow for two panes"), "{status}");
+
+    let mut wider = as_a_window_opens();
+    wider.buffers.take(Input::Width { columns: 81 });
+    wider.buffers.take(Input::Width { columns: 82 });
+    assert_eq!(wider.buffers.panes(), Panes::Both { left: 40 });
+}
+
+/// The second connection can fail, and then no half of the window is empty.
+#[test]
+fn with_no_notes_a_window_opens_with_one() {
+    let code = View::opening(None, Box::new(NoColors), default_mapping());
+    let mut buffers = Buffers::of(code);
+
+    buffers.open_with_both();
+    buffers.take(Input::Width { columns: COLUMNS });
+
+    assert_eq!(buffers.panes(), Panes::One(Buffer::Code));
 }
 
 /// No panel is seen without the keys. What opens it from the notes brings the keys back to the code.

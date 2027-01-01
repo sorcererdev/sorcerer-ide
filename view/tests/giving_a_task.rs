@@ -295,7 +295,7 @@ fn a_question_from_the_start_page() {
     assert!(told.ends_with("The question:\nwhy\n"), "{told}");
     desk.core.task_agents.connects(0);
     desk.core.task_agents.is_done(0, "It is so.");
-    wait_for_the_status(&mut desk, "task 1 answered: space r");
+    wait_for_the_status(&mut desk, "task 1 answered: space p");
 }
 
 /// What the agent of another task brings while the instruction is typed does not make it one about that code, and no key

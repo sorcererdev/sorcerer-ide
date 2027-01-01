@@ -262,6 +262,11 @@ static REGISTRY: &[Entry] = &[
         "Rejects what agents changed on the lines with the cursor or the selection: the old lines come back.",
     ),
     entry(
+        "first_note",
+        "",
+        "Makes an empty block for a note in notes that have no block.",
+    ),
+    entry(
         "insert_note",
         "",
         "Makes an empty block in the notes for a note, below the one with the cursor.",

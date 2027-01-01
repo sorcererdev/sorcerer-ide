@@ -321,6 +321,14 @@ keys."space n" = { do = ["other_buffer", "new_file"], name = "make a new file" }
 keys."space s p" = { do = ["other_buffer", "find_text"], name = "search: all files" }
 keys."space r" = { do = ["other_buffer", "review"], name = "review what agents changed" }
 
+# In notes with no block, what begins to type begins the first note. With a block there `first_note` cannot run, and these
+# are the keys of the layers above.
+[[layer]]
+when = "buffer == notes and mode == normal and prompt == closed"
+keys."i" = { do = ["first_note", "set mode insert"], name = "write a note" }
+keys."a" = { do = ["first_note", "set mode insert"], name = "write a note" }
+keys."o" = { do = ["first_note", "set mode insert"], name = "write a note" }
+
 # The lists of definitions, of files and of lines, whose line is the prompt's: the keys above are their keys too.
 [[layer]]
 when = "list == open"

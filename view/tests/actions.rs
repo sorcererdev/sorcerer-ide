@@ -146,6 +146,7 @@ fn one_of_every_action() -> Vec<Action> {
     );
     actions.extend(
         [
+            AgentAction::FirstNote,
             AgentAction::Insert(WireToMake::ANote),
             AgentAction::Insert(WireToMake::AQuestion),
             AgentAction::Insert(WireToMake::ATask),

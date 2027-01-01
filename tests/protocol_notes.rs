@@ -65,6 +65,12 @@ fn make(core: &WatchedCore, at: Option<u64>, what: WireToMake) -> WireBlock {
     }
 }
 
+/// Opens the notes and begins the first note, block 1, which is empty.
+fn begin_the_notes(core: &WatchedCore) -> WireBlock {
+    ok(core, Request::OpenNoteBlocks);
+    make(core, None, WireToMake::ANote)
+}
+
 fn types(core: &WatchedCore, block: &WireBlock, text: &str) {
     let edit = json!({"block": block.number, "version": block.version, "last_change": block.last_change,
         "finding": block.finding, "range": [0, 0], "text": text});
@@ -134,6 +140,7 @@ fn a_window_that_watches_first_is_told_of_the_first_note() {
         let watched = core.watching(NOTES);
 
         assert_eq!(ok(&core, Request::OpenNoteBlocks), Answer::NoteBlocksOpen);
+        make(&core, None, WireToMake::ANote);
 
         let (order, told) = list_told(&watched);
         assert_eq!(order, [1]);
@@ -145,8 +152,7 @@ fn a_window_that_watches_first_is_told_of_the_first_note() {
 fn a_block_is_made_where_the_cursor_is_and_told_of() {
     let core = WatchedCore::in_memory();
     core.while_serving(|| {
-        ok(&core, Request::OpenNoteBlocks);
-        let note = blocks(&core).remove(0);
+        let note = begin_the_notes(&core);
         types(&core, &note, "the clock\n");
         let watched = core.watching(NOTES);
 
@@ -184,8 +190,8 @@ fn a_question_is_given_and_its_answer_is_there_with_the_news_of_the_task() {
 fn an_undo_that_brings_a_question_back_brings_its_answer() {
     let core = WatchedCore::in_memory();
     core.while_serving(|| {
-        ok(&core, Request::OpenNoteBlocks);
-        types(&core, &blocks(&core)[0], "the clock\n");
+        let note = begin_the_notes(&core);
+        types(&core, &note, "the clock\n");
         let question = make(&core, Some(1), WireToMake::AQuestion);
         types(&core, &question, "which clock?");
         gives(&core, question.number);
@@ -205,7 +211,7 @@ fn an_undo_that_brings_a_question_back_brings_its_answer() {
 #[test]
 fn a_note_is_not_given() {
     let core = WatchedCore::in_memory();
-    ok(&core, Request::OpenNoteBlocks);
+    begin_the_notes(&core);
 
     let refusal = refused(&core, Request::GiveBlock { block: 1 });
 
@@ -215,8 +221,8 @@ fn a_note_is_not_given() {
 /// Block 1 is a note with the question 2 under it, and below that is the note 3.
 fn with_a_question_under_a_note() -> WatchedCore {
     let core = WatchedCore::in_memory();
-    ok(&core, Request::OpenNoteBlocks);
-    types(&core, &blocks(&core)[0], "the clock\n");
+    let note = begin_the_notes(&core);
+    types(&core, &note, "the clock\n");
     let question = make(&core, Some(1), WireToMake::AQuestion);
     types(&core, &question, "which clock?");
     let below = make(&core, None, WireToMake::ANote);

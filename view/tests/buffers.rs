@@ -15,8 +15,8 @@ fn space_p_shows_the_notes_and_space_p_the_code_at_its_old_place() {
 
     two.press("space p");
     assert_eq!(two.buffers.shown(), Buffer::Notes);
-    assert_eq!(two.listed_in_the_notes(), ["0 note: "]);
-    assert_eq!(two.core.disk.read(FIRST_NOTE).as_deref(), Some(""));
+    assert!(two.listed_in_the_notes().is_empty());
+    assert_eq!(two.core.disk.read(FIRST_NOTE), None);
     two.press("i a enter b escape k");
     let notes = head(two.buffers.view());
 

@@ -228,6 +228,9 @@ pub enum AgentAction {
     /// Makes an empty block in the notes, for what a person writes next: below the block with the cursor and all that is
     /// under it. An empty block that nobody was asked about becomes it.
     Insert(WireToMake),
+    /// Makes an empty note in notes that show no block. With a block there it cannot run, so its key is free for what it does
+    /// in a text.
+    FirstNote,
     /// Gives the block with the cursor to an agent, a question or a task of the notes. On one that is done it goes to its
     /// code.
     GiveBlock,
@@ -425,6 +428,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("to_the_notes", Action::Pane(PaneAction::To(Buffer::Notes))),
     ("keep_here", Action::Agent(AgentAction::KeepHere)),
     ("take_back_here", Action::Agent(AgentAction::TakeBackHere)),
+    ("first_note", Action::Agent(AgentAction::FirstNote)),
     (
         "insert_note",
         Action::Agent(AgentAction::Insert(WireToMake::ANote)),

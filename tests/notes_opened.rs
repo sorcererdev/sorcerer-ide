@@ -8,6 +8,8 @@ use sorcerer_ide::documents::commands::remove_block::remove_block;
 use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::main::TestStore;
 use sorcerer_ide::documents::{BlockNumber, Place};
+use sorcerer_ide::notes::ToMake;
+use sorcerer_ide::notes::commands::make_here::{MakeHereRequest, make_here};
 use sorcerer_ide::workspace::Author;
 use sorcerer_ide::workspace::queries::unsaved_files::unsaved_files;
 use support::blocks_core::{BlocksCore, OLD_NOTES, notes_document};
@@ -32,17 +34,42 @@ fn take_out(core: &BlocksCore, index: usize) {
     remove_block(core.documents(), &notes_document(), BlockNumber(number)).unwrap();
 }
 
+/// Makes an empty note where there is no block, as `i` does on the page of the empty notes.
+fn begins_a_note(core: &BlocksCore) {
+    let request = MakeHereRequest {
+        at: None,
+        what: ToMake::ANote,
+    };
+    make_here(&core.notes, &request).unwrap();
+}
+
 #[test]
-fn notes_that_nobody_had_are_one_empty_note() {
+fn looking_at_the_notes_makes_nothing() {
     let core = BlocksCore::new();
 
     core.opens();
+    core.opens();
+
+    assert!(core.shows().is_empty());
+    assert_eq!(core.on_disk(".gitignore"), None);
+    assert_eq!(core.on_disk("blocks/1.md"), None);
+}
+
+/// It is a step of the person's own, so one undo leaves the notes as they were. No file is deleted.
+#[test]
+fn the_first_note_makes_the_folder_that_git_ignores() {
+    let core = BlocksCore::new();
+    core.opens();
+
+    begins_a_note(&core);
 
     assert_eq!(core.shows(), ["note 0 "]);
     assert_eq!(core.on_disk(".gitignore").as_deref(), Some("*\n"));
     assert_eq!(core.on_disk("blocks/1.md").as_deref(), Some(""));
     assert_eq!(unsaved_files(&core.tasks.core.workspace), Ok(vec![]));
-    assert!(core.undoes().is_err());
+    core.undoes().unwrap();
+    assert!(core.shows().is_empty());
+    assert_eq!(core.on_disk("blocks/1.md").as_deref(), Some(""));
 }
 
 #[test]
@@ -82,13 +109,13 @@ fn old_notes_become_blocks_and_are_kept_beside_them() {
 }
 
 #[test]
-fn empty_old_notes_become_one_empty_note() {
+fn empty_old_notes_become_no_note() {
     let core = BlocksCore::with_old_notes("");
     shows_the_old_notes(&core);
 
     core.opens();
 
-    assert_eq!(core.shows(), ["note 0 "]);
+    assert!(core.shows().is_empty());
 }
 
 /// The core ended after the blocks were laid out, and before the old notes had their new name.
@@ -96,6 +123,7 @@ fn empty_old_notes_become_one_empty_note() {
 fn old_notes_that_are_there_still_become_blocks_above_the_others() {
     let core = BlocksCore::new();
     core.opens();
+    begins_a_note(&core);
     core.tasks.core.disk.write(OLD_NOTES, "one\n");
     core.tasks
         .core
@@ -129,6 +157,7 @@ fn files_of_a_conversion_that_was_cut_short_are_set_aside() {
 fn a_file_that_no_list_names_never_takes_the_place_of_another() {
     let core = BlocksCore::new();
     core.opens();
+    begins_a_note(&core);
     for path in ["removed/3.md", "blocks/3.md", "blocks/mine.md"] {
         core.tasks
             .core
@@ -163,14 +192,16 @@ fn a_block_that_an_undo_can_show_keeps_its_file() {
 }
 
 #[test]
-fn notes_whose_last_block_was_taken_out_begin_with_an_empty_one() {
+fn notes_whose_last_block_was_taken_out_stay_empty() {
     let core = BlocksCore::with_old_notes("one\n");
     core.opens();
     take_out(&core, 0);
 
     core.opens();
+    assert!(core.shows().is_empty());
 
-    assert_eq!(core.shows(), ["note 0 "]);
+    core.undoes().unwrap();
+    assert_eq!(core.shows(), ["note 0 one\n"]);
 }
 
 /// As in a folder without Git: the text is kept, and the kind is not.
@@ -222,6 +253,7 @@ fn a_kept_list_with_no_blocks_brings_no_file_back() {
     let store = TestStore::default();
     let first = BlocksCore::with_the_store(&store);
     first.opens();
+    begins_a_note(&first);
     take_out(&first, 0);
     save_document(first.documents(), &notes_document(), Author::Person).unwrap();
     first.tasks.core.follow();
@@ -234,7 +266,7 @@ fn a_kept_list_with_no_blocks_brings_no_file_back() {
     next.starts();
     next.opens();
 
-    assert_eq!(next.shows(), ["note 0 "]);
+    assert!(next.shows().is_empty());
     assert_eq!(next.on_disk("removed/1.md").as_deref(), Some("one\n"));
 }
 

@@ -5,7 +5,7 @@ use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_bloc
 use crate::documents::{
     Asking, AskingState, Begins, BlockNumber, Place, PlaceAsked, Role, RoleKind,
 };
-use crate::notes::commands::open_blocks::{AreThere, make_file, open_those_that_are_there};
+use crate::notes::commands::open_blocks::{make_file, open_where_nobody_has};
 use crate::notes::commands::write_answers::write_each_answer;
 use crate::notes::internals::domain::places::notes_document;
 use crate::notes::internals::domain::refusal::NotesRefusal;
@@ -22,13 +22,13 @@ use crate::workspace::Author;
 /// So its end is written below it, as for one that was given in the notes. Given where the buffer shows no code it has no
 /// place.
 ///
-/// The block comes by itself: an undo in the notes is about what the person did there. Where there are no notes none are
-/// made, and the task has no block. It has none either where that could not be written: the agent works all the same. A
+/// The block comes by itself: an undo in the notes is about what the person did there. Where there are no notes yet, this is
+/// the first. The task has no block where that could not be written: the agent works all the same. A
 /// refusal is always of the task itself.
 pub fn ask_from_code(notes: &Notes, request: &GiveTaskRequest) -> Result<Task, TasksRefusal> {
     let _alone = notes.one_at_a_time();
     let task = give_task(&notes.tasks, request)?;
-    let Ok(Some(block)) = make_its_block(notes, &task) else {
+    let Ok(block) = make_its_block(notes, &task) else {
         return Ok(task);
     };
     if say_its_block(&notes.tasks, task.number, block).is_err() {
@@ -40,11 +40,9 @@ pub fn ask_from_code(notes: &Notes, request: &GiveTaskRequest) -> Result<Task, T
     Ok(Task { noted, ..task })
 }
 
-/// `None` where there are no notes.
-fn make_its_block(notes: &Notes, task: &Task) -> Result<Option<BlockNumber>, NotesRefusal> {
-    if open_those_that_are_there(notes)? == AreThere::No {
-        return Ok(None);
-    }
+/// Makes the block of `task` at the end of the notes, and gives its number.
+fn make_its_block(notes: &Notes, task: &Task) -> Result<BlockNumber, NotesRefusal> {
+    open_where_nobody_has(notes)?;
     let text = text_of_a_block(&task.instruction);
     let add = AddBlockRequest {
         document: notes_document()?,
@@ -56,8 +54,7 @@ fn make_its_block(notes: &Notes, task: &Task) -> Result<Option<BlockNumber>, Not
     let role = its_role(task);
     let made_by = MadeBy::Itself;
     let request = MakeBlockRequest { add, role, made_by };
-    let made = make_block(&notes.documents, &request)?;
-    Ok(Some(made.block.number))
+    Ok(make_block(&notes.documents, &request)?.block.number)
 }
 
 fn its_role(task: &Task) -> Role {

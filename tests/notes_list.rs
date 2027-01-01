@@ -103,11 +103,15 @@ fn with_the_cursor_in_no_block_it_goes_to_the_end() {
 fn an_empty_block_becomes_what_is_made() {
     let core = BlocksCore::new();
     core.opens();
+    make(&core.notes, ANote, None);
 
     assert_eq!(make(&core.notes, AQuestion, Some(1)), 1);
     assert_eq!(shows(&core), ["question 0"]);
     assert_eq!(make(&core.notes, ATask, Some(1)), 1);
     assert_eq!(shows(&core), ["task 0"]);
+    // The one step is that of the note: what it became since is none.
+    core.undoes().unwrap();
+    assert!(shows(&core).is_empty());
     assert!(core.undoes().is_err());
 }
 
@@ -126,11 +130,13 @@ fn an_undo_takes_a_made_block_back() {
 fn blocks_are_made_in_notes_with_none() {
     let core = BlocksCore::new();
     core.opens();
-    core.takes_out(1);
 
     make(&core.notes, AQuestion, None);
-
     assert_eq!(shows(&core), ["question 0"]);
+
+    core.takes_out(1);
+    make(&core.notes, ATask, None);
+    assert_eq!(shows(&core), ["task 0"]);
 }
 
 #[test]

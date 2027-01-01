@@ -13,7 +13,8 @@ pub(crate) fn color_of(part: StartPart, palette: &Palette) -> Hsla {
     match part {
         StartPart::BrightStar => color_of_a_star(Star::Bright, palette),
         StartPart::FaintStar => color_of_a_star(Star::Faint, palette),
-        StartPart::Key => palette.key_name,
+        StartPart::Key | StartPart::Purpose => palette.key_name,
+        StartPart::PurposeAside => palette.status,
         StartPart::Drawing => palette.header,
         StartPart::Greeting | StartPart::Name => palette.code.plain.letters,
     }

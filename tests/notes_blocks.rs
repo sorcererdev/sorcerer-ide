@@ -390,14 +390,18 @@ fn old_notes_that_no_window_opened_become_blocks_first() {
 }
 
 #[test]
-fn a_person_without_notes_gets_none() {
+fn what_is_asked_in_the_code_begins_the_notes() {
     let core = BlocksCore::new();
 
     let request = at_no_code(sorcerer_ide::tasks::Asked::AnAnswer, "why?");
     let task = ask_from_code(&core.notes, &request).unwrap();
 
-    assert_eq!(task.noted, Noted::No);
-    assert_eq!(core.on_disk(".gitignore"), None);
+    assert_eq!(task.noted, Noted::In(BlockNumber(1)));
+    assert_eq!(core.shows(), ["question 0 why?\n"]);
+    assert_eq!(core.on_disk(".gitignore").as_deref(), Some("*\n"));
+    answered(&core, 0, "It is so.");
+    write_answers(&core.notes);
+    assert_eq!(core.shows()[1], "answer 1 It is so.\n");
 }
 
 #[test]

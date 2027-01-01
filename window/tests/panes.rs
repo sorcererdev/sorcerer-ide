@@ -254,3 +254,22 @@ fn a_narrow_window_shows_one_and_says_why(cx: &mut TestAppContext) {
     assert!(status.contains("too narrow for two panes"), "{status}");
     assert!(row_painted(1, &both.window, &mut both.cx).starts_with("//! "));
 }
+
+/// Nobody has pressed a key. The notes have no block, and their pane says what it is for.
+#[gpui::test]
+fn a_window_opens_with_both_panes(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let mut both = window_with_the_code(&core, cx);
+
+    both.window.update(&mut both.cx, |document, cx| {
+        document.open_with_both_panes(cx)
+    });
+    both.cx.run_until_parked();
+    frames_until_it_rests(&mut both.cx);
+
+    assert_eq!(both.with_a_cursor(), [Buffer::Code]);
+    let notes = both.painted_in(Buffer::Notes).expect("it is on the screen");
+    let page = notes.frame.start_page.expect("the page is shown");
+    assert_eq!(page.lines[0][0].text, "notes: think here,");
+    assert!(notes.start_page_x.is_some());
+}

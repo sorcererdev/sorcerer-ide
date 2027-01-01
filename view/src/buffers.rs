@@ -30,7 +30,7 @@ pub enum Buffer {
     /// The document `main`.
     #[default]
     Code,
-    /// The document `notes`, whose one block is the whole file of the notes.
+    /// The document `notes`, each block of which is a small file of its own.
     Notes,
 }
 
@@ -64,7 +64,17 @@ pub enum Panes {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Wanted {
     One,
+    /// Both, as a key said.
     Both,
+    /// Both, as a window opens. Nobody is told where it is too narrow for them.
+    BothWhereTheyFit,
+}
+
+/// What is beside a pane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Neighbor {
+    None,
+    TheOtherPane,
 }
 
 /// The view of the code and that of the notes, each on a connection of its own. So each keeps its cursor, its mode and
@@ -276,18 +286,24 @@ impl Buffers {
 
     /// How many panes there are, and whose. A window that is too narrow for two has one, until it is made wider.
     pub fn panes(&self) -> Panes {
-        match (self.wanted, self.columns.and_then(columns_of_two)) {
-            (Wanted::Both, Some((left, _))) => Panes::Both { left },
-            _ => Panes::One(self.shown),
+        match self.columns_of_both() {
+            Some((left, _)) => Panes::Both { left },
+            None => Panes::One(self.shown),
         }
     }
 
     fn want(&mut self, wanted: Wanted) {
         self.wanted = wanted;
-        if wanted == Wanted::Both {
+        if wanted != Wanted::One {
             self.have_the_notes_made();
         }
         self.share_the_columns();
+    }
+
+    /// Has both panes open from the start, where the window has the room. Nobody asked for that with a key, so nothing is said
+    /// where it has not. The code has the keys.
+    pub fn open_with_both(&mut self) {
+        self.want(Wanted::BothWhereTheyFit);
     }
 
     /// Tells each view how many columns it has, and the person why there is one pane where they asked for two. The view
@@ -296,15 +312,28 @@ impl Buffers {
         let Some(columns) = self.columns else {
             return;
         };
-        let of_two = columns_of_two(columns).filter(|_| self.wanted == Wanted::Both);
+        let of_two = self.columns_of_both();
         let (code, notes) = of_two.unwrap_or((columns, columns));
-        self.code.take(Input::Width { columns: code });
-        if let Some(view) = &mut self.notes {
-            view.take(Input::Width { columns: notes });
+        let beside = match of_two {
+            Some(_) => Neighbor::TheOtherPane,
+            None => Neighbor::None,
+        };
+        for (buffer, columns) in [(Buffer::Code, code), (Buffer::Notes, notes)] {
+            if let Some(view) = self.view_of_mut(buffer) {
+                view.say_what_is_beside(beside);
+                view.take(Input::Width { columns });
+            }
         }
         if self.wanted == Wanted::Both && of_two.is_none() {
             self.view_mut().give_notice(too_narrow_text(columns));
         }
+    }
+
+    /// The columns of the left and the right pane, or `None` where there is one: the person wants no more, there are no
+    /// notes, or the window is too narrow.
+    fn columns_of_both(&self) -> Option<(usize, usize)> {
+        let are_wanted = self.wanted != Wanted::One && self.notes.is_some();
+        self.columns.filter(|_| are_wanted).and_then(columns_of_two)
     }
 
     // --- What goes out ---

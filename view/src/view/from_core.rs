@@ -553,6 +553,7 @@ impl View {
         let opening = std::mem::replace(&mut self.opening, Opening::Done);
         self.opening = opening.after(reply, self.document.copy());
         if self.has_opened() {
+            self.has_opened_once = true;
             self.show_the_notice_from_before_the_close();
         }
         if opens_for_the_first_time {

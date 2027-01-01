@@ -2,13 +2,11 @@
 
 use std::iter;
 
-use crate::documents::commands::add_block::AddBlockRequest;
 use crate::documents::commands::lay_out_blocks::{LaidOut, LayOutBlocksRequest, lay_out_blocks};
-use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use crate::documents::commands::open_document::open_document;
 use crate::documents::queries::every_block::{BlockListed, ShownOrAway, every_block};
 use crate::documents::queries::had_a_block::had_a_block;
-use crate::documents::{DocumentsRefusal, Place, Role, RoleKind};
+use crate::documents::{DocumentsRefusal, Role, RoleKind};
 use crate::notes::internals::domain::block_files::{
     BlockFile, folder_of_the_blocks, places_of_the_old_notes,
 };
@@ -33,17 +31,17 @@ const A_NOTE: Role = Role {
     depth: 0,
 };
 
-/// The `open_blocks` command: the document `notes` shows the person's notes when this returns, one block for each, and at
-/// least one. A window asks for it before it reads that document.
+/// The `open_blocks` command: the document `notes` shows the person's notes when this returns, one block for each. Where there
+/// are none it shows no block, and nothing is made on the disk. A window asks for it before it reads that document.
 ///
-/// 1. Make the `.gitignore` of the folder where it is missing, so that no note is ever on the disk without it.
+/// 1. Where there is a file of notes, make the `.gitignore` of the folder if it is missing: no note is to be there without it.
 /// 2. Make blocks of `notes.md`, which an older core wrote, and keep that file as `notes-before-blocks.md`. They go above the
 ///    blocks that are there. The file gets its new name last. So a core that ended before that does it all again, and a text
 ///    can be there twice but is never missing.
 /// 3. Take care of the files that no list names, such as that of a block that was taken out, where no undo can show it any
 ///    more. They go to `removed/`, and none is deleted. Where no list was kept, as in a folder without Git, they come back
 ///    as notes.
-/// 4. Make an empty note where no block is shown.
+///    Nothing reads what is in `removed/`: it is there for the person.
 ///
 /// It is no step of the history. Notes that are open already stay as they are.
 pub fn open_blocks(notes: &Notes) -> Result<(), NotesRefusal> {
@@ -53,36 +51,33 @@ pub fn open_blocks(notes: &Notes) -> Result<(), NotesRefusal> {
 
 /// The same for a command that has the lock.
 fn open_them(notes: &Notes) -> Result<(), NotesRefusal> {
-    made_where_missing(notes, ignore_file()?, ALL_OF_THE_FOLDER)?;
     let list = list_that_was_kept(notes)?;
+    if list == List::WasKept || has_files_of_notes(notes)? {
+        made_where_missing(notes, ignore_file()?, ALL_OF_THE_FOLDER)?;
+    }
     open_document(&notes.documents, &notes_document()?)?;
     make_blocks_of_old_notes(notes)?;
     match list {
-        List::WasKept => set_aside_what_no_list_names(notes)?,
-        List::IsNew => bring_back_what_no_list_names(notes)?,
+        List::WasKept => set_aside_what_no_list_names(notes),
+        List::IsNew => bring_back_what_no_list_names(notes),
     }
-    make_a_note_where_there_is_none(notes)
 }
 
-/// Whether the person has notes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum AreThere {
-    Yes,
-    No,
+fn has_files_of_notes(notes: &Notes) -> Result<bool, NotesRefusal> {
+    Ok(has_old_notes(notes)? || !files_that_no_list_names(notes)?.is_empty())
 }
 
-/// Opens the notes of a person who has some, where no window has done that yet. It makes none, and has nothing to do for
+/// Opens the notes where no window has done that yet, for a command that is to put a block there. It has nothing to do for
 /// those that are open.
-pub(super) fn open_those_that_are_there(notes: &Notes) -> Result<AreThere, NotesRefusal> {
-    let are_old = file_text(&notes.workspace, &notes_file()?).is_ok();
-    let is_new = list_that_was_kept(notes)? == List::IsNew;
-    if is_new && !are_old && files_that_no_list_names(notes)?.is_empty() {
-        return Ok(AreThere::No);
-    }
-    if is_new || are_old {
+pub(super) fn open_where_nobody_has(notes: &Notes) -> Result<(), NotesRefusal> {
+    if list_that_was_kept(notes)? == List::IsNew || has_old_notes(notes)? {
         open_them(notes)?;
     }
-    Ok(AreThere::Yes)
+    Ok(())
+}
+
+fn has_old_notes(notes: &Notes) -> Result<bool, NotesRefusal> {
+    Ok(file_text(&notes.workspace, &notes_file()?).is_ok())
 }
 
 /// The list of the notes as it is now.
@@ -251,26 +246,6 @@ fn files_that_no_list_names(notes: &Notes) -> Result<Vec<BlockFile>, NotesRefusa
         .collect();
     blocks.sort_unstable();
     Ok(blocks)
-}
-
-fn make_a_note_where_there_is_none(notes: &Notes) -> Result<(), NotesRefusal> {
-    if !blocks_shown(notes)?.is_empty() {
-        return Ok(());
-    }
-    let add = AddBlockRequest {
-        document: notes_document()?,
-        file: make_file(notes, "", Author::Person)?,
-        node: None,
-        at: None,
-        place: Place::Bottom,
-    };
-    let request = MakeBlockRequest {
-        add,
-        role: A_NOTE,
-        made_by: MadeBy::Itself,
-    };
-    make_block(&notes.documents, &request)?;
-    Ok(())
 }
 
 /// Makes `file` with `text` and saves it, unless something is there.

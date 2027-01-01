@@ -119,6 +119,11 @@ fn giving_a_task_is_answered_and_pushed() {
         let Message::Reply(Reply::Ok(Answer::TaskGiven { task })) = next(&watched) else {
             panic!("the task was not given");
         };
+        // Its block is the first of the notes.
+        assert!(matches!(
+            next(&elsewhere),
+            Message::Push(Push::BlocksChanged { .. })
+        ));
         push_tasks(&core.protocol);
         assert_eq!(told(next(&watched)), (1, vec![task.clone()]));
         assert_eq!(told(next(&elsewhere)), (1, vec![task]));
@@ -144,7 +149,7 @@ fn a_task_in_json() {
     let expected = |state: &str, tool: Value, words: &str, session: Value| {
         json!({"number": 1, "title": "make now monotonic", "file": A_PATH, "lines": [35, 37],
             "instruction": "make now monotonic", "given_at": 0, "state": state, "tool": tool,
-            "why": null, "words": words, "session": session, "noted": false})
+            "why": null, "words": words, "session": session, "noted": true, "in_block": 1})
     };
     let reply = Reply::Ok(Answer::TaskGiven { task });
     let starting = expected("starting", Value::Null, "", Value::Null);

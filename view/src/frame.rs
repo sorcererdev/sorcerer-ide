@@ -145,6 +145,7 @@ impl Frame {
         Frame {
             cursor: None,
             has_the_keys: false,
+            start_page: self.start_page.map(StartPage::without_the_keys),
             ..self
         }
     }

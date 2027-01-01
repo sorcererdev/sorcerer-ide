@@ -245,6 +245,7 @@ fn run_the_window(
                             window,
                             cx,
                         );
+                        document.open_with_both_panes(cx);
                     }
                     document
                 });

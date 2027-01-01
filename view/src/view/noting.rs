@@ -52,6 +52,7 @@ impl View {
     pub(crate) fn run_about_the_agents(&mut self, action: &AgentAction) -> Ran {
         match action {
             AgentAction::Insert(what) => self.make_a_block_here(*what),
+            AgentAction::FirstNote => self.make_a_block_here(WireToMake::ANote),
             AgentAction::GiveBlock => self.give_the_block(),
             AgentAction::Fold => self.fold_the_block(),
             AgentAction::MoveBlock(to) => self.move_the_block(*to),

@@ -569,17 +569,19 @@ fn enter_on_an_answered_question_of_the_start_page_says_where_the_answer_is() {
     assert_eq!(status(&two), "it is answered: the answer is below it");
 }
 
-/// A person who never looked at the notes has none made, and the answer is with the task.
+/// Asking in the code begins the notes.
 #[test]
-fn with_no_notes_the_answer_is_in_the_panel() {
+fn what_is_asked_before_the_notes_were_seen_is_answered_there() {
     let mut two = TwoBuffers::over_version_a();
     two.press("space q w h y enter");
     two.core.task_agents.connects(0);
     two.core.task_agents.is_done(0, "It is so.");
-    two.take_until(Buffer::Code, code_says("task 1 answered: space r"));
-    assert_eq!(two.core.disk.read(FIRST_NOTE), None);
+    two.take_until(Buffer::Code, code_says("task 1 answered: space p"));
 
-    two.press("space r q");
+    two.press("space p");
+
+    let listed = ["0 question done: why", "1 answer: It is so."];
+    assert_eq!(two.listed_in_the_notes(), listed);
     assert!(code_says("main  1 block")(two.view(Buffer::Code)));
 }
 

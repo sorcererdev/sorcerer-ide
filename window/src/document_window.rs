@@ -163,6 +163,13 @@ impl DocumentWindow {
         self.columns_told = None;
     }
 
+    /// Shows the code and the notes side by side from the first frame on, where the window has room for both.
+    pub fn open_with_both_panes(&mut self, cx: &mut Context<DocumentWindow>) {
+        self.buffers.open_with_both();
+        self.ask_what_the_views_ask();
+        cx.notify();
+    }
+
     /// The system's setting is now `appearance`: the window paints again in that palette of its theme.
     pub fn appearance_changed(
         &mut self,

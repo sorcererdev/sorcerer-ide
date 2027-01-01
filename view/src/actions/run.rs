@@ -175,6 +175,9 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         Action::Agent(AgentAction::Insert(_)) => {
             view.prompt().is_none() && view.buffer() == Buffer::Notes
         }
+        Action::Agent(AgentAction::FirstNote) => {
+            view.prompt().is_none() && view.buffer() == Buffer::Notes && view.blocks().is_empty()
+        }
         Action::Agent(AgentAction::GiveBlock | AgentAction::Fold | AgentAction::MoveBlock(_)) => {
             has_a_cursor && view.prompt().is_none() && view.buffer() == Buffer::Notes
         }
