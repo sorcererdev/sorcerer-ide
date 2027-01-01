@@ -9,8 +9,9 @@ Core and window are installed once, after this step, and only with the person's 
 code is meant.
 
 **Architecture:** `notes` gets one command, `put_code`, which makes a block with the role `Code` at the place that the cursor
-says. Asking on it is `make_here` as it is. What an agent is told of a block of code becomes its lines and its first line, and
-what stands under an open question is told with it. The view sends the new request wherever it would add a block in the notes.
+says. Asking on it is `make_here` as it is. A query writes all that the person has in the notes and in the code buffer as one text,
+and each agent that is started in the editor is given that with its task. The view sends the new request wherever it would add a
+block in the notes.
 
 **Tech stack:** Rust, the crates `sorcerer-ide`, `sorcerer-ide-view`, `sorcerer-ide-window`.
 
@@ -21,18 +22,18 @@ what stands under an open question is told with it. The view sends the new reque
 
 The person said yes to each pick on 2027-01-01. What stands behind "Else" is what was not chosen.
 
-The person also asked why an agent cannot read all that the person sees: the notes, the code and where the cursor is. That is
-the next piece after this plan, with a design of its own, as it changes the rule that no tool of an agent names the notes.
-Tasks 2 and 3 are needed all the same: they say which code a question is about, and that costs the agent no call.
+The person then decided that an agent which is started in the editor is given the full content of both buffers, in place of the
+8 KiB of notes above its question (section 6 of the spec). It is sent with the task, so no tool names the notes, and an agent
+that connects by itself (`/mcp`) is shown none of it. Tasks 2 and 3 are that.
 
 1. **Which key puts code in?** Pick: `space a` in the notes, which now goes to the code first. Then it does in each pane what
    it says: a definition comes where you are. `ctrl-h` before it has the old way. `space f`, `space e`, `space n` and
    `space s p` still go to the code. Else: a new key, `space c`, and `space a` stays as it is. (Task 5)
 2. **Is there a key in the code that sends the definition at the cursor to the notes?** Pick: not now. `space q` in the code
    asks about it there already, and the spec leaves the menu of the code alone. Else: `space o` in the code, one task more.
-3. **Where does code go on a question that is not sent yet?** Pick: under it, and its agent is told of it. On one that is at
-   work or done it goes below the whole exchange, and the next question there is told of it. Else: always below the exchange,
-   and then an open question is never told of code that is put on it. (Tasks 1 and 3)
+3. **Where does code go on a question that is not sent yet?** Pick: under it. On one that is at work or done it goes below the
+   whole exchange. An agent is shown all of it either way, and what is under its question is plainly about that. Else: always
+   below the exchange. (Task 1)
 4. **The code is in the notes already, in another place.** Pick: the cursor goes to it, as in the code buffer, and `alt-j`
    and `alt-k` move it. Else: it comes to where the cursor is, away from where it was. (Task 1)
 5. **A task changes code that you put under a note.** Today that block would move under the task's answer. Pick: it stays under
@@ -92,44 +93,72 @@ Where it goes, with the cursor in:
 - [ ] `cargo test --test notes_putting_code --test notes_list --test documents_roles --test documents_adding --test
   documents_folding --test documents_kept`; commit.
 
-### Task 2: an agent is told which code it is
+### Task 2: what the person sees, as a text for an agent
 
-**Files:** `src/documents/queries/place_of_block.rs` (new), `src/notes/internals/domain/told.rs`,
-`src/notes/commands/give_block.rs`; test `tests/notes_putting_code.rs`.
+**Files:** `src/notes/queries/what_is_seen.rs` (new), `src/documents/queries/every_text.rs` (new),
+`src/notes/internals/domain/seen.rs` (new); test `tests/notes_seen.rs` (new).
 
-**Interfaces:** `place_of_block(&Documents, &DocumentName, BlockNumber) -> Result<PlaceOfBlock, DocumentsRefusal>`,
-`PlaceOfBlock { file: FilePath, lines: (usize, usize), first_line: String }`, for a block that is folded away too. It is read
-with the changes that wait, as `document_text` reads.
-
-An agent is told this, and reads the text itself:
+**Interfaces:**
+- `every_text(&Documents, &DocumentName) -> Result<Vec<BlockNow>, DocumentsRefusal>`: as `document_text`, and with the blocks that
+  are folded away.
+- `what_is_seen(&Notes, asked_in: Option<BlockNumber>) -> String`. It takes no lock of the notes, as the commands that call it
+  have that.
 
 ```text
-code:
-src/clock.rs, lines 35 to 37: fn now(&self) -> SystemTime {
+What the person has in the editor, for context only.
+
+The notes, in full:
+
+note:
+the clock is read twice
+
+  code, src/clock.rs, lines 35 to 37:
+  fn now(&self) -> SystemTime {
+      self.time
+  }
+
+  question, which is the one that you are asked:
+  who calls this?
+
+The code buffer, in full:
+
+code, src/main.rs, lines 1 to 20:
+…
 ```
 
-A whole file is `src/clock.rs` alone. So is a block whose lines are not known (`lost`, `unreadable`).
+Two blanks stand before each line for each step of depth. A block whose lines are not known has its path alone.
 
-- [ ] Tests: the text above for `now` of version A with a question under it; `the_lines_are_those_of_now`, with a line typed
-  above; `a_whole_file_is_told_by_its_path`; `code_that_git_ignores_is_not_told`, with `disk.ignore`, where the note above it
-  is told all the same; `code_between_two_questions_is_told_to_the_second`, which goes on from the first.
-- [ ] `ToldBlock::of` takes the place of a block of code; `told` of `give_block` leaves out one that `file_to_git` says is
-  ignored, or whose rules cannot be told.
-- [ ] `cargo test --test notes_putting_code --test notes_going_on --test notes_blocks --test notes_code`; commit.
+The whole has 256 KiB at most. Where it would be more, the code buffer has its paths and lines and no text. Where that is not
+enough, the notes that are farthest from the one that is asked go, and their number is said: `12 notes are left out`.
 
-### Task 3: what stands under an open question is told with it
+- [ ] Tests: the text above, to the letter; code and answers that are folded away are there; text that is typed and not saved is
+  there; the lines of the code are those of now, with a line typed above it; code that Git ignores, or whose rules cannot be told,
+  is in neither list; each step of the 256 KiB; empty notes, and an empty code buffer, are left out with their heading.
+- [ ] `cargo test --test notes_seen`; commit.
 
-**Files:** `src/notes/internals/domain/{list,told}.rs`, `src/notes/commands/give_block.rs`; test
-`tests/notes_putting_code.rs`.
 
-**Interfaces:** `NotesList::under(&self, BlockNumber) -> impl Iterator<Item = &BlockListed>`, the last one first. Each that is
-told from there has `, under this` behind its kind: `code, under this:`.
 
-- [ ] Tests: code under an open question is told, below what stands above it; the same for one that goes on from an earlier
-  conversation, and for one that is given anew because that is gone; a failed task that is given again is told the code under it;
-  the answer comes below the code; with nothing under it all is told as before.
-- [ ] `about` and `about_all_above` put `under` before what is above, as the nearest. The 8 KiB hold for both together.
-- [ ] `cargo test --test notes_putting_code --test notes_going_on --test notes_blocks`; commit.
+### Task 3: every agent of the editor is shown it
+
+**Files:** `src/tasks/commands/give_task.rs`, `src/tasks/internals/domain/instruction.rs`,
+`src/notes/commands/{give_block,ask_from_code}.rs`, `src/notes/internals/domain/{list,told}.rs`,
+`src/protocol/commands/answer.rs`; tests `tests/notes_putting_code.rs`, `tests/notes_going_on.rs`, `tests/notes_blocks.rs`,
+`tests/tasks.rs`, `tests/support/task_core.rs`.
+
+**Interfaces:** in `GiveTaskRequest`, `about` makes way for `seen: String` and `goes_on_from: Option<ConversationId>`. What is
+seen is told before the instruction, and beside the place where there is one. `NotesList::above`, `NotesList::since` and
+`notes_told` go.
+
+- [ ] Tests: a question and a task in the notes are told all of the notes, also what stands below them; one that is asked in the
+  code is told its place and the same; one that goes on from a conversation is told all as it is now, and so is one that is given
+  anew because that is gone; what is asked on the start page before the notes were opened is told the code alone, and nothing fails.
+- [ ] The tests of today that count on "above" or "since" get the new text. None is taken out without one in its place.
+- [ ] `HOW_TO_WORK` says that what the person sees comes with the task, that it is for context and asks for nothing by itself, and
+  that code is to be read with the tools before it is changed, as it may be another by then.
+- [ ] `cargo test --test notes_putting_code --test notes_going_on --test notes_blocks --test notes_code --test tasks --test
+  tasks_runs --test protocol_tasks --test protocol_notes`; commit.
+
+
 
 ### Task 4: a task takes no code away from a note
 
