@@ -23,6 +23,7 @@ fn is_of_the_repository(folder: &Path) -> bool {
         ".git",
         "target",
         ".sorcerer/state",
+        ".sorcerer-ide",
         ".superpowers",
         ".claude",
     ];
