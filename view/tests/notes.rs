@@ -152,7 +152,7 @@ fn with_every_block_taken_out_the_keys_still_make_one() {
 }
 
 /// None of these copies, and none types a digit.
-const KEYS_BY_CHANCE: [&str; 18] = [
+const KEYS_BY_CHANCE: [&str; 25] = [
     "j",
     "j",
     "k",
@@ -171,6 +171,13 @@ const KEYS_BY_CHANCE: [&str; 18] = [
     "space o",
     "space q",
     "space x",
+    "tab",
+    "tab",
+    "alt-j",
+    "alt-k",
+    "alt-h",
+    "alt-l",
+    "alt-l",
 ];
 
 /// The text of block 1 is made of ones, that of block 2 of twos, and that of block 3 of threes. No key types one of these.
@@ -567,9 +574,22 @@ fn an_older_core_cannot_open_the_blocks() {
 /// The core was started again, and is an older one now.
 #[test]
 fn an_older_core_gives_no_block() {
+    let mut notes = with_a_question_by_hand();
+
+    press(&mut notes, "enter");
+
+    assert_eq!(notes.next_request(), Some(Request::GiveBlock { block: 1 }));
+    notes.take(refused_by_an_older_core("give_block"));
+    assert_eq!(notes.status(), IS_OLDER);
+    assert_eq!(notes.blocks()[0].text, "why\n");
+}
+
+/// A view of the notes with one open question, which the test says for the core.
+fn with_a_question_by_hand() -> View {
     let question = WireRole {
         kind: "question".to_string(),
         depth: 0,
+        folded: false,
         state: Some("open".to_string()),
         at: None,
         why: None,
@@ -586,11 +606,5 @@ fn an_older_core_gives_no_block() {
     notes.take(answered(Answer::NoteBlocksOpen));
     notes.next_request();
     notes.take(document(vec![question]));
-
-    press(&mut notes, "enter");
-
-    assert_eq!(notes.next_request(), Some(Request::GiveBlock { block: 1 }));
-    notes.take(refused_by_an_older_core("give_block"));
-    assert_eq!(notes.status(), IS_OLDER);
-    assert_eq!(notes.blocks()[0].text, "why\n");
+    notes
 }

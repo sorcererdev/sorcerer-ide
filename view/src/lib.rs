@@ -1,4 +1,5 @@
 // spellbook:region view-top-level-files (from view/src/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
+pub mod arrange_step;
 pub mod brought;
 pub mod buffers;
 pub mod changes;

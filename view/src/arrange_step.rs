@@ -1,0 +1,31 @@
+//! What a person has done with a block and all that is under it, which changes no text.
+
+use sorcerer_ide::protocol::messages::{Request, WireDirection};
+
+/// One such step, for the block with this number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArrangeStep {
+    /// It is moved one place.
+    Move { block: u64, to: WireDirection },
+    /// What is under it is folded away, or shown again.
+    Fold { block: u64, folded: bool },
+}
+
+impl ArrangeStep {
+    /// What the core is asked for it, in `document`.
+    pub(crate) fn request(self, document: &str) -> Request {
+        let document = document.to_string();
+        match self {
+            ArrangeStep::Move { block, to } => Request::MoveBlock {
+                document,
+                block,
+                to,
+            },
+            ArrangeStep::Fold { block, folded } => Request::FoldBlock {
+                document,
+                block,
+                folded,
+            },
+        }
+    }
+}

@@ -110,6 +110,21 @@ pub enum Request {
     /// Take every block out of a document at once, which one `Undo` takes back. Read as JSON:
     /// `{"ask":"remove_all_blocks","document":"main"}`.
     RemoveAllBlocks { document: String },
+    /// Move a block one place, with all that is under it, which one `Undo` takes back. Where there is no place that way it is
+    /// refused as `nowhere_to_move`. Read as JSON: `{"ask":"move_block","document":"notes","block":3,"to":"up"}`.
+    MoveBlock {
+        document: String,
+        block: u64,
+        to: WireDirection,
+    },
+    /// Fold away all that is under a block, or show it again. It is no step that an `Undo` takes back. Where nothing is under
+    /// it, it is refused as `nothing_under_it`. Read as JSON:
+    /// `{"ask":"fold_block","document":"notes","block":3,"folded":true}`.
+    FoldBlock {
+        document: String,
+        block: u64,
+        folded: bool,
+    },
     /// Show the blocks again that a block took the place of, a whole file as `AddBlock` with no `node` makes one, and take
     /// that block out. Where there is none of them to show it is refused as `nothing_to_go_back_to`. Read as JSON:
     /// `{"ask":"shrink_block","document":"main","block":3}`.
@@ -281,6 +296,17 @@ pub enum WireToMake {
     ANote,
     AQuestion,
     ATask,
+}
+
+/// Which way a block is moved: `up` and `down` among those under the same block, `out` of the block that it is under, and
+/// `in` under the one above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WireDirection {
+    Up,
+    Down,
+    Out,
+    In,
 }
 
 /// A node as a client writes or reads it: its position, and the digits of its version and hash.
@@ -564,6 +590,9 @@ pub struct WireRole {
     pub kind: String,
     /// How deep the block is below others: 0 for one that is below none.
     pub depth: usize,
+    /// Whether all that is under the block is folded away. The list has the block and none of those. Left out where it is not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folded: bool,
     /// `open`, `at_work`, `done` or `failed`, for a question and a task only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
@@ -983,6 +1012,17 @@ pub enum Answer {
     /// `RemoveAllBlocks` took every block out of `document`, or there was none.
     AllBlocksRemoved {
         document: String,
+    },
+    /// `MoveBlock` moved the block `block` of `document` with all that is under it.
+    BlockMoved {
+        document: String,
+        block: u64,
+    },
+    /// What is under the block `block` of `document` is folded away now, or in sight, as `FoldBlock` asked for.
+    BlockFolded {
+        document: String,
+        block: u64,
+        folded: bool,
     },
     /// `CursorIn` was noted.
     CursorNoted,

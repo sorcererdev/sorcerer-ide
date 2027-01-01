@@ -16,6 +16,7 @@ fn role(kind: &str) -> WireRole {
     WireRole {
         kind: kind.to_string(),
         depth: 0,
+        folded: false,
         state: None,
         at: None,
         why: None,

@@ -282,6 +282,16 @@ static REGISTRY: &[Entry] = &[
         "Gives the question or the task with the cursor to an agent. On one that is done it goes to its code.",
     ),
     entry(
+        "fold",
+        "",
+        "Folds away all that is under the block with the cursor, or shows it again.",
+    ),
+    entry(
+        "move_block",
+        "<up, down, out or in>",
+        "Moves the block with the cursor one place, with all that is under it.",
+    ),
+    entry(
         "code_of_task",
         "<task>",
         "Goes to the first change to review that the agent of the task with this number made.",

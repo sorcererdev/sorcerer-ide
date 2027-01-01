@@ -5,7 +5,7 @@
 //! `set prompt open`, `register +`, `insert_text x`. The words of every argument live in the
 //! tables below, and both reading and writing use those tables, so the two cannot drift apart.
 
-use sorcerer_ide::protocol::messages::{WireToMake, WireWhat};
+use sorcerer_ide::protocol::messages::{WireDirection, WireToMake, WireWhat};
 
 use crate::buffers::Buffer;
 
@@ -231,6 +231,10 @@ pub enum AgentAction {
     /// Gives the block with the cursor to an agent, a question or a task of the notes. On one that is done it goes to its
     /// code.
     GiveBlock,
+    /// Folds away all that is under the block with the cursor, or shows it again.
+    Fold,
+    /// Moves the block with the cursor one place this way, with all that is under it.
+    MoveBlock(WireDirection),
     /// Goes to the first change to review that the agent of the task with this number made.
     CodeOfTask(u64),
     /// Goes to these lines of the code, where something was asked. The file may have changed since.
@@ -377,6 +381,7 @@ const INSERT_TEXT: &str = "insert_text";
 const ROW: &str = "row";
 const CODE_OF_TASK: &str = "code_of_task";
 const CODE_AT: &str = "code_at";
+const MOVE_BLOCK: &str = "move_block";
 
 /// The actions that take no argument, with their names.
 static PLAIN: &[(&str, Action)] = &[
@@ -433,6 +438,7 @@ static PLAIN: &[(&str, Action)] = &[
         Action::Agent(AgentAction::Insert(WireToMake::ATask)),
     ),
     ("give_block", Action::Agent(AgentAction::GiveBlock)),
+    ("fold", Action::Agent(AgentAction::Fold)),
     ("answer_yes", Action::AnswerYes),
     ("choose_next", Action::ChooseNext),
     ("choose_previous", Action::ChoosePrevious),
@@ -585,6 +591,13 @@ const ROW_STEPS: &[(&str, RowStep)] = &[
     ("last", RowStep::Last),
 ];
 
+const DIRECTIONS: &[(&str, WireDirection)] = &[
+    ("up", WireDirection::Up),
+    ("down", WireDirection::Down),
+    ("out", WireDirection::Out),
+    ("in", WireDirection::In),
+];
+
 /// The operators, each by its word, which is also the value of the context `waiting` while it waits.
 const OPERATORS: &[(&str, OperatorName)] = &[
     ("copy", OperatorName::Copy),
@@ -645,6 +658,9 @@ impl Action {
                 .and_then(task_number)
                 .map(|task| Action::Agent(AgentAction::CodeOfTask(task))),
             CODE_AT => code_at(rest),
+            MOVE_BLOCK => one_word(name, "a direction", &words)
+                .and_then(|word| value_of(DIRECTIONS, "direction", word))
+                .map(|to| Action::Agent(AgentAction::MoveBlock(to))),
             SET => set_of_words(&words),
             INSERT_TEXT => Ok(Action::InsertText(
                 (!rest.is_empty()).then(|| rest.to_string()),
@@ -673,6 +689,9 @@ impl Action {
             Action::CountDigit(digit) => format!("{COUNT_DIGIT} {digit}"),
             Action::Panel(PanelAction::Row(step)) => format!("{ROW} {}", word_of(ROW_STEPS, step)),
             Action::Agent(AgentAction::CodeOfTask(task)) => format!("{CODE_OF_TASK} {task}"),
+            Action::Agent(AgentAction::MoveBlock(to)) => {
+                format!("{MOVE_BLOCK} {}", word_of(DIRECTIONS, to))
+            }
             Action::Agent(AgentAction::CodeAt { file, lines }) => {
                 format!("{CODE_AT} {}-{} {file}", lines.0, lines.1)
             }

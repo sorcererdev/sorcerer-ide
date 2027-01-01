@@ -1,13 +1,16 @@
-//! What a person does with the blocks of the notes: makes one, gives one to an agent, goes to what came of it, and leaves an
+//! What a person does with the blocks of the notes: makes one, moves or folds one with what is under it, gives one to an
+//! agent, goes to what came of it, and leaves an
 //! empty one.
 
 use sorcerer_ide::protocol::messages::{
-    WireBlock, WirePlaceAsked, WireReviewGroup, WireRole, WireTask, WireToMake,
+    WireBlock, WireDirection, WirePlaceAsked, WireReviewGroup, WireRole, WireTask, WireToMake,
 };
 
 use crate::actions::action::{Action, AgentAction, PaneAction};
 use crate::actions::row::Ran;
 use crate::actions::typing::Typing;
+use crate::arrange_step::ArrangeStep;
+use crate::layout::nesting_of;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::prompt::WantedOfAnAgent;
 use crate::review_step::{Decision, PlaceInAFile, ReviewStep};
@@ -26,6 +29,10 @@ const ANSWERED_ALREADY: &str = "it is answered: the answer is below it";
 /// Shown when nobody knows any more what the agent of a task changed.
 const NOT_KNOWN_ANY_MORE: &str =
     "what its agent changed is not known any more: space r has all that is to review";
+
+/// Shown when an empty block is to be left that has others under it.
+const NOT_LEFT_WITH_OTHERS: &str =
+    "others are under this block: space x takes it out with all of them";
 
 /// What a key that gives a block has to do.
 enum WhatToDo {
@@ -46,6 +53,8 @@ impl View {
         match action {
             AgentAction::Insert(what) => self.make_a_block_here(*what),
             AgentAction::GiveBlock => self.give_the_block(),
+            AgentAction::Fold => self.fold_the_block(),
+            AgentAction::MoveBlock(to) => self.move_the_block(*to),
             AgentAction::CodeOfTask(task) => self.ask_for_the_code_of(*task),
             AgentAction::CodeAt { file, lines } => self.go_to_the_code_at(file, *lines),
             AgentAction::KeepHere => self.decide_here(Decision::Accept),
@@ -70,11 +79,15 @@ impl View {
 
     /// Takes out what is before each cursor. In an empty block of the notes it takes the block out, as the line that one is.
     /// The cursor is then at the end of the block above, or where there is none at the beginning of the one below. The last
-    /// block stays.
+    /// block stays, and so does one that has others under it: this key takes out no text.
     pub(crate) fn delete_back_or_leave(&mut self) -> Ran {
         let Some(leaving) = self.empty_block_to_leave() else {
             return self.have_made(Typing::in_view(self).delete_back());
         };
+        if has_others_under_it(self.blocks(), leaving.block) {
+            self.give_notice(NOT_LEFT_WITH_OTHERS.to_string());
+            return Ran::GivesUp;
+        }
         self.drop_what_waits();
         self.exchange.ask_to_leave(leaving.block, leaving.landing);
         Ran::Pauses
@@ -97,6 +110,39 @@ impl View {
             block: number,
             landing: above.or(below)?,
         })
+    }
+
+    // --- Moving a block and folding it ---
+
+    /// Has the block with the cursor moved one place, with all that is under it. The cursor stays on its character, and what
+    /// is pressed meanwhile finds the new order.
+    fn move_the_block(&mut self, to: WireDirection) -> Ran {
+        self.arrange(|block| ArrangeStep::Move {
+            block: block.number,
+            to,
+        })
+    }
+
+    /// Has what is under the block with the cursor folded away, or shown where it is folded.
+    fn fold_the_block(&mut self) -> Ran {
+        self.arrange(|block| ArrangeStep::Fold {
+            block: block.number,
+            folded: !is_folded(block),
+        })
+    }
+
+    fn arrange(&mut self, step: impl FnOnce(&WireBlock) -> ArrangeStep) -> Ran {
+        if self.take_out_the_indents(DoneWith::All) {
+            return Ran::PausesAndRunsAgain;
+        }
+        self.drop_what_waits();
+        let head = self.first_head();
+        let Some(block) = head.and_then(|head| self.block_number(head.block)) else {
+            return Ran::GivesUp;
+        };
+        let step = step(block);
+        self.exchange.ask_to_arrange(step);
+        Ran::Pauses
     }
 
     // --- Giving a block ---
@@ -230,6 +276,18 @@ fn code_at(place: &WirePlaceAsked) -> AgentAction {
 /// Whether nothing is in the block but the end of its one line.
 fn is_blank(block: &WireBlock) -> bool {
     matches!(&*block.text, "" | "\n" | "\r\n")
+}
+
+fn is_folded(block: &WireBlock) -> bool {
+    block.role.as_ref().is_some_and(|role| role.folded)
+}
+
+/// Whether others are under block number `number` of `blocks`, in sight or folded away.
+fn has_others_under_it(blocks: &[WireBlock], number: u64) -> bool {
+    let index = blocks.iter().position(|block| block.number == number);
+    index.is_some_and(|index| {
+        is_folded(&blocks[index]) || nesting_of(blocks).run_of(index).len() > 1
+    })
 }
 
 fn beginning_of(block: &WireBlock) -> Position {

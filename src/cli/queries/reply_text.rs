@@ -125,6 +125,12 @@ fn answer_text(answer: &Answer) -> String {
         } => block_added_text(block, *was_there),
         Answer::BlockRemoved { document, block } => block_removed_text(document, *block),
         Answer::AllBlocksRemoved { document } => format!("removed every block of {document}"),
+        Answer::BlockMoved { document, block } => format!("moved block {block} of {document}"),
+        Answer::BlockFolded {
+            document,
+            block,
+            folded,
+        } => block_folded_text(document, *block, *folded),
         Answer::CursorNoted => "noted where the cursor is".to_string(),
         Answer::BlockShrunk { document, shown } => block_shrunk_text(document, shown),
         Answer::Files(files) => files.join("\n"),
@@ -427,6 +433,12 @@ fn block_added_text(block: &WireBlock, was_there: bool) -> String {
 /// `removed block 2 of main`.
 fn block_removed_text(document: &str, block: u64) -> String {
     format!("removed block {block} of {document}")
+}
+
+/// `folded away what is under block 2 of notes`, or `shown again what is under block 2 of notes`.
+fn block_folded_text(document: &str, block: u64, folded: bool) -> String {
+    let done = if folded { "folded away" } else { "shown again" };
+    format!("{done} what is under block {block} of {document}")
 }
 
 /// `shown again in main: block 1, block 2`.

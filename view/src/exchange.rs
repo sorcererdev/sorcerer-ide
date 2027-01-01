@@ -12,6 +12,7 @@ use crate::actions::action::Action;
 use crate::actions::edits::{Landing, PlannedEdits};
 use crate::actions::lists_in_flight::ListInFlight;
 use crate::actions::row::Row;
+use crate::arrange_step::ArrangeStep;
 use crate::key_target::KeyTarget;
 use crate::keys::lookup::Press;
 use crate::opening::request_to_add;
@@ -59,6 +60,8 @@ pub(crate) enum Asked {
     Left { landing: Position },
     /// An empty block of the notes, to be made.
     Made,
+    /// A block, to be moved, or to have what is under it folded away or shown.
+    Arranged,
     /// The definition at the cursor, for the question whether to delete it. It is look number `look`.
     Definition { look: usize },
     /// Something about the task whose instruction is in the prompt.
@@ -124,6 +127,8 @@ enum Wanted {
         at: Option<u64>,
         what: WireToMake,
     },
+    /// A block moved, or what is under it folded away or shown.
+    Arrange(ArrangeStep),
     /// The definition at the cursor, with `request`. It is look number `look`: the core may still be reading the
     /// file.
     Definition {
@@ -382,6 +387,7 @@ impl Exchange {
             Some(Wanted::MakeHere { at, what }) => {
                 Some((Request::MakeBlockHere { at, what }, Asked::Made))
             }
+            Some(Wanted::Arrange(step)) => Some((step.request(document), Asked::Arranged)),
             Some(Wanted::Definition { request, look }) => {
                 Some((request, Asked::Definition { look }))
             }
@@ -542,6 +548,11 @@ impl Exchange {
     /// Has an empty block of the notes made for `what`, with the cursor in the block `at` or in none.
     pub(crate) fn ask_to_make_here(&mut self, at: Option<u64>, what: WireToMake) {
         self.wanted = Some(Wanted::MakeHere { at, what });
+    }
+
+    /// Has a block moved, or what is under it folded away or shown.
+    pub(crate) fn ask_to_arrange(&mut self, step: ArrangeStep) {
+        self.wanted = Some(Wanted::Arrange(step));
     }
 
     /// The core has refused to take it out.
@@ -738,6 +749,7 @@ impl Exchange {
                 | Wanted::RemoveAll
                 | Wanted::Leave { .. }
                 | Wanted::MakeHere { .. }
+                | Wanted::Arrange(_)
                 | Wanted::Definition { .. }
                 | Wanted::AboutATask { .. }
                 | Wanted::Review(_)

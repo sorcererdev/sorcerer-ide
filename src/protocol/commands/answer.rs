@@ -13,6 +13,8 @@ use crate::definitions::queries::find::{FindRequest, find};
 use crate::definitions::{FoundLine, FoundRow, IgnoredFiles, Rest, What};
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
 use crate::documents::commands::delete_definition::{DeleteDefinitionRequest, delete_definition};
+use crate::documents::commands::fold_block::{FoldBlockRequest, fold_block};
+use crate::documents::commands::move_block::{MoveBlockRequest, move_block};
 use crate::documents::commands::note_cursor::note_cursor;
 use crate::documents::commands::open_document::open_document;
 use crate::documents::commands::redo::redo;
@@ -30,8 +32,8 @@ use crate::documents::queries::nodes_to_add::{NodeToAdd, nodes_to_add};
 use crate::documents::queries::place_in_block::PlaceInBlockRequest;
 use crate::documents::{
     AskingState, BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought,
-    ByteInFile, CursorOfAWindow, DocumentName, DocumentNow, DocumentsRefusal, FindingNumber,
-    GroupNumber, InGroup, Place, Role, RoleKind, WindowNumber,
+    ByteInFile, CursorOfAWindow, Direction, DocumentName, DocumentNow, DocumentsRefusal,
+    FindingNumber, Fold, GroupNumber, InGroup, Place, Role, RoleKind, WindowNumber,
 };
 use crate::history::queries::place_now::HistoryPlace;
 use crate::kernel::hash::Hash;
@@ -52,11 +54,12 @@ use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
     Answer, Reply, Request, WireAgent, WireAsked, WireBeside, WireBlock, WireBlockChange,
-    WireBlockEdit, WireBrought, WireByteInFile, WireDefinition, WireDefinitionInside, WireDocument,
-    WireEdit, WireEntry, WireEvent, WireFileInside, WireFolder, WireFound, WireFoundLine, WireHunk,
-    WireMade, WireNode, WireNodeLine, WireNodeNow, WireNodeToAdd, WirePlace, WirePlaceAsked,
-    WireRefusal, WireReviewGroup, WireReviewRow, WireRole, WireRowIs, WireRowRefused, WireRowSeen,
-    WireSavedFile, WireSession, WireToMake, WireUnsaved, WireWhat,
+    WireBlockEdit, WireBrought, WireByteInFile, WireDefinition, WireDefinitionInside,
+    WireDirection, WireDocument, WireEdit, WireEntry, WireEvent, WireFileInside, WireFolder,
+    WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow,
+    WireNodeToAdd, WirePlace, WirePlaceAsked, WireRefusal, WireReviewGroup, WireReviewRow,
+    WireRole, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSession, WireToMake,
+    WireUnsaved, WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -265,6 +268,16 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
         ),
         Request::RemoveBlock { document, block } => remove_a_block(protocol, &document, block),
         Request::RemoveAllBlocks { document } => remove_every_block(protocol, &document),
+        Request::MoveBlock {
+            document,
+            block,
+            to,
+        } => move_a_block(protocol, &document, block, to),
+        Request::FoldBlock {
+            document,
+            block,
+            folded,
+        } => fold_a_block(protocol, &document, block, folded),
         Request::ShrinkBlock { document, block } => shrink_a_block(protocol, &document, block),
         Request::CursorIn { document, block } => cursor_noted(protocol, None, &document, block),
         Request::Files => files_to_pick_from(workspace),
@@ -589,6 +602,52 @@ fn remove_every_block(protocol: &Protocol, document: &str) -> Result<Answer, Ref
     pass_told_on(protocol);
     Ok(Answer::AllBlocksRemoved {
         document: name.to_string(),
+    })
+}
+
+/// `MoveBlock`: the block moved with all that is under it, which is told of as in `remove_a_block`.
+fn move_a_block(
+    protocol: &Protocol,
+    document: &str,
+    block: u64,
+    to: WireDirection,
+) -> Result<Answer, Refused> {
+    let request = MoveBlockRequest {
+        document: document_name(document)?,
+        block: BlockNumber(block),
+        to: match to {
+            WireDirection::Up => Direction::Up,
+            WireDirection::Down => Direction::Down,
+            WireDirection::Out => Direction::Out,
+            WireDirection::In => Direction::In,
+        },
+    };
+    move_block(&protocol.documents, &request).map_err(documents_refusal)?;
+    pass_told_on(protocol);
+    Ok(Answer::BlockMoved {
+        document: document.to_string(),
+        block,
+    })
+}
+
+/// `FoldBlock`: what is under the block folded away or shown, which is told of as in `remove_a_block`.
+fn fold_a_block(
+    protocol: &Protocol,
+    document: &str,
+    block: u64,
+    folded: bool,
+) -> Result<Answer, Refused> {
+    let request = FoldBlockRequest {
+        document: document_name(document)?,
+        block: BlockNumber(block),
+        fold: if folded { Fold::Folded } else { Fold::Open },
+    };
+    fold_block(&protocol.documents, &request).map_err(documents_refusal)?;
+    pass_told_on(protocol);
+    Ok(Answer::BlockFolded {
+        document: document.to_string(),
+        block,
+        folded,
     })
 }
 
@@ -1295,7 +1354,7 @@ pub(super) fn wire_block(protocol: &Protocol, block: BlockNow) -> WireBlock {
         brought: block
             .brought
             .map(|brought| Box::new(wire_brought(protocol, &brought))),
-        role: block.role.map(|role| Box::new(wire_role(role))),
+        role: block.role.map(|role| Box::new(wire_role(role, block.fold))),
     }
 }
 
@@ -1312,7 +1371,7 @@ fn wire_brought(protocol: &Protocol, brought: &Brought) -> WireBrought {
     }
 }
 
-fn wire_role(role: Role) -> WireRole {
+fn wire_role(role: Role, fold: Fold) -> WireRole {
     let (kind, asking) = match role.kind {
         RoleKind::Note => ("note", None),
         RoleKind::Question(asking) => ("question", Some(asking)),
@@ -1325,6 +1384,7 @@ fn wire_role(role: Role) -> WireRole {
     WireRole {
         kind: kind.to_string(),
         depth: role.depth,
+        folded: fold == Fold::Folded,
         state,
         at,
         why,

@@ -8,7 +8,8 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::tell_the_ends::tell_the_ends;
 use sorcerer_ide::protocol::main::Watched;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireBlock, WireRefusal, WireTask, WireToMake,
+    Answer, Message, Push, Reply, Request, WireBlock, WireDirection, WireRefusal, WireTask,
+    WireToMake,
 };
 use support::task_core::{answers, connects, ticket_of};
 use support::watched_core::{WatchedCore, next};
@@ -110,6 +111,14 @@ fn the_requests_in_json() {
             Request::GiveBlock { block: 3 },
             json!({"ask": "give_block", "block": 3}),
         ),
+        (
+            moves(3, WireDirection::Up),
+            json!({"ask": "move_block", "document": "notes", "block": 3, "to": "up"}),
+        ),
+        (
+            folds(3, true),
+            json!({"ask": "fold_block", "document": "notes", "block": 3, "folded": true}),
+        ),
     ];
     for (request, expected) in requests {
         assert_eq!(serde_json::to_value(&request).unwrap(), expected);
@@ -201,6 +210,109 @@ fn a_note_is_not_given() {
     let refusal = refused(&core, Request::GiveBlock { block: 1 });
 
     assert_eq!(refusal.reason, "asks_for_nothing");
+}
+
+/// Block 1 is a note with the question 2 under it, and below that is the note 3.
+fn with_a_question_under_a_note() -> WatchedCore {
+    let core = WatchedCore::in_memory();
+    ok(&core, Request::OpenNoteBlocks);
+    types(&core, &blocks(&core)[0], "the clock\n");
+    let question = make(&core, Some(1), WireToMake::AQuestion);
+    types(&core, &question, "which clock?");
+    let below = make(&core, None, WireToMake::ANote);
+    types(&core, &below, "the disk");
+    core
+}
+
+fn moves(block: u64, to: WireDirection) -> Request {
+    Request::MoveBlock {
+        document: NOTES.to_string(),
+        block,
+        to,
+    }
+}
+
+fn folds(block: u64, folded: bool) -> Request {
+    Request::FoldBlock {
+        document: NOTES.to_string(),
+        block,
+        folded,
+    }
+}
+
+/// Each block as its number, its depth and whether it is folded.
+fn tree(blocks: &[WireBlock]) -> Vec<(u64, usize, bool)> {
+    let in_tree = |block: &WireBlock| {
+        let role = block.role.as_ref().unwrap();
+        (block.number, role.depth, role.folded)
+    };
+    blocks.iter().map(in_tree).collect()
+}
+
+#[test]
+fn a_block_is_moved_with_what_is_under_it_and_told_of() {
+    let core = with_a_question_under_a_note();
+    core.while_serving(|| {
+        let watched = core.watching(NOTES);
+
+        let moved = ok(&core, moves(1, WireDirection::Down));
+
+        let document = NOTES.to_string();
+        assert_eq!(moved, Answer::BlockMoved { document, block: 1 });
+        assert_eq!(list_told(&watched), (vec![3, 1, 2], vec![]));
+        ok(&core, moves(2, WireDirection::Out));
+        let (order, in_full) = list_told(&watched);
+        assert_eq!(
+            (order, tree(&in_full)),
+            (vec![3, 1, 2], vec![(2, 0, false)])
+        );
+    });
+}
+
+#[test]
+fn what_is_under_a_block_is_folded_away_and_told_of() {
+    let core = with_a_question_under_a_note();
+    core.while_serving(|| {
+        let watched = core.watching(NOTES);
+
+        let folded = ok(&core, folds(1, true));
+
+        let document = NOTES.to_string();
+        let expected = Answer::BlockFolded {
+            document,
+            block: 1,
+            folded: true,
+        };
+        assert_eq!(folded, expected);
+        let (order, in_full) = list_told(&watched);
+        assert_eq!((order, tree(&in_full)), (vec![1, 3], vec![(1, 0, true)]));
+        assert_eq!(tree(&blocks(&core)), [(1, 0, true), (3, 0, false)]);
+        ok(&core, folds(1, false));
+        let (order, in_full) = list_told(&watched);
+        assert_eq!(order, [1, 2, 3]);
+        assert_eq!(tree(&in_full), [(1, 0, false), (2, 1, false)]);
+    });
+}
+
+#[test]
+fn a_block_with_no_place_to_go_to_and_one_with_nothing_under_it_are_refused() {
+    let core = with_a_question_under_a_note();
+
+    for (request, reason) in [
+        (moves(1, WireDirection::Up), "nowhere_to_move"),
+        (moves(3, WireDirection::Down), "nowhere_to_move"),
+        (moves(1, WireDirection::Out), "nowhere_to_move"),
+        (moves(1, WireDirection::In), "nowhere_to_move"),
+        (moves(9, WireDirection::Up), "no_such_block"),
+        (folds(3, true), "nothing_under_it"),
+        (folds(9, true), "no_such_block"),
+    ] {
+        assert_eq!(
+            refused(&core, request.clone()).reason,
+            reason,
+            "{request:?}"
+        );
+    }
 }
 
 #[test]
