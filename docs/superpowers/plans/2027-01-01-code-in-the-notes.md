@@ -2,8 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
 
-**Status:** approved by the person on 2027-01-01, to be built in one session with one review at the end. Nothing is built.
+**Status:** approved by the person on 2027-01-01, and built on that day in one session with one review at the end.
 Core and window are installed once, after this step, and only with the person's go.
+
 
 **Goal:** in the notes a person finds a definition, has it there as a block of code, and asks about it; the agent is told which
 code is meant.

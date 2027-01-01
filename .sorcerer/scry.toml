@@ -48,7 +48,8 @@ vocabulary a lower feature re-exports (`agents`' domain names `workspace`'s `Ses
 `agents`' `ConversationId`, `NotStarted`, `ProgramEnd`, `StopHow`, `ToolCalled` and `WhyFailed`, `documents`'
 `BlockNumber`, `DocumentsRefusal` and `PlaceInFile`, and `workspace`'s `EventsAnnounced`, `SessionNumber` and `short_id`;
 `notes`' names
-`documents`' `Asking`, `AskingState`, `Begins`, `BlockListed`, `BlockNumber`, `DocumentName`, `DocumentsRefusal`, `Place`,
+`documents`' `Asking`, `AskingState`, `Begins`, `BlockListed`, `BlockNow`, `BlockNumber`, `BlockState`, `DocumentName`,
+`DocumentsRefusal`, `Place`,
 `PlaceAsked`, `Role`, `RoleKind` and `ShownOrAway`, `agents`' `ConversationId`, `workspace`'s `FilePath`, `FolderPath` and
 `Refusal`, and `tasks`' `TasksRefusal`;
 `history`'s names
@@ -245,9 +246,22 @@ end is given only once all events announced before it were followed (`note_the_e
 code that writes one sooner, that waits for it or that asks again and again is a finding. `changes_were_followed` is called
 after the events of a turn went through `follow_changes` of `review`, and never before. `show_code_under` is no step of the
 history. It moves no block that the cursor of a window is in, folds nothing over a cursor or over a block that is not code, and
-takes no shown block away: code that does one of these is a finding. Leaving the notes saves the notes (`save_notes`), those
+takes no shown block away: code that does one of these is a finding. So is code that moves a block which a person put into the
+notes: only code under an answer, or under a task that is not open, goes to a later one. Leaving the notes saves the notes
+(`save_notes`), those
 that are folded away too, and no source file with them. In the
 text a new file is accepted or rejected only where blocks show all of it, and a reject, which deletes it, asks first."""
+
+[[rule]]
+id = "an-agent-is-told-what-the-person-has"
+text = """
+Every agent that is started in the editor is given the notes and the code buffer as one text (`what_is_seen`), what is folded
+away and not saved too, also one that goes on from an answer: a way to start one without it is a finding. The text has 256 KiB
+at most and says what it leaves out. Code whose file Git ignores, or whose rules cannot be told, is not in it: a path, a line
+or a text of such a file there is a finding. The text goes in by the program's input. Code that puts it into an argument, a
+message, a log or a file is a finding, and so is a tool that gives the notes to an agent. `put_code` puts code into the notes as
+one step that changes no file: code that takes another block away for it, or that shows lines there twice, is a finding. In the
+view `View::ask_to_show` alone asks for the block of a list or of the tree, and knows which buffer it is for."""
 
 [[rule]]
 id = "the-history-is-kept-for-good"
