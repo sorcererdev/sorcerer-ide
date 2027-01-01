@@ -21,6 +21,7 @@ use crate::workspace::internals::adapters::repository_root;
 use crate::workspace::internals::adapters::tree_sitter_parser::TreeSitterParser;
 use crate::workspace::internals::adapters::watched_folder::WatchedFolder;
 use crate::workspace::internals::domain::author::Event;
+use crate::workspace::internals::domain::events_announced::EventsAnnounced;
 use crate::workspace::internals::domain::file_path::FilePath;
 use crate::workspace::internals::domain::open_files::{OpenFiles, OpenFilesCell};
 use crate::workspace::internals::domain::outcome::Outcome;
@@ -220,6 +221,12 @@ impl Announced {
             events,
             disk_changed,
         })
+    }
+
+    /// How many events `take` and `wait` have given until now. Whoever has followed all of those has followed what had
+    /// happened when `events_announced` gave this number.
+    pub fn taken_up_to(&self) -> EventsAnnounced {
+        self.0.taken()
     }
 
     /// Has the next `wait` return with `disk_changed`, as a hint that the disk changed does. Whoever looks at

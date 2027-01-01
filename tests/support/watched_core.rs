@@ -37,6 +37,7 @@ use sorcerer_ide::protocol::messages::{
 };
 use sorcerer_ide::review::commands::follow_changes::follow_changes as review_the_changes;
 use sorcerer_ide::review::main::Review;
+use sorcerer_ide::tasks::commands::changes_were_followed::changes_were_followed;
 use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
 use sorcerer_ide::workspace::{Author, ChangeNumber, Event, FilePath};
@@ -153,6 +154,7 @@ impl WatchedCore {
         pass_told_on(&self.protocol);
         let files = review_the_changes(&self.review, events);
         tell_to_review(&self.protocol, &files);
+        changes_were_followed(&self.tasks, self.announced.taken_up_to());
     }
 
     /// A connection that watches `document`, with the reply to its `Watch` read.

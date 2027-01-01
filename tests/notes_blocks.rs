@@ -41,6 +41,7 @@ fn answered(core: &BlocksCore, program: usize, words: &str) {
     core.tasks.connects(program).unwrap();
     core.tasks.programs.prints(program, answers(words));
     core.tasks.programs.ends(program);
+    core.follows();
 }
 
 fn state(core: &BlocksCore, block: u64) -> AskingState {
@@ -266,6 +267,7 @@ fn a_failed_one_says_why_and_can_be_given_again() {
     gives(&core, 1);
     core.tasks.connects(0).unwrap();
     core.tasks.programs.ends(0);
+    core.follows();
 
     // The end of the first is written by the press, and not for the second.
     gives(&core, 1);
@@ -283,6 +285,7 @@ fn the_reason_of_a_failure_is_on_its_block() {
 
     core.tasks.connects(0).unwrap();
     core.tasks.programs.ends(0);
+    core.follows();
     write_answers(&core.notes);
 
     let why = "claude ended with no answer".to_string();
@@ -297,6 +300,7 @@ fn a_stopped_one_is_open() {
 
     core.tasks.stops(1).unwrap();
     core.tasks.programs.ends(0);
+    core.follows();
     write_answers(&core.notes);
 
     assert_eq!(state(&core, 1), AskingState::Open);

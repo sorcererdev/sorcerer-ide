@@ -19,8 +19,9 @@ use sorcerer_ide::workspace::commands::rename_file::{RenameFileRequest, rename_f
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, Replaced, replace_node};
 use sorcerer_ide::workspace::commands::save_file::{SaveFileRequest, save_file};
 use sorcerer_ide::workspace::main::{Announced, Heard, TestDisk, Workspace};
+use sorcerer_ide::workspace::queries::events_announced::events_announced;
 use sorcerer_ide::workspace::{
-    Author, Beside, ChangeNumber, Event, FilePath, HeldNode, LastChange, Refusal,
+    Author, Beside, ChangeNumber, Event, EventsAnnounced, FilePath, HeldNode, LastChange, Refusal,
 };
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, AT_RENAMED, NOW_COMMENTED, VERSION_A, VERSION_D, held};
@@ -674,4 +675,22 @@ fn a_command_works_once_the_announced_is_dropped() {
         said_of(&commented.events),
         [(A_PATH.to_string(), 1, Author::Person)]
     );
+}
+
+/// Whoever has taken as many as were announced at some moment has followed all that happened before it.
+#[test]
+fn what_is_announced_and_what_is_taken_is_counted() {
+    let (workspace, _disk, announced) = Workspace::in_memory_announcing();
+    assert_eq!(events_announced(&workspace), EventsAnnounced(0));
+
+    let made = create(&workspace, ONE, SMALL_TEXT).unwrap().events.len() as u64;
+    assert_eq!(events_announced(&workspace), EventsAnnounced(made));
+    assert_eq!(announced.taken_up_to(), EventsAnnounced(0));
+
+    announced.wait().unwrap();
+    assert_eq!(announced.taken_up_to(), EventsAnnounced(made));
+    change(&workspace, ONE, OTHER_TEXT);
+    assert_eq!(announced.taken_up_to(), EventsAnnounced(made));
+    announced.take();
+    assert_eq!(announced.taken_up_to(), events_announced(&workspace));
 }

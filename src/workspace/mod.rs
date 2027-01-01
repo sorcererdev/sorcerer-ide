@@ -15,6 +15,7 @@ pub use internals::domain::changes::{
     ChangeMade, ChangeNumber, KEPT_CHANGES, LastChange, LastChanges, TimeOfTheVersion,
 };
 pub use internals::domain::definition::Definition;
+pub use internals::domain::events_announced::EventsAnnounced;
 pub use internals::domain::file_mark::FileMark;
 pub use internals::domain::file_path::{FilePath, Spelling};
 pub use internals::domain::file_text::FileText;

@@ -60,7 +60,8 @@ use sorcerer_ide::review::commands::restore_review::restore_review;
 use sorcerer_ide::review::main::Review;
 use sorcerer_ide::tasks::ToolsOfTasks;
 use sorcerer_ide::tasks::commands::{
-    end_news::end_news, stop_every_task::stop_every_task, wait_for_news::wait_for_news,
+    changes_were_followed::changes_were_followed, end_news::end_news,
+    stop_every_task::stop_every_task, wait_for_news::wait_for_news,
 };
 use sorcerer_ide::tasks::main::Tasks;
 use sorcerer_ide::tool_server::commands::{
@@ -335,6 +336,8 @@ fn pass_events_on(ways_in: &WaysIn) {
         for event in &heard.events {
             pass_on(ways_in, event);
         }
+        // An end of a task may wait for this. It is written on the thread that tells of the tasks.
+        changes_were_followed(&ways_in.tasks, ways_in.announced.taken_up_to());
         settle_the_files_of(ways_in, &heard.events);
         if heard.disk_changed {
             look_at_one_held_file(ways_in);

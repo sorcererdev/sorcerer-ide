@@ -55,6 +55,7 @@ fn is_answered(core: &WatchedCore, words: &str) {
     connects(&core.agents, ticket_of(&core.programs, 0)).unwrap();
     core.programs.prints(0, answers(words));
     core.programs.ends(0);
+    core.pass_on();
     tell_the_ends(&core.protocol);
 }
 

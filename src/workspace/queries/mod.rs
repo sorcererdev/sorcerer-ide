@@ -8,6 +8,7 @@ pub mod definition_at;
 pub mod definitions_holding;
 pub mod definitions_in;
 pub mod deletion_of;
+pub mod events_announced;
 pub mod every_file;
 pub mod file_after;
 pub mod file_mark;

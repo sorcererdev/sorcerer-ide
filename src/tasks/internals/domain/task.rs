@@ -41,8 +41,19 @@ pub struct Task {
     pub session: Option<SessionNumber>,
     /// The block of the person's notes that asks for it, so that what becomes of it is written there.
     pub noted: Noted,
+    /// Once its end had to wait for it, whether its changes were followed by now.
+    pub changes: Changes,
     /// By this a later task can go on from the conversation. No window and no agent is told of it.
     pub conversation: Option<ConversationId>,
+}
+
+/// Whether all that happened to the files before the end of a task was followed, so that it can be said what its agent
+/// changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Changes {
+    #[default]
+    NotKnownYet,
+    AllFollowed,
 }
 
 /// Whether a task stands in the person's notes, and in which block. That the block says that an agent is at work does not say

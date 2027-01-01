@@ -15,10 +15,12 @@ use crate::notes::internals::domain::places::notes_document;
 use crate::notes::internals::domain::refusal::NotesRefusal;
 use crate::notes::internals::domain::told::text_of_a_block;
 use crate::notes::main::Notes;
+use crate::tasks::commands::note_the_ends::note_the_ends;
 use crate::tasks::commands::take_the_end::take_the_end;
 use crate::tasks::queries::tasks_now::tasks_now;
 use crate::tasks::{Noted, State, Task, TasksRefusal, Why};
 use crate::workspace::Author;
+use crate::workspace::queries::events_announced::events_announced;
 use std::time::SystemTime;
 
 /// The `write_answers` command: for each task that a block of the notes asks for and that is over, what the block is now,
@@ -54,6 +56,7 @@ pub(super) fn write_each_answer(notes: &Notes) {
     let Ok(name) = notes_document() else {
         return;
     };
+    note_the_ends(&notes.tasks, events_announced(&notes.workspace));
     let tasks = tasks_now(&notes.tasks);
     for task in &tasks {
         let Noted::In(number) = task.noted else {

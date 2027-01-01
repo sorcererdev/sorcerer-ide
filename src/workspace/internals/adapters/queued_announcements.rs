@@ -5,6 +5,8 @@ use std::mem;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use crate::workspace::internals::domain::author::Event;
+
+use crate::workspace::internals::domain::events_announced::EventsAnnounced;
 use crate::workspace::internals::ports::announcements::Announcements;
 
 /// The events announced and not yet taken, oldest first. Announcing puts them in the queue and
@@ -22,6 +24,8 @@ pub struct QueuedAnnouncements {
 #[derive(Debug, Default)]
 struct Queue {
     waiting: Vec<Event>,
+    /// How many events were put in, those that were taken since too.
+    announced: u64,
     /// Whether the disk was said to have changed since the last `wait`.
     disk_changed: bool,
     /// Whether the listener has ended the queue: nothing more is put in it.
@@ -46,6 +50,12 @@ impl QueuedAnnouncements {
         let waiting = mem::take(&mut queue.waiting);
         let disk_changed = mem::take(&mut queue.disk_changed);
         (!waiting.is_empty() || (disk_changed && !queue.ended)).then_some((waiting, disk_changed))
+    }
+
+    /// How many events were taken until now.
+    pub fn taken(&self) -> EventsAnnounced {
+        let queue = self.queue();
+        EventsAnnounced(queue.announced - queue.waiting.len() as u64)
     }
 
     /// Tells that the disk may have changed, and wakes `wait`. Once the queue has ended it does
@@ -78,6 +88,11 @@ impl Announcements for QueuedAnnouncements {
             return;
         }
         queue.waiting.extend_from_slice(events);
+        queue.announced += events.len() as u64;
         self.changed.notify_all();
+    }
+
+    fn announced(&self) -> EventsAnnounced {
+        EventsAnnounced(self.queue().announced)
     }
 }

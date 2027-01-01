@@ -43,6 +43,7 @@ fn is_answered(core: &BlocksCore, program: usize, words: &str) {
     core.tasks.connects(program).expect("its ticket is good");
     core.tasks.programs.prints(program, answers(words));
     core.tasks.programs.ends(program);
+    core.follows();
     write_answers(&core.notes);
 }
 
@@ -51,6 +52,7 @@ fn is_refused(core: &BlocksCore, program: usize) {
     core.tasks.connects(program).expect("its ticket is good");
     core.tasks.programs.prints(program, REFUSED);
     core.tasks.programs.ends(program);
+    core.follows();
 }
 
 /// Makes a block with the cursor in `at`, and types `text` in it.
@@ -317,6 +319,7 @@ fn where_none_above_is_done_it_begins_anew() {
     failed.opens();
     gives(&failed, 2);
     failed.tasks.programs.ends(0);
+    failed.follows();
     write_answers(&failed.notes);
 
     for core in [at_work, failed] {
@@ -377,6 +380,8 @@ fn one_that_the_person_stopped_is_not_given_again() {
     let second = asks_on(&core, 3, "second?");
 
     core.tasks.stops(2).unwrap();
+
+    core.follows();
     write_answers(&core.notes);
 
     assert_eq!(state(&core, second), AskingState::Open);
