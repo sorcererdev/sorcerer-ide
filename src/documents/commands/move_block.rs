@@ -1,4 +1,4 @@
-//! The `move_block` command of the documents feature: moves a block with all that is under it.
+//! The `move_block` command of the documents feature: moves a block, with the exchange that it is in.
 
 use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::internals::domain::block::BlockNumber;
@@ -8,7 +8,6 @@ use crate::documents::internals::domain::held_documents::Changed;
 use crate::documents::internals::domain::moving::Direction;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
-use crate::documents::queries::document_text::blocks_now;
 
 /// What the caller asks `move_block` to do: move `block` of `document` one place that way.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,51 +17,38 @@ pub struct MoveBlockRequest {
     pub to: Direction,
 }
 
-/// The `move_block` command: moves a block one place up or down among those under the same block, out of the block that it is
-/// under, or in under the one above it. All that is under it goes along. No text changes.
+/// The `move_block` command: has a block change places with the one above or below it. No text changes.
 ///
-/// It changes what the moved block is under, and never what any other block is under. Out of a note with another question
-/// below it, a question goes below that one too: else that one would be under it.
+/// An exchange moves as one, whichever of its blocks is named: the question or the task, its answer and the code that it
+/// changed. Nothing is ever moved into one, so a text below an exchange goes above all of it in one step.
 ///
-/// It is one step of the history. The next `undo` puts the block back behind the one that it stood behind, with all that is
-/// under it by then: an answer that came meanwhile stays with its question.
+/// It is one step of the history. The next `undo` puts the block back behind the one that it stood behind, with all of its
+/// exchange by then: an answer that came meanwhile stays with its question.
 ///
-/// Where there is no place that way it is refused as `NowhereToMove`, and nothing changes. What is told, one
-/// `BlocksChanged` with each block in full that has another depth now, is put in line under the documents' lock. It waits
-/// there for `tell`, which the caller calls next.
+/// At either end of the list it is refused as `NowhereToMove`, and nothing changes. What is told, one `BlocksChanged` with the
+/// new order and no block, is put in line under the documents' lock. It waits there for `tell`, which the caller calls next.
 pub fn move_block(
     documents: &Documents,
     request: &MoveBlockRequest,
 ) -> Result<(), DocumentsRefusal> {
-    documents.held.change(&request.document, |held| {
-        with_it_moved(documents, held, request)
-    })?;
+    documents
+        .held
+        .change(&request.document, |held| with_it_moved(held, request))?;
     keep_documents(documents);
     Ok(())
 }
 
 /// The document `held` with the block moved as a step of its history, and what is told of that.
 fn with_it_moved(
-    documents: &Documents,
     held: &Document,
     request: &MoveBlockRequest,
 ) -> Result<Changed<()>, DocumentsRefusal> {
     let moved = held.move_of(request.block, request.to)?;
-    let nowhere = DocumentsRefusal::NowhereToMove {
-        block: request.block,
-        to: request.to,
-    };
-    // It is seen where it was and where it goes to.
-    let in_sight = held.clone().with_in_sight(&[moved.block]);
-    let there = in_sight
-        .with_it_moved(moved.block, moved.to)
-        .ok_or(nowhere)?
-        .with_in_sight(&[moved.block]);
-    let in_full = there.told_anew_since(&held.as_listed());
-    let (document, in_full) = blocks_now(documents, there, &in_full)?;
+    let there = held.with_it_moved(moved.block, moved.to);
+    let there = there.ok_or(DocumentsRefusal::NoSuchBlock { block: moved.block })?;
     Ok(Changed {
-        tells: vec![document.list_changed(&request.document, in_full)],
-        document: document.with_groups(|groups| groups.moved_a_block(moved)),
+        tells: vec![there.list_changed(&request.document, Vec::new())],
+        document: there.with_groups(|groups| groups.moved_a_block(moved)),
         outcome: (),
     })
 }

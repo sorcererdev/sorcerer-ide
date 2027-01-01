@@ -13,9 +13,9 @@ use crate::documents::queries::document_text::with_a_file_read;
 /// The number is not given to another block, and a key that names it is refused as `NoSuchBlock`. The file
 /// stays held.
 ///
-/// All that is under the block goes with it, as one step: a note with the questions below it, and a question with its
-/// answer. An answer goes with its question, and with both goes what was asked on from there (`Document::goes_with`). A block
-/// of the code buffer has nothing under it.
+/// A question or a task goes with its whole exchange, as one step: the block that asks, its answer and the code
+/// below it. So does the answer, which takes what asked for it along. What was asked on from that conversation
+/// stays: it is an exchange of its own. A text, code and a block of the code buffer go alone (`Document::goes_with`).
 ///
 /// The block is away from then on: it is not shown, and it goes on through the changes to its file. That it went
 /// is a group of the document's history, which holds no edit. The next `undo` shows it again at its place in the
@@ -49,13 +49,12 @@ pub(super) fn without_the_blocks(
     held: &Document,
     blocks: Vec<BlockNumber>,
 ) -> Result<Changed<()>, DocumentsRefusal> {
-    let stood = held.where_they_stand(&blocks);
     let without = blocks.iter().try_fold(held.clone(), |document, block| {
         without_one(documents, document, *block)
     })?;
     Ok(Changed {
         tells: vec![without.list_changed(name, Vec::new())],
-        document: without.with_groups(|groups| groups.took_out(blocks, stood)),
+        document: without.with_groups(|groups| groups.took_out(blocks)),
         outcome: (),
     })
 }

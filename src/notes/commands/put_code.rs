@@ -23,14 +23,14 @@ pub struct PutCodeRequest {
 
 /// The `put_code` command: shows code where the person is in the notes, and gives its block.
 ///
-/// On a note, and on a question or a task that is not sent, it goes below all that is under that, one deeper. On code it goes
-/// below that and all under it, as deep. On what an agent is at work on or has done it goes below the whole exchange, as deep
-/// as what was asked. With the cursor in no block that is shown it goes to the end.
+/// On a text, and on code that is in no exchange, it goes right below. On a question, a task or an answer it goes
+/// below the whole exchange and belongs to none of it, as it is the person's. With the cursor in no block that is
+/// shown it goes to the end.
 ///
-/// With `now` put on the note `the clock is read twice`, block 1, it is block 2 under that note. It is one step of the
+/// With `now` put on the text `the clock is read twice`, block 1, it is block 2 below that text. It is one step of the
 /// history: one undo takes it out. Its file is opened, and not changed.
 ///
-/// Code that is in the notes already stays where it is, and that block is given. Where it was folded away it comes in sight.
+/// Code that is in the notes already stays where it is, and that block is given. Where it was closed it is opened.
 /// Code of which the notes show only a part, as `now` where the whole `impl` is asked for, is refused as `APartIsShown`: no
 /// block goes away for it.
 pub fn put_code(notes: &Notes, request: &PutCodeRequest) -> Result<Added, NotesRefusal> {
@@ -41,13 +41,12 @@ pub fn put_code(notes: &Notes, request: &PutCodeRequest) -> Result<Added, NotesR
         file: request.file.clone(),
         node: request.node.clone(),
         at: request.byte.clone(),
-        place: list.place_for_code(request.at),
+        place: list.place_for(request.at),
     };
     let request = MakeBlockRequest {
         add,
         role: Role {
-            kind: RoleKind::Code,
-            depth: 0,
+            kind: RoleKind::Code { of: None },
         },
         made_by: MadeBy::ThePerson,
         inside: BlocksInside::AreInTheWay,

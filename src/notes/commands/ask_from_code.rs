@@ -87,5 +87,5 @@ fn its_role(task: &Task) -> Role {
         Asked::AnAnswer => RoleKind::Question(asking),
         Asked::AChange => RoleKind::Task(asking),
     };
-    Role { kind, depth: 0 }
+    Role { kind }
 }

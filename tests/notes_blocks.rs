@@ -11,10 +11,11 @@ use sorcerer_ide::agents::queries::may_call::{MayCallRequest, may_call};
 use sorcerer_ide::agents::{Claimed, Grant, Permission};
 use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::{AskingState, BlockNumber, PlaceAsked, RoleKind, Sent};
-use sorcerer_ide::notes::NotesRefusal;
 use sorcerer_ide::notes::commands::ask_from_code::ask_from_code;
 use sorcerer_ide::notes::commands::give_block::give_block;
+use sorcerer_ide::notes::commands::make_here::{MakeHereRequest, make_here};
 use sorcerer_ide::notes::commands::write_answers::write_answers;
+use sorcerer_ide::notes::{NotesRefusal, ToMake};
 use sorcerer_ide::tasks::{Asked, Noted, Task, TasksRefusal};
 use sorcerer_ide::workspace::{Author, SessionNumber};
 use support::A_PATH;
@@ -73,13 +74,13 @@ fn a_question_is_given_and_says_so() {
     assert_eq!(
         core.shows(),
         [
-            "note 0 the clock\n",
-            "question 0 which clock?\n",
-            "task 0 later\n"
+            "text the clock\n",
+            "question which clock?\n",
+            "task later\n"
         ]
     );
     let told = told(&core, 0);
-    let notes = "note:\nthe clock\n\n\
+    let notes = "text:\nthe clock\n\n\
                  question, which is the one that you are asked:\nwhich clock?\n\n\
                  task:\nlater\n\nThe code buffer, in full:\n\ncode, ";
     assert!(told.contains(notes), "{told}");
@@ -197,7 +198,7 @@ fn long_notes_are_told_in_full() {
     gives(&core, 2);
 
     let told = told(&core, 0);
-    assert!(told.contains(&format!("note:\n{}\nquestion,", long("a"))));
+    assert!(told.contains(&format!("text:\n{}\nquestion,", long("a"))));
     assert!(told.contains("task:\nlater\n"));
 }
 
@@ -257,10 +258,10 @@ fn an_answer_is_a_block_below_its_question() {
     answered(&core, 0, "  The fixed one.  \n\n\u{1b}It never moves.\n");
     write_answers(&core.notes);
 
-    let answer = "answer 1 The fixed one.\n\nIt never moves.\n";
+    let answer = "answer/1 The fixed one.\n\nIt never moves.\n";
     assert_eq!(
         core.shows(),
-        ["question 0 which clock?\n", answer, "task 0 later\n"]
+        ["question which clock?\n", answer, "task later\n"]
     );
     let conversation = core.tasks.task(1).conversation;
     assert!(conversation.is_some());
@@ -278,6 +279,29 @@ fn an_answer_is_a_block_below_its_question() {
     assert!(core.undoes().is_err(), "an answer is no step");
 }
 
+/// The person writes on while the agent works.
+#[test]
+fn an_answer_comes_above_a_text_that_was_made_meanwhile() {
+    let core = opened("- [?] which clock?\n");
+    gives(&core, 1);
+    let request = MakeHereRequest {
+        at: Some(BlockNumber(1)),
+        what: ToMake::AText,
+    };
+    make_here(&core.notes, &request).unwrap();
+    core.types(2, "meanwhile\n");
+
+    answered(&core, 0, "The fixed one.\n");
+    write_answers(&core.notes);
+
+    let expected = [
+        "question which clock?\n",
+        "answer/1 The fixed one.\n",
+        "text meanwhile\n",
+    ];
+    assert_eq!(core.shows(), expected);
+}
+
 /// It is called after each piece of news, also where that is of another task.
 #[test]
 fn an_answer_is_written_once() {
@@ -287,11 +311,7 @@ fn an_answer_is_written_once() {
     write_answers(&core.notes);
     write_answers(&core.notes);
 
-    let shown = [
-        "note 0 one\n",
-        "question 0 which clock?\n",
-        "answer 1 First.\n",
-    ];
+    let shown = ["text one\n", "question which clock?\n", "answer/2 First.\n"];
     assert_eq!(core.shows(), shown);
 }
 
@@ -303,7 +323,7 @@ fn an_agent_that_said_nothing_leaves_no_block() {
     answered(&core, 0, "  \n");
     write_answers(&core.notes);
 
-    assert_eq!(core.shows(), ["task 0 do it\n"]);
+    assert_eq!(core.shows(), ["task do it\n"]);
 }
 
 #[test]
@@ -359,12 +379,12 @@ fn a_question_that_was_taken_out_is_answered_once_it_is_back() {
     core.takes_out(1);
     answered(&core, 0, "The fixed one.");
     write_answers(&core.notes);
-    assert_eq!(core.shows(), ["task 0 later\n"]);
+    assert_eq!(core.shows(), ["task later\n"]);
 
     core.undoes().unwrap();
     write_answers(&core.notes);
 
-    assert_eq!(core.shows()[1], "answer 1 The fixed one.\n");
+    assert_eq!(core.shows()[1], "answer/1 The fixed one.\n");
     assert!(matches!(state(&core, 1), AskingState::Done { .. }));
 }
 
@@ -409,10 +429,7 @@ fn what_was_asked_at_the_code_stands_at_the_end_with_its_place() {
     let task = ask_from_code(&core.notes, &request).unwrap();
 
     assert_eq!(task.noted, Noted::In(BlockNumber(2)));
-    assert_eq!(
-        core.shows(),
-        ["note 0 one\n", "task 0 make now monotonic\n"]
-    );
+    assert_eq!(core.shows(), ["text one\n", "task make now monotonic\n"]);
     let role = core.blocks()[1].role.clone().unwrap();
     let RoleKind::Task(asking) = role.kind else {
         panic!("it is a task");
@@ -425,7 +442,7 @@ fn what_was_asked_at_the_code_stands_at_the_end_with_its_place() {
     assert!(core.undoes().is_err(), "it is no step");
     answered(&core, 0, "Done.");
     write_answers(&core.notes);
-    assert_eq!(core.shows()[2], "answer 1 Done.\n");
+    assert_eq!(core.shows()[2], "answer/2 Done.\n");
 }
 
 #[test]
@@ -435,7 +452,7 @@ fn old_notes_that_no_window_opened_become_blocks_first() {
     let request = at_no_code(sorcerer_ide::tasks::Asked::AnAnswer, "why?");
     ask_from_code(&core.notes, &request).unwrap();
 
-    assert_eq!(core.shows(), ["note 0 one\n", "question 0 why?\n"]);
+    assert_eq!(core.shows(), ["text one\n", "question why?\n"]);
 }
 
 #[test]
@@ -446,11 +463,11 @@ fn what_is_asked_in_the_code_begins_the_notes() {
     let task = ask_from_code(&core.notes, &request).unwrap();
 
     assert_eq!(task.noted, Noted::In(BlockNumber(1)));
-    assert_eq!(core.shows(), ["question 0 why?\n"]);
+    assert_eq!(core.shows(), ["question why?\n"]);
     assert_eq!(core.on_disk(".gitignore").as_deref(), Some("*\n"));
     answered(&core, 0, "It is so.");
     write_answers(&core.notes);
-    assert_eq!(core.shows()[1], "answer 1 It is so.\n");
+    assert_eq!(core.shows()[1], "answer/1 It is so.\n");
 }
 
 #[test]
@@ -461,7 +478,7 @@ fn what_is_asked_at_the_code_is_told_its_place_and_all_that_the_person_has() {
     ask_from_code(&core.notes, &request).unwrap();
 
     let told = told(&core, 0);
-    assert!(told.contains("note:\none\n\nquestion:\nwhy?\n"), "{told}");
+    assert!(told.contains("text:\none\n\nquestion:\nwhy?\n"), "{told}");
     assert!(told.contains("The code buffer, in full:"), "{told}");
     let place = format!("\n\nWhere the task was given:\n- file: {A_PATH}\n- lines: 35-37\n");
     assert!(told.contains(&place), "{told}");

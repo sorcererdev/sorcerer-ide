@@ -8,9 +8,9 @@ use crate::workspace::{FilePath, NodeMark, Rank};
 
 use super::block::{Block, BlockNumber};
 use super::brought::{Brought, Why};
+use super::closing::Shut;
 use super::document::Document;
 use super::document_name::DocumentName;
-use super::folding::Fold;
 use super::role::Role;
 
 /// A document as it is kept. The groups of what was typed are not: an undo ends with the core.
@@ -40,8 +40,8 @@ pub struct KeptBlock {
     pub brought: Option<KeptBrought>,
     /// What it is in a document for work with agents. `None` for a block of the code buffer.
     pub role: Option<Role>,
-    /// Whether what is under it is folded away.
-    pub fold: Fold,
+    /// Whether it is closed to its header.
+    pub shut: Shut,
 }
 
 /// The agent that brought a block, as it is kept: by its name alone, as another run of the core gives the numbers of its
@@ -117,7 +117,7 @@ struct BlockSays<'a> {
     hash_and_rank: Option<(Hash, Rank)>,
     brought: Option<&'a KeptBrought>,
     role: Option<&'a Role>,
-    fold: Fold,
+    shut: Shut,
 }
 
 impl KeptDocument {
@@ -133,12 +133,12 @@ impl KeptDocument {
     /// The document that was kept, each block of it lost until its node is looked for.
     pub fn restored(self) -> Document {
         let blocks: Vec<Block> = self.blocks.into_iter().map(KeptBlock::restored).collect();
-        Document {
+        let restored = Document {
             down_the_files: blocks.iter().map(Block::number).collect(),
-            blocks,
             next_number: self.next_number,
             ..Document::default()
-        }
+        };
+        restored.with_order(blocks)
     }
 
     /// Whether each number names one block, and the next one none yet. Were it not so, a block added later
@@ -175,7 +175,7 @@ impl KeptBlock {
             hash_and_rank: is_saved.then_some((self.mark.hash, self.mark.rank)),
             brought: self.brought.as_ref(),
             role: self.role.as_ref(),
-            fold: self.fold,
+            shut: self.shut,
         }
     }
 
@@ -187,14 +187,14 @@ impl KeptBlock {
             mark: block.mark().clone(),
             brought: block.brought().map(KeptBrought::of),
             role: block.role().cloned(),
-            fold: block.fold(),
+            shut: block.shut(),
         }
     }
 
     fn restored(self) -> Block {
         let block = Block::not_looked_for_yet(self.number, self.file, self.lines, self.mark)
             .with_role(self.role.map(Role::after_a_restart))
-            .with_fold(self.fold);
+            .with_shut(self.shut);
         match self.brought.and_then(KeptBrought::restored) {
             Some(brought) => block.brought_by(brought),
             None => block,

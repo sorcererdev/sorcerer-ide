@@ -15,7 +15,7 @@ pub enum NotesRefusal {
     Tasks(TasksRefusal),
     /// The notes show a part of the code that was to go in, in a block that begins with `first_line`.
     APartIsShown { first_line: String },
-    /// The block is no question and no task, such as a note, which is for the person alone.
+    /// The block is no question and no task, such as a text, which is for the person alone.
     AsksForNothing,
     /// An agent works on the block.
     AtWork { task: u64 },

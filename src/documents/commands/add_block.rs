@@ -4,12 +4,13 @@
 use crate::documents::commands::keep_documents::keep_documents;
 use crate::documents::internals::domain::adding::{BlocksInside, ByteInFile, Placed};
 use crate::documents::internals::domain::block::{BlockNow, BlockNumber};
+use crate::documents::internals::domain::closing::Shut;
 use crate::documents::internals::domain::document::{Document, Place};
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::held_documents::Changed;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
 use crate::documents::main::Documents;
-use crate::documents::queries::document_text::{blocks_now, through};
+use crate::documents::queries::document_text::through;
 use crate::workspace::commands::open_lines::{LinesOpened, open_lines};
 use crate::workspace::commands::open_whole_file::open_whole_file;
 use crate::workspace::main::Workspace;
@@ -45,8 +46,8 @@ pub struct Added {
 /// The `add_block` command: adds the whole lines of a node, its lead included, to a document as
 /// a block with the next number, and gives the block as it is now.
 ///
-/// Where a block shows the lines already, that one is given and nothing changes, but that one which was folded away comes
-/// in sight, and the blocks that opened for it are told of. Where the lines hold blocks of the document, as those of a whole
+/// Where a block shows the lines already, that one is given and nothing changes, but that one which was closed to its
+/// header is opened, and that is told of. Where the lines hold blocks of the document, as those of a whole
 /// file do, the new block takes the place of those. What is only partly inside is in the way,
 /// and the lines are refused as `BlockOverlaps` (see `Document::with_block`). So no text is shown twice, and no add takes a
 /// text away that was shown. A refused block adds nothing.
@@ -115,7 +116,9 @@ fn with_the_lines(
     let followed = followed_to(documents, document, &request.file, last)?;
     let (document, number, was_there) = match placed(&followed, request, inside, &opened, sought)? {
         Placed::New(document, number) => (once_placed(*document, number), number, false),
-        Placed::ShownAlready(number) => (followed.clone().with_in_sight(&[number]), number, true),
+        Placed::ShownAlready(number) => {
+            (followed.clone().with_shut(number, Shut::Open), number, true)
+        }
     };
     let block = document.block(number)?;
     let shown = block.bytes_at(opened.text.version).unwrap_or_default();
@@ -124,34 +127,20 @@ fn with_the_lines(
         block: block.read_in(&opened.text),
         was_there,
     };
-    let (document, others) = others_told_anew(documents, document, &followed, number)?;
-    // A block that was folded away has the one that was over it among the others.
-    if was_there && others.is_empty() {
-        return Ok(Changed {
-            document,
-            tells: Vec::new(),
-            outcome: added,
-        });
-    }
-    let in_full = [vec![added.block.clone()], others].concat();
+    let is_news = !was_there || is_closed(&followed, number);
+    let told = is_news.then(|| document.list_changed(&request.document, vec![added.block.clone()]));
     Ok(Changed {
-        tells: vec![document.list_changed(&request.document, in_full)],
+        tells: told.into_iter().collect(),
         document,
         outcome: added,
     })
 }
 
-/// The blocks beside the `new` one that are in sight in `document` and were folded away in the one `before`: what was over
-/// the new one is open. So is each that was folded over it.
-fn others_told_anew(
-    documents: &Documents,
-    document: Document,
-    before: &Document,
-    new: BlockNumber,
-) -> Result<(Document, Vec<BlockNow>), DocumentsRefusal> {
-    let mut told_anew = document.told_anew_since(&before.as_listed());
-    told_anew.retain(|number| *number != new);
-    blocks_now(documents, document, &told_anew)
+/// Whether `block` was closed to its header before the lines were asked for. Showing what is there already opens
+/// it, so that is told of.
+fn is_closed(document: &Document, block: BlockNumber) -> bool {
+    let block = document.block(block);
+    block.is_ok_and(|block| block.shut() == Shut::Closed)
 }
 
 /// What becomes of `document`, whose blocks have followed the file to the text of `opened`: a block that shows the byte

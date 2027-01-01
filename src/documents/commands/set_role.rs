@@ -20,7 +20,7 @@ pub struct SetRoleRequest {
 }
 
 /// The `set_role` command: gives a block another role, such as the question that an agent has just answered. It changes no
-/// text, and not how deep the block is: a person may have moved it since the caller read the list.
+/// text, and not where the block is: a person may have moved it since the caller read the list.
 ///
 /// It is no step of the history: a state is a fact, and no undo has an agent go on that has ended. What can be undone
 /// and redone stays as it was.
@@ -54,10 +54,7 @@ fn with_the_role(
     let block = held
         .shown_or_away(*number)
         .ok_or(DocumentsRefusal::NoSuchBlock { block: *number })?;
-    let role = Role {
-        kind: kind.clone(),
-        depth: block.role().map_or(0, |role| role.depth),
-    };
+    let role = Role { kind: kind.clone() };
     let has_it_already = block.role() == Some(&role);
     let document = held.clone().with_role(*number, &role);
     if has_it_already || !block.is_shown() {

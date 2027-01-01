@@ -1,7 +1,6 @@
 //! All that the person has in the editor, as it is written for an agent.
 
 use crate::documents::{BlockNow, BlockNumber, BlockState, RoleKind};
-use crate::kernel::nesting::Nesting;
 use crate::workspace::FilePath;
 
 /// The most that an agent is told of it, in bytes.
@@ -28,18 +27,16 @@ impl Seen {
         asked_in: Option<BlockNumber>,
         may_be_told: impl Fn(&FilePath) -> bool,
     ) -> Seen {
-        let given = notes.iter().map(|block| block.role.as_ref());
-        let nesting = Nesting::of(given.map(|role| role.map_or(0, |role| role.depth)));
-        let of_the_notes = notes.iter().enumerate().map(|(index, block)| {
+        let of_the_notes = notes.iter().map(|block| {
             let asked = match asked_in {
                 Some(number) if number == block.number => Asked::Here,
                 _ => Asked::Elsewhere,
             };
-            SeenBlock::of(block, nesting.depth(index), asked)
+            SeenBlock::of(block, notes, asked)
         });
         let of_the_code = code
             .iter()
-            .map(|block| SeenBlock::of(block, 0, Asked::Elsewhere));
+            .map(|block| SeenBlock::of(block, code, Asked::Elsewhere));
         let is_told = |block: &SeenBlock| match &block.place {
             Some(place) => may_be_told(&place.file),
             None => !block.lines.is_empty(),
@@ -50,24 +47,24 @@ impl Seen {
         }
     }
 
-    /// The whole as one text, each block below what it is. Two blanks stand before each line for each step of its depth, and
-    /// the blanks that all lines of some code begin with are left out:
+    /// The whole as one text, the blocks one below the other, each below what it is. The blanks that all lines of some code
+    /// begin with are left out:
     ///
     /// ```text
     /// What the person has in the editor, for context only.
     ///
     /// The notes, in full:
     ///
-    /// note:
+    /// text:
     /// the clock is read twice
     ///
-    ///   code, src/clock.rs, lines 35 to 37:
-    ///   fn now(&self) -> SystemTime {
-    ///       self.time
-    ///   }
+    /// code, src/clock.rs, lines 35 to 37:
+    /// fn now(&self) -> SystemTime {
+    ///     self.time
+    /// }
     ///
-    ///   question, which is the one that you are asked:
-    ///   who calls this?
+    /// question, which is the one that you are asked:
+    /// who calls this?
     ///
     /// The code buffer, in full:
     ///
@@ -104,7 +101,7 @@ impl Seen {
         let places: Vec<String> = self.code.iter().filter_map(SeenBlock::its_place).collect();
         let mut room = Room(MOST_SEEN / 2);
         let fitting = places.iter().take_while(|place| room.takes(place)).count();
-        let left_out = left_out_text(places.len() - fitting, "block");
+        let left_out = left_out_text(places.len() - fitting);
         places.into_iter().take(fitting).chain(left_out).collect()
     }
 
@@ -117,7 +114,7 @@ impl Seen {
             .map_while(|index| Some((index, self.notes[index].fitting(&mut room)?)))
             .collect();
         told.sort_unstable_by_key(|(index, _)| *index);
-        let left_out = left_out_text(self.notes.len() - told.len(), "note");
+        let left_out = left_out_text(self.notes.len() - told.len());
         let told = told.into_iter().map(|(_, text)| text);
         left_out.into_iter().chain(told).collect()
     }
@@ -138,9 +135,9 @@ impl Seen {
 /// A block as it is told.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct SeenBlock {
-    is: &'static str,
+    /// Such as `question`, or `answer to the question above`.
+    is: String,
     asked: Asked,
-    depth: usize,
     /// Where its lines are. `None` for what is no code.
     place: Option<SeenPlace>,
     /// Empty where nobody knows its lines.
@@ -162,15 +159,10 @@ enum Asked {
 }
 
 impl SeenBlock {
-    fn of(block: &BlockNow, depth: usize, asked: Asked) -> SeenBlock {
-        let is = match block.role.as_ref().map(|role| &role.kind) {
-            Some(RoleKind::Note) => "note",
-            Some(RoleKind::Question(_)) => "question",
-            Some(RoleKind::Task(_)) => "task",
-            Some(RoleKind::Answer) => "answer",
-            Some(RoleKind::Code) | None => "code",
-        };
-        let place = (is == "code").then(|| SeenPlace {
+    /// `list` is the one that the block is in.
+    fn of(block: &BlockNow, list: &[BlockNow], asked: Asked) -> SeenBlock {
+        let kind = block.role.as_ref().map(|role| &role.kind);
+        let place = matches!(kind, Some(RoleKind::Code { .. }) | None).then(|| SeenPlace {
             file: block.file.clone(),
             lines: (block.state == BlockState::Shown).then_some(block.lines),
         });
@@ -180,9 +172,8 @@ impl SeenBlock {
             None => text.lines().map(str::to_string).collect(),
         };
         SeenBlock {
-            is,
+            is: what_it_is(kind, list),
             asked,
-            depth,
             place,
             lines,
         }
@@ -191,16 +182,16 @@ impl SeenBlock {
     /// What it is, and its text below that.
     fn in_full(&self) -> String {
         if self.lines.is_empty() {
-            return self.written(&[self.heading()]);
+            return SeenBlock::written(&[self.heading()]);
         }
         let heading = format!("{}:", self.heading());
-        self.written(&[&[heading], self.lines.as_slice()].concat())
+        SeenBlock::written(&[&[heading], self.lines.as_slice()].concat())
     }
 
     /// Where its code is and no text. `None` for what is no code.
     fn its_place(&self) -> Option<String> {
         self.place.as_ref()?;
-        Some(self.written(&[self.heading()]))
+        Some(SeenBlock::written(&[self.heading()]))
     }
 
     /// As much of it as fits into `room`, which is smaller then.
@@ -215,7 +206,7 @@ impl SeenBlock {
     /// Such as `code, src/clock.rs, lines 35 to 37`.
     fn heading(&self) -> String {
         let place = self.place.as_ref().map(SeenPlace::text);
-        let asked = match (self.asked, self.is) {
+        let asked = match (self.asked, self.is.as_str()) {
             (Asked::Elsewhere, _) => "",
             (Asked::Here, "task") => ", which is the one that you are given",
             (Asked::Here, _) => ", which is the one that you are asked",
@@ -223,14 +214,9 @@ impl SeenBlock {
         format!("{}{}{asked}", self.is, place.unwrap_or_default())
     }
 
-    /// The `lines` as deep as the block is.
-    fn written(&self, lines: &[String]) -> String {
-        let blanks = "  ".repeat(self.depth);
-        let written = lines.iter().map(|line| match line.as_str() {
-            "" => "\n".to_string(),
-            line => format!("{blanks}{line}\n"),
-        });
-        written.collect()
+    /// The `lines` as one text, each with its line end.
+    fn written(lines: &[String]) -> String {
+        lines.iter().map(|line| format!("{line}\n")).collect()
     }
 }
 
@@ -252,6 +238,30 @@ impl Room {
         let left = self.0.checked_sub(text.len() + 1);
         self.0 = left.unwrap_or(self.0);
         left.is_some()
+    }
+}
+
+/// What a block of that `kind` is called in `list`, whose exchanges are in one piece: what an answer is of stands above it.
+fn what_it_is(kind: Option<&RoleKind>, list: &[BlockNow]) -> String {
+    let above = |of: &Option<BlockNumber>| {
+        let block = list.iter().find(|block| Some(block.number) == *of)?;
+        match block.role.as_ref()?.kind {
+            RoleKind::Question(_) => Some("question"),
+            RoleKind::Task(_) => Some("task"),
+            RoleKind::Text | RoleKind::Answer { .. } | RoleKind::Code { .. } => None,
+        }
+    };
+    match kind {
+        Some(RoleKind::Text) => "text".to_string(),
+        Some(RoleKind::Question(_)) => "question".to_string(),
+        Some(RoleKind::Task(_)) => "task".to_string(),
+        Some(RoleKind::Answer { of }) => above(of).map_or("answer".to_string(), |asked| {
+            format!("answer to the {asked} above")
+        }),
+        Some(RoleKind::Code { of }) => above(of).map_or("code".to_string(), |asked| {
+            format!("code that the {asked} above changed")
+        }),
+        None => "code".to_string(),
     }
 }
 
@@ -277,12 +287,12 @@ fn together(notes: &str, code: &str) -> String {
     [&[FOR_CONTEXT_ONLY], lists.as_slice()].concat().join("\n")
 }
 
-/// Such as `12 notes are left out`, or `None` where none is.
-fn left_out_text(count: usize, what: &str) -> Option<String> {
+/// Such as `12 blocks are left out`, or `None` where none is.
+fn left_out_text(count: usize) -> Option<String> {
     match count {
         0 => None,
-        1 => Some(format!("1 {what} is left out\n")),
-        many => Some(format!("{many} {what}s are left out\n")),
+        1 => Some("1 block is left out\n".to_string()),
+        many => Some(format!("{many} blocks are left out\n")),
     }
 }
 

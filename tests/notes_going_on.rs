@@ -2,11 +2,11 @@
 
 mod support;
 
-use sorcerer_ide::documents::commands::fold_block::{FoldBlockRequest, fold_block};
+use sorcerer_ide::documents::commands::close_block::{CloseBlockRequest, close_block};
 use sorcerer_ide::documents::commands::move_block::{MoveBlockRequest, move_block};
 use sorcerer_ide::documents::main::TestStore;
-use sorcerer_ide::documents::{AskingState, BlockNumber, Direction, Fold, RoleKind};
-use sorcerer_ide::notes::ToMake::{self, ANote, AQuestion, ATask};
+use sorcerer_ide::documents::{AskingState, BlockNumber, Direction, RoleKind, Shut};
+use sorcerer_ide::notes::ToMake::{self, AQuestion, ATask, AText};
 use sorcerer_ide::notes::commands::ask_from_code::ask_from_code;
 use sorcerer_ide::notes::commands::give_block::give_block;
 use sorcerer_ide::notes::commands::make_here::{MakeHereRequest, make_here};
@@ -21,7 +21,7 @@ const REFUSED: &str = r#"{"type":"result","is_error":true,"errors":["No conversa
 
 const NOTES: &str = "above\n- [?] first?\n";
 
-/// The note `above`, and `first?` with its answer `It is fixed.`, as the blocks 1 to 3. The answer came from program 0.
+/// The text `above`, and `first?` with its answer `It is fixed.`, as the blocks 1 to 3. The answer came from program 0.
 fn with_an_answer() -> BlocksCore {
     let core = BlocksCore::with_old_notes(NOTES);
     core.opens();
@@ -71,11 +71,11 @@ fn asks_on(core: &BlocksCore, at: u64, text: &str) -> u64 {
     made
 }
 
-fn takes_in(core: &BlocksCore, block: u64) {
+fn moves_up(core: &BlocksCore, block: u64) {
     let request = MoveBlockRequest {
         document: notes_document(),
         block: BlockNumber(block),
-        to: Direction::In,
+        to: Direction::Up,
     };
     move_block(core.documents(), &request).unwrap();
 }
@@ -123,7 +123,7 @@ fn assert_begins_anew_with_all_above(core: &BlocksCore, program: usize) {
     assert_eq!(goes_on_from(core, program), None);
     let told = told(core, program);
     assert!(told.contains("You work on one task"), "{told}");
-    assert!(told.contains("note:\nabove\n"), "{told}");
+    assert!(told.contains("text:\nabove\n"), "{told}");
 }
 
 // --- What goes on, and from where ---
@@ -148,15 +148,15 @@ fn made_on_a_question_or_its_answer_it_goes_on_in_a_copy() {
 fn it_is_told_all_notes_as_they_are_now() {
     let core = with_an_answer();
     let made = makes(&core, AQuestion, 3, "and how often?");
-    makes(&core, ANote, 2, "only at the start");
+    makes(&core, AText, 2, "only at the start");
     core.types(1, "what stands ");
 
     gives(&core, made);
 
     let told = told(&core, 1);
-    let notes = "note:\nwhat stands above\n\n\
-                 question:\nfirst?\n\n  answer:\n  It is fixed.\n\n\
-                 note:\nonly at the start\n\n\
+    let notes = "text:\nwhat stands above\n\n\
+                 question:\nfirst?\n\nanswer to the question above:\nIt is fixed.\n\n\
+                 text:\nonly at the start\n\n\
                  question, which is the one that you are asked:\nand how often?\n";
     assert!(told.contains(notes), "{told}");
 }
@@ -255,29 +255,61 @@ fn after_a_restart_it_still_goes_on() {
 }
 
 #[test]
-fn with_the_answer_folded_away_it_goes_on_and_is_told_the_answer() {
+fn with_the_answer_closed_it_goes_on_and_is_told_the_answer() {
     let core = with_an_answer();
-    let request = FoldBlockRequest {
+    let request = CloseBlockRequest {
         document: notes_document(),
-        block: BlockNumber(2),
-        fold: Fold::Folded,
+        block: BlockNumber(3),
+        shut: Shut::Closed,
     };
-    fold_block(core.documents(), &request).unwrap();
+    close_block(core.documents(), &request).unwrap();
 
     asks_on(&core, 2, "second?");
 
     assert_eq!(goes_on_from(&core, 1), own(&core, 0));
-    assert!(told(&core, 1).contains("  answer:\n  It is fixed.\n"));
+    assert!(told(&core, 1).contains("answer to the question above:\nIt is fixed.\n"));
+}
+
+/// Nothing says so but the block itself, wherever it stands.
+#[test]
+fn once_both_were_moved_it_still_goes_on() {
+    let core = with_an_answer();
+    let made = makes(&core, AQuestion, 3, "second?");
+
+    moves_up(&core, 3);
+    moves_up(&core, made);
+    moves_up(&core, made);
+    let first_words: Vec<String> = core.shows();
+    assert_eq!(first_words[0], "question second?");
+    gives(&core, made);
+
+    assert_eq!(goes_on_from(&core, 1), own(&core, 0));
+}
+
+#[test]
+fn where_the_one_it_was_made_on_failed_it_goes_on_from_the_one_before() {
+    let core = with_an_answer();
+    let second = asks_on(&core, 3, "second?");
+    let taken_up = "{\"type\":\"system\",\"subtype\":\"init\"}\n";
+    core.tasks.programs.prints(1, taken_up);
+    core.tasks.programs.ends(1);
+    core.follows();
+    write_answers(&core.notes);
+    assert!(matches!(state(&core, second), AskingState::Failed { .. }));
+
+    asks_on(&core, second, "third?");
+
+    assert_eq!(goes_on_from(&core, 2), own(&core, 0));
 }
 
 // --- What begins anew ---
 
 #[test]
-fn on_a_note_or_from_the_code_it_begins_anew() {
+fn on_a_text_or_from_the_code_it_begins_anew() {
     let core = with_an_answer();
-    let note = makes(&core, ANote, 3, "another thing");
+    let text = makes(&core, AText, 3, "another thing");
 
-    asks_on(&core, note, "why?");
+    asks_on(&core, text, "why?");
     let request = in_now(&core.tasks.core, 44..44, "make now monotonic");
     ask_from_code(&core.notes, &request).unwrap();
 
@@ -286,28 +318,27 @@ fn on_a_note_or_from_the_code_it_begins_anew() {
 }
 
 #[test]
-fn moved_in_under_another_block_it_begins_anew() {
+fn with_the_one_that_it_was_made_on_taken_out_it_begins_anew() {
     let core = with_an_answer();
-    let made = makes(&core, AQuestion, 3, "second?");
-    takes_in(&core, made);
+    let second = asks_on(&core, 3, "second?");
+    is_answered(&core, 1, "Twice.");
+    let third = makes(&core, AQuestion, second, "third?");
+    core.takes_out(second);
 
-    gives(&core, made);
+    gives(&core, third);
 
-    assert_begins_anew_with_all_above(&core, 1);
+    assert_begins_anew_with_all_above(&core, 2);
 }
 
-/// As deep as it stands the question under the first note, which is about another thing.
+/// The exchange `first?` is beside it, and nothing says that the two are of one matter.
 #[test]
-fn it_goes_on_from_nothing_under_another_note() {
+fn on_one_that_is_not_sent_and_begins_anew_it_does_too() {
     let core = with_an_answer();
-    asks_on(&core, 1, "under the first note?");
-    is_answered(&core, 1, "Yes.");
-    let note = makes(&core, ANote, 3, "another thing");
-    let open = makes(&core, AQuestion, note, "not sent");
+    let open = makes(&core, AQuestion, 1, "not sent");
 
     asks_on(&core, open, "why?");
 
-    assert_begins_anew_with_all_above(&core, 2);
+    assert_begins_anew_with_all_above(&core, 1);
 }
 
 #[test]
@@ -356,7 +387,8 @@ fn where_the_conversation_is_gone_the_block_is_given_again_with_all_above() {
     assert_eq!(core.tasks.now().len(), 2, "the refused one is forgotten");
     is_answered(&core, 2, "Twice.");
     assert!(matches!(state(&core, second), AskingState::Done { .. }));
-    assert_eq!(core.shows().last().unwrap(), "answer 1 Twice.\n");
+    let answer = format!("answer/{second} Twice.\n");
+    assert_eq!(core.shows().last(), Some(&answer));
 }
 
 #[test]
@@ -460,7 +492,7 @@ fn one_that_is_given_again_is_told_all_as_it_is_then() {
     write_answers(&core.notes);
 
     let told = told(&core, 2);
-    assert!(told.contains("note:\nwhat stands above\n"), "{told}");
+    assert!(told.contains("text:\nwhat stands above\n"), "{told}");
 }
 
 /// The core ends, and nothing is wrong with the question.

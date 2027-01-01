@@ -8,7 +8,7 @@
 //! | `- [x3] ` | is done                      | `- [?x3] ` | is answered                      |
 //! | `- [!3] ` | failed                       | `- [?!3] ` | failed                           |
 
-use crate::documents::{Asking, AskingState, Begins, PlaceAsked, Role, RoleKind};
+use crate::documents::{Asking, AskingState, Begins, BlockNumber, PlaceAsked, Role, RoleKind};
 use crate::workspace::FilePath;
 
 /// What a line below a marked one begins with when it belongs to that one.
@@ -23,6 +23,8 @@ const AT: &str = "  @ ";
 /// A block that is to be made of a part of the old notes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OldBlock {
+    /// What the other blocks call it. An answer names its question by this.
+    pub called: BlockNumber,
     pub role: Role,
     pub text: String,
 }
@@ -35,29 +37,37 @@ pub struct OldBlock {
 ///   It is `now`.
 /// ```
 ///
-/// is the note `the clock is read twice`, the question `who reads it?`, done and asked at line 35, and one deeper the answer
-/// ``It is `now`.``. Plain lines are one note up to the next mark, without the blank lines at its ends. What was given is open
+/// is the text `the clock is read twice`, the question `who reads it?`, done and asked at line 35, and the answer of that
+/// ``It is `now`.``. Plain lines are one text up to the next mark, without the blank lines at its ends. What was given is open
 /// again, as no agent outlives its core. A line with a mark that is off by a byte is plain text, as it always was.
 ///
 /// No text is lost but the marks, the places and the reasons, which are in the roles then. Each text that is not empty ends
 /// with a line end.
-pub fn blocks_of_old_notes(notes: &str) -> Vec<OldBlock> {
+pub fn blocks_of_old_notes(notes: &str, first_called: BlockNumber) -> Vec<OldBlock> {
     let lines: Vec<&str> = notes.lines().collect();
-    blocks_of(&lines)
+    blocks_of(&lines, first_called)
 }
 
-fn blocks_of(lines: &[&str]) -> Vec<OldBlock> {
-    let mut blocks = Vec::new();
+fn blocks_of(lines: &[&str], first_called: BlockNumber) -> Vec<OldBlock> {
+    let mut blocks: Vec<OldBlock> = Vec::new();
     let mut left = lines;
     while let Some((first, below)) = left.split_first() {
+        let last = blocks.last().map(|block| block.called);
+        let called = last.map_or(first_called, BlockNumber::next);
         let Some((mark, asked)) = Mark::read(first) else {
             let (plain, others) = split_where(left, |line| Mark::read(line).is_some());
-            blocks.extend(note_of(plain));
+            blocks.extend(text_written_in(plain).map(|text| OldBlock {
+                called,
+                role: Role {
+                    kind: RoleKind::Text,
+                },
+                text,
+            }));
             left = others;
             continue;
         };
         let (belongs, others) = split_where(below, |line| !line.starts_with(BELONGS));
-        blocks.extend(asked_and_answered(mark, asked, belongs));
+        blocks.extend(asked_and_answered(mark, asked, belongs, called));
         left = others;
     }
     blocks
@@ -73,21 +83,20 @@ fn split_where<'a, 'b>(
 }
 
 /// `None` for blank lines alone.
-fn note_of(lines: &[&str]) -> Option<OldBlock> {
+fn text_written_in(lines: &[&str]) -> Option<String> {
     let is_written = |line: &&str| !line.trim().is_empty();
     let first = lines.iter().position(is_written)?;
     let last = lines.iter().rposition(is_written)?;
-    Some(OldBlock {
-        role: Role {
-            kind: RoleKind::Note,
-            depth: 0,
-        },
-        text: text_of(&lines[first..=last]),
-    })
+    Some(text_of(&lines[first..=last]))
 }
 
 /// The question or the task, and its answer where it was done and has one.
-fn asked_and_answered(mark: Mark, asked: &str, belongs: &[&str]) -> Vec<OldBlock> {
+fn asked_and_answered(
+    mark: Mark,
+    asked: &str,
+    belongs: &[&str],
+    called: BlockNumber,
+) -> Vec<OldBlock> {
     let (first, place) = without_its_place(asked);
     let (more, answer) = match mark.state {
         MarkState::Done => (Vec::new(), belongs.to_vec()),
@@ -116,16 +125,15 @@ fn asked_and_answered(mark: Mark, asked: &str, belongs: &[&str]) -> Vec<OldBlock
             changed: 0,
             sent: None,
         }),
-        depth: 0,
     };
-    let answered = note_of(&without_the_blanks(&answer)).map(|note| OldBlock {
+    let answered = text_written_in(&without_the_blanks(&answer)).map(|text| OldBlock {
+        called: called.next(),
         role: Role {
-            kind: RoleKind::Answer,
-            depth: 1,
+            kind: RoleKind::Answer { of: Some(called) },
         },
-        text: note.text,
+        text,
     });
-    std::iter::once(OldBlock { role, text })
+    std::iter::once(OldBlock { called, role, text })
         .chain(answered)
         .collect()
 }

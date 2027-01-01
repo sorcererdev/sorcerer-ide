@@ -686,25 +686,25 @@ fn all_blocks_removed_name_the_document() {
 }
 
 #[test]
-fn a_block_that_was_moved_or_folded_is_named() {
+fn a_block_that_was_moved_or_closed_is_named() {
     let document = "notes".to_string();
     let moved = Answer::BlockMoved {
         document: document.clone(),
         block: 2,
     };
-    let is_folded = |folded| Answer::BlockFolded {
+    let is_closed = |closed| Answer::BlockClosed {
         document: document.clone(),
         block: 2,
-        folded,
+        closed,
     };
 
-    let texts = [moved, is_folded(true), is_folded(false)]
+    let texts = [moved, is_closed(true), is_closed(false)]
         .map(|answer| reply_text(&Reply::Ok(answer)).text);
 
     let expected = [
         "moved block 2 of notes",
-        "folded away what is under block 2 of notes",
-        "shown again what is under block 2 of notes",
+        "closed block 2 of notes",
+        "opened block 2 of notes",
     ];
     assert_eq!(texts, expected);
 }

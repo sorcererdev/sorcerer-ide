@@ -1,31 +1,29 @@
 //! The list of the notes as it is read: where a new block goes, and which conversation one goes on from.
 
+use std::iter;
+
 use crate::agents::ConversationId;
 use crate::documents::{
-    Asking, AskingState, Begins, BlockListed, BlockNumber, Place, RoleKind, ShownOrAway,
+    AskingState, Begins, BlockListed, BlockNumber, Place, RoleKind, ShownOrAway,
 };
-use crate::kernel::nesting::Nesting;
 
-/// The blocks that are shown, and how they are nested.
+/// The blocks that are shown, one below the other.
 ///
 /// ```text
-/// 1  note      the clock is read twice
-/// 2    question  who reads it?
-/// 3      answer    It is `now`.
-/// 4  note      the stars
+/// 1  text         the clock is read twice
+/// 2  question     who reads it?
+/// 3  answer of 2  It is `now`.
+/// 4  text         the stars
 /// ```
 ///
-/// Under block 1 are 2 and 3, which are deeper, and 2 and 3 are one exchange.
+/// 2 and 3 are one exchange. All else stands alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NotesList {
-    shown: Vec<BlockListed>,
-    nesting: Nesting,
-}
+pub struct NotesList(Vec<BlockListed>);
 
 /// What a person makes in the notes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToMake {
-    ANote,
+    AText,
     AQuestion,
     ATask,
 }
@@ -35,130 +33,67 @@ impl NotesList {
     pub fn of(blocks: Vec<BlockListed>) -> NotesList {
         let shown = blocks.into_iter();
         let shown = shown.filter(|block| block.is == ShownOrAway::Shown);
-        let shown: Vec<BlockListed> = shown.collect();
-        let given = shown.iter().map(|block| block.role.as_ref());
-        let nesting = Nesting::of(given.map(|role| role.map_or(0, |role| role.depth)));
-        NotesList { shown, nesting }
+        NotesList(shown.collect())
     }
 
     pub fn block(&self, number: BlockNumber) -> Option<&BlockListed> {
-        Some(&self.shown[self.index_of(number)?])
+        self.0.iter().find(|shown| shown.number == number)
     }
 
-    /// Where a new block goes that is made with the cursor in `at`. On a note or on code it goes below all that is under
-    /// that, a question or a task one deeper. On what was asked or answered it goes below the whole exchange, as deep as
-    /// that. With no such block it goes to the end.
-    pub fn place_for(&self, what: ToMake, at: Option<BlockNumber>) -> Place {
-        let Some(at) = at.and_then(|number| self.index_of(number)) else {
-            return Place::Bottom;
-        };
-        let here = &self.shown[at];
-        match (&here.role, what) {
-            (Some(role), _) if is_of_an_exchange(&role.kind) => {
-                Place::Behind(self.head_of_the_exchange(at))
-            }
-            (_, ToMake::ANote) => Place::Behind(here.number),
-            (_, ToMake::AQuestion | ToMake::ATask) => Place::LastUnder(here.number),
-        }
+    /// Where a new block goes that is made, or code that is put in, with the cursor in `at`: right below that, and below the
+    /// whole exchange where it is in one. With no such block it goes to the end.
+    pub fn place_for(&self, at: Option<BlockNumber>) -> Place {
+        let here = at.and_then(|number| self.block(number));
+        here.map_or(Place::Bottom, |block| Place::Behind(block.number))
     }
 
-    /// Where code goes that is put in with the cursor in `at`. On a note, and on what is not sent or failed, it goes below all
-    /// that is under that, one deeper. On code it goes below that and all under it, as deep. On an exchange with an agent it
-    /// goes below the whole of it, as deep as what was asked. With no such block it goes to the end.
-    pub fn place_for_code(&self, at: Option<BlockNumber>) -> Place {
-        let Some(at) = at.and_then(|number| self.index_of(number)) else {
-            return Place::Bottom;
-        };
-        let here = &self.shown[at];
-        match here.role.as_ref().map(|role| &role.kind) {
-            Some(RoleKind::Question(asking) | RoleKind::Task(asking)) if is_to_send(asking) => {
-                Place::LastUnder(here.number)
-            }
-            Some(RoleKind::Question(_) | RoleKind::Task(_) | RoleKind::Answer) => {
-                Place::Behind(self.head_of_the_exchange(at))
-            }
-            Some(RoleKind::Note) => Place::LastUnder(here.number),
-            Some(RoleKind::Code) | None => Place::Behind(here.number),
-        }
-    }
-
-    /// What a question or a task begins with that is made with the cursor in `at`: on what was asked or answered it goes on
-    /// from that.
+    /// What a question or a task begins with that is made with the cursor in `at`: on a question, a task or an answer it goes
+    /// on from that exchange. On a text and on code it begins anew.
     pub fn begins_at(&self, at: Option<BlockNumber>) -> Begins {
         let here = at.and_then(|number| self.block(number));
-        let role = here.and_then(|block| block.role.as_ref());
-        match role {
-            Some(role) if is_of_an_exchange(&role.kind) => Begins::FromAbove,
-            _ => Begins::Anew,
-        }
+        let asked_in = here.and_then(|block| match &block.role.as_ref()?.kind {
+            RoleKind::Question(_) | RoleKind::Task(_) => Some(block.number),
+            RoleKind::Answer { of } => of.filter(|asked| self.block(*asked).is_some()),
+            RoleKind::Text | RoleKind::Code { .. } => None,
+        });
+        asked_in.map_or(Begins::Anew, Begins::From)
     }
 
-    /// The conversation that the block `number` goes on from: of the questions and tasks above it, as deep and under
-    /// the same block, the nearest that is done and has one.
+    /// The conversation that the block `number` goes on from: that of the question or the task that it begins from, and where
+    /// that one never came to its end, that of the one before it.
     ///
     /// ```text
-    /// 1  question  who reads it?   done
-    /// 2    answer    It is `now`.
-    /// 3  question  and how often?  failed
-    /// 4  question  only once?
+    /// 1  question          who reads it?   done
+    /// 2  answer of 1       It is `now`.
+    /// 3  question, from 1  and how often?  failed
+    /// 4  question, from 3  only once?
     /// ```
     ///
-    /// Block 4 goes on from 1, as the agent of 3 never came to its end. `None` for one that begins anew.
+    /// Block 4 goes on from 1. `None` for one that begins anew, and where one on the way is not there any more.
     pub fn goes_on_from(&self, number: BlockNumber) -> Option<&ConversationId> {
-        let at = self.index_of(number)?;
-        if begins_with(&self.shown[at]) == Begins::Anew {
-            return None;
-        }
-        let first_beside = self.nesting.above(at).map_or(0, |under| under + 1);
-        let depth = self.nesting.depth(at);
-        let beside = (first_beside..at).filter(|other| self.nesting.depth(*other) == depth);
-        let mut nearest_first = beside.rev().map(|index| &self.shown[index]);
-        nearest_first.find_map(conversation_of)
+        let earlier = |block: &&BlockListed| self.block(begins_from(block)?);
+        let asked_before = iter::successors(self.block(number), earlier).skip(1);
+        // A store that was written by hand can have two that begin from each other.
+        let mut asked_before = asked_before.take(self.0.len());
+        asked_before.find_map(conversation_of)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &BlockListed> {
-        self.shown.iter()
-    }
-
-    fn index_of(&self, number: BlockNumber) -> Option<usize> {
-        self.shown.iter().position(|shown| shown.number == number)
-    }
-
-    /// What the block at `index` was asked in, or is itself. An answer belongs to the block that it is under.
-    fn head_of_the_exchange(&self, index: usize) -> BlockNumber {
-        let role = self.shown[index].role.as_ref();
-        let is_an_answer = role.is_some_and(|role| matches!(role.kind, RoleKind::Answer));
-        let asked_in = self.nesting.above(index).filter(|_| is_an_answer);
-        self.shown[asked_in.unwrap_or(index)].number
+        self.0.iter()
     }
 }
 
-fn is_of_an_exchange(kind: &RoleKind) -> bool {
-    matches!(
-        kind,
-        RoleKind::Question(_) | RoleKind::Task(_) | RoleKind::Answer
-    )
-}
-
-/// Whether a person can still send it, or send it again.
-fn is_to_send(asking: &Asking) -> bool {
-    matches!(asking.state, AskingState::Open | AskingState::Failed { .. })
-}
-
-/// What a question or a task begins with. Any other block asks for nothing, so it goes on from nothing.
-fn begins_with(block: &BlockListed) -> Begins {
-    match block.role.as_ref().map(|role| &role.kind) {
-        Some(RoleKind::Question(asking) | RoleKind::Task(asking)) => asking.begins,
-        _ => Begins::Anew,
+/// The question or the task that this one goes on from. Any other block asks for nothing, so it goes on from nothing.
+fn begins_from(block: &BlockListed) -> Option<BlockNumber> {
+    match block.role.as_ref()?.kind.asking()?.begins {
+        Begins::Anew => None,
+        Begins::From(number) => Some(number),
     }
 }
 
 /// The conversation of a question or a task that is done. What failed or was stopped has none to go on from.
 fn conversation_of(block: &BlockListed) -> Option<&ConversationId> {
-    let (RoleKind::Question(asking) | RoleKind::Task(asking)) = &block.role.as_ref()?.kind else {
-        return None;
-    };
-    match &asking.state {
+    match &block.role.as_ref()?.kind.asking()?.state {
         AskingState::Done { conversation, .. } => conversation.as_ref(),
         _ => None,
     }

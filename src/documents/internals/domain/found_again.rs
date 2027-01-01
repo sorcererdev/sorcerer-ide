@@ -322,14 +322,11 @@ impl Document {
         name: &DocumentName,
         blocks: Vec<BlockNow>,
     ) -> DocumentEvent {
-        let order = self.order();
-        let in_sight = blocks.into_iter();
-        let in_sight = in_sight.filter(|block| order.contains(&block.number));
         DocumentEvent::BlocksChanged {
             document: name.clone(),
             list: ListNumber::default(),
-            blocks: in_sight.collect(),
-            order,
+            blocks,
+            order: self.order(),
             by: by.map(str::to_string),
         }
     }

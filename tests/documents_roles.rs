@@ -9,20 +9,18 @@ use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, Added};
 use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use sorcerer_ide::documents::commands::set_role::{SetRoleRequest, set_role};
 use sorcerer_ide::documents::{
-    Asking, AskingState, Begins, BlockNow, BlockNumber, BlockState, BlocksInside, DocumentEvent,
+    Asking, AskingState, BlockNow, BlockNumber, BlockState, BlocksInside, DocumentEvent,
     DocumentName, DocumentsRefusal, Place, PlaceAsked, Role, RoleKind,
 };
 use support::document_core::{Core, FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, file};
+use support::flat_core;
 use support::{A_PATH, VERSION_A, told};
 
 const NOTE: &str = "note.txt";
 const QUESTION: &str = "question.txt";
 
 fn a_note() -> Role {
-    Role {
-        kind: RoleKind::Note,
-        depth: 0,
-    }
+    flat_core::role_of("text")
 }
 
 /// A question below a note, which was asked at `now` of version A.
@@ -33,21 +31,15 @@ fn a_question(state: AskingState) -> Role {
     };
     Role {
         kind: RoleKind::Question(Asking {
-            state,
             place: Some(place),
-            begins: Begins::Anew,
-            changed: 0,
-            sent: None,
+            ..flat_core::asking(state)
         }),
-        depth: 1,
     }
 }
 
+/// Code that a task changed, which is long gone.
 fn code_below() -> Role {
-    Role {
-        kind: RoleKind::Code,
-        depth: 1,
-    }
+    flat_core::role_of("code/9")
 }
 
 fn at(seconds: u64) -> SystemTime {
@@ -299,19 +291,11 @@ fn a_note_becomes_a_question_and_then_is_done() {
     let core = with_a_note_and_a_question();
 
     for role in each_state().map(a_question) {
-        set(
-            &core,
-            1,
-            Role {
-                depth: 7,
-                ..role.clone()
-            },
-        );
+        set(&core, 1, role.clone());
         set(&core, 2, role.clone());
 
-        // How deep they are is of their place, and no caller of this knows it.
-        assert_eq!(role_of(&core, 2), Some(role.clone()));
-        assert_eq!(role_of(&core, 1), Some(Role { depth: 0, ..role }));
+        assert_eq!(role_of(&core, 1), Some(role.clone()));
+        assert_eq!(role_of(&core, 2), Some(role));
     }
 }
 

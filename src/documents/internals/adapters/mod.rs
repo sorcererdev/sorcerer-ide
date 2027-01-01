@@ -5,4 +5,5 @@
 pub mod in_memory_document_store;
 pub mod json_document_store;
 pub mod json_role;
+pub mod old_depths;
 // spellbook:end files-of-a-folder

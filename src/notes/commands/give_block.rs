@@ -26,7 +26,7 @@ use crate::workspace::{Author, FilePath};
 /// 3. Have the block say that an agent is at work, and since when. Its end is written there.
 /// 4. Save the block. No text is changed.
 ///
-/// One that was made on an exchange (`Begins::FromAbove`) goes on from the conversation of what was asked above it, and is
+/// One that was made on an exchange (`Begins::From`) goes on from the conversation of what was asked there, and is
 /// told what the person has in the editor all the same, as it is now. Where there is none yet, as an agent is at work on
 /// that, nobody waits: it begins anew.
 ///
@@ -77,7 +77,7 @@ impl Given {
         let (asked, asking) = match role.kind {
             RoleKind::Question(asking) => (Asked::AnAnswer, asking),
             RoleKind::Task(asking) => (Asked::AChange, asking),
-            RoleKind::Note | RoleKind::Answer | RoleKind::Code => {
+            RoleKind::Text | RoleKind::Answer { .. } | RoleKind::Code { .. } => {
                 return Err(NotesRefusal::AsksForNothing);
             }
         };

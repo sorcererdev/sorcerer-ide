@@ -7,19 +7,15 @@ use crate::agents::ConversationId;
 
 use crate::workspace::FilePath;
 
-/// What a block is, and how deep it is below others. A block of the code buffer has no role.
+use super::block::BlockNumber;
+
+/// What a block is, and which block it belongs to. A block of the code buffer has no role.
 ///
-/// None of it is in a text: a key or the core sets it. The question `what draws the stars?`, asked below a note, is a
-/// `Question` at depth 1, and its answer is an `Answer` at depth 2.
+/// None of it is in a text: a key or the core sets it. The question `what draws the stars?`, asked in block 2, is a
+/// `Question`, and what the agent said is an `Answer` of block 2.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Role {
     pub kind: RoleKind,
-    /// 0 for a block that is below none. What is under a block is the run of blocks after it that are deeper: no block
-    /// names the one that it is under.
-    ///
-    /// It is kept as it was given, also where the block above is taken out. Whoever reads the list takes a block for at most
-    /// one deeper than the one above it. So a block that goes and comes back changes no other.
-    pub depth: usize,
 }
 
 impl Role {
@@ -29,9 +25,32 @@ impl Role {
         let kind = match self.kind {
             RoleKind::Question(asking) => RoleKind::Question(asking.after_a_restart()),
             RoleKind::Task(asking) => RoleKind::Task(asking.after_a_restart()),
-            kind @ (RoleKind::Note | RoleKind::Answer | RoleKind::Code) => kind,
+            kind @ (RoleKind::Text | RoleKind::Answer { .. } | RoleKind::Code { .. }) => kind,
         };
-        Role { kind, ..self }
+        Role { kind }
+    }
+
+    /// The role with each block that it names under the number that `now` gives for it. One that has none is named no more.
+    pub fn naming(self, now: impl Fn(BlockNumber) -> Option<BlockNumber>) -> Role {
+        let asking_now = |asking: Asking| Asking {
+            begins: match asking.begins {
+                Begins::Anew => Begins::Anew,
+                Begins::From(number) => now(number).map_or(Begins::Anew, Begins::From),
+            },
+            ..asking
+        };
+        let kind = match self.kind {
+            RoleKind::Text => RoleKind::Text,
+            RoleKind::Question(asking) => RoleKind::Question(asking_now(asking)),
+            RoleKind::Task(asking) => RoleKind::Task(asking_now(asking)),
+            RoleKind::Answer { of } => RoleKind::Answer {
+                of: of.and_then(now),
+            },
+            RoleKind::Code { of } => RoleKind::Code {
+                of: of.and_then(now),
+            },
+        };
+        Role { kind }
     }
 }
 
@@ -39,15 +58,16 @@ impl Role {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RoleKind {
     /// Text of the person.
-    Note,
+    Text,
     /// What is to be answered in words.
     Question(Asking),
     /// What is to be done to the code.
     Task(Asking),
-    /// What an agent said.
-    Answer,
-    /// Lines of the repository's code.
-    Code,
+    /// What an agent said, to the question or the task `of`. That is `None` where it is long gone.
+    Answer { of: Option<BlockNumber> },
+    /// Lines of the repository's code. With `of` they are what the agent of that task changed. `None` is code that a person
+    /// put there.
+    Code { of: Option<BlockNumber> },
 }
 
 impl RoleKind {
@@ -62,8 +82,8 @@ impl RoleKind {
                 AskingState::AtWork { .. } | AskingState::Done { .. } => true,
                 AskingState::Open | AskingState::Failed { .. } => false,
             },
-            RoleKind::Answer => true,
-            RoleKind::Note | RoleKind::Code => false,
+            RoleKind::Answer { .. } => true,
+            RoleKind::Text | RoleKind::Code { .. } => false,
         }
     }
 
@@ -71,7 +91,15 @@ impl RoleKind {
     pub fn asking(&self) -> Option<&Asking> {
         match self {
             RoleKind::Question(asking) | RoleKind::Task(asking) => Some(asking),
-            RoleKind::Note | RoleKind::Answer | RoleKind::Code => None,
+            RoleKind::Text | RoleKind::Answer { .. } | RoleKind::Code { .. } => None,
+        }
+    }
+
+    /// The question or the task that an answer, or code that an agent changed, belongs to.
+    pub fn of(&self) -> Option<BlockNumber> {
+        match self {
+            RoleKind::Answer { of } | RoleKind::Code { of } => *of,
+            RoleKind::Text | RoleKind::Question(_) | RoleKind::Task(_) => None,
         }
     }
 }
@@ -105,9 +133,9 @@ pub enum Begins {
     /// With nothing that was said before.
     #[default]
     Anew,
-    /// With the conversation of what was asked above it. Which block that is, the order of the list says: no block names
-    /// another, so a move or a block that goes leaves none that is wrong.
-    FromAbove,
+    /// With the conversation of this question or task. A move changes nothing of it. Where that one is not done, it is what
+    /// that one goes on from. Nobody is shown it, and no agent is told of it.
+    From(BlockNumber),
 }
 
 impl Asking {
