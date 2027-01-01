@@ -18,7 +18,7 @@ use crate::frame::{Row, Run};
 use crate::input::Colored;
 use crate::local_time::LocalTime;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
-use crate::role_header::role_text;
+use crate::role_header::{is_at_work, role_text};
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
 use crate::selections::position::Position;
@@ -510,9 +510,11 @@ impl BlockLayout {
         let inset = " ".repeat(inset_of(self.depth, columns));
         let text = format!("{inset}{}", self.header);
         let brought = block.brought.as_deref();
+        let has_a_star = block.role.as_deref().is_some_and(is_at_work);
         Row::Header {
             brought: brought.and_then(|brought| brought_beside(&text, brought, columns)),
             text,
+            star: has_a_star.then_some(inset.len()),
             has_the_cursor,
         }
     }

@@ -245,6 +245,7 @@ impl ReviewPanel {
         let cursor = at.saturating_sub(first);
         Panel {
             title: self.title(),
+            title_star: None,
             cursor: (cursor < rows.len()).then_some(cursor),
             rows,
         }
@@ -291,6 +292,7 @@ impl ReviewPanel {
             Some(LineBelow::OfATask(text)) => PanelRow {
                 text: format!("        {text}"),
                 is: PanelRowIs::OfATask,
+                star: None,
             },
         }
     }
@@ -865,11 +867,16 @@ impl Entry {
             EntryIs::Header { agents, about, .. } => PanelRow {
                 text: format!("{mark} {agents}{about}"),
                 is: PanelRowIs::Header,
+                star: None,
             },
-            EntryIs::Task { task, .. } => PanelRow {
-                text: format!("{mark} {}", task.text()),
-                is: PanelRowIs::Header,
-            },
+            EntryIs::Task { task, .. } => {
+                let before = format!("{mark} ");
+                PanelRow {
+                    text: format!("{before}{}", task.text()),
+                    is: PanelRowIs::Header,
+                    star: task.is_at_work().then_some(before.len()),
+                }
+            }
             EntryIs::Change {
                 row,
                 columns,
@@ -885,6 +892,7 @@ impl Entry {
                 PanelRow {
                     text: format!("    {mark} {columns}"),
                     is,
+                    star: None,
                 }
             }
         }
@@ -911,6 +919,7 @@ impl LineOfTheCode<'_> {
                 '-' => PanelRowIs::OldLine,
                 _ => PanelRowIs::NewLine,
             },
+            star: None,
         }
     }
 }

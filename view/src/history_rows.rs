@@ -135,6 +135,7 @@ fn row_of_a_line(line: &WireVersionLine) -> PanelRow {
             .trim_end()
             .to_string(),
         is,
+        star: None,
     }
 }
 
@@ -143,5 +144,6 @@ pub(crate) fn row_that_says(text: &str) -> PanelRow {
     PanelRow {
         text: format!("      {text}"),
         is: PanelRowIs::SameLine,
+        star: None,
     }
 }

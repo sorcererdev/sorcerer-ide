@@ -466,6 +466,7 @@ impl HistoryPanel {
         let has_one = cursor < rows.len() && !self.rows().is_empty();
         Panel {
             title: cut_to(&self.title(), columns),
+            title_star: None,
             cursor: has_one.then_some(cursor),
             rows,
         }
@@ -493,6 +494,7 @@ impl HistoryPanel {
                 PanelRow {
                     text: format!("  {arrow} {}", self.rows()[*row].text),
                     is: PanelRowIs::Change,
+                    star: None,
                 }
             }
         }
@@ -558,6 +560,7 @@ impl VersionsRead {
             now: history.now.as_ref().map(|now| PanelRow {
                 text: format!("    {}", now_text(now)),
                 is: PanelRowIs::Header,
+                star: None,
             }),
             rows: rows_of(history, local_time),
             more: history.more,

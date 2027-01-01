@@ -38,6 +38,7 @@ pub mod role_header;
 pub mod scroll;
 pub mod searching;
 pub mod shown_document;
+pub mod star;
 pub mod start_page;
 pub mod task_header;
 pub mod tasks;

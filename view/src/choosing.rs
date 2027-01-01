@@ -154,6 +154,7 @@ impl Choosing {
                     is: ChoiceIs::for_a_row(place, Some(self.chosen)),
                     marks: Vec::new(),
                     stands_back: false,
+                    star: None,
                 })
                 .collect(),
         }

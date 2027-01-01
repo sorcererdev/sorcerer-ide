@@ -34,5 +34,5 @@ pub const AT_REST: Pixels = px(0.25);
 /// already, and one that comes late makes no leap.
 pub const LONGEST_STEP: Duration = Duration::from_micros(33_333);
 
-/// How long the stars of the start page stay as they are, before two of them change.
+/// How long the stars stay as they are, before they turn from bright to faint or back. Of those of the start page two change.
 pub const STAR_STEP: Duration = Duration::from_millis(700);

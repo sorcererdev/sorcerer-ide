@@ -13,7 +13,7 @@ use sorcerer_ide_view::frame::{
 
 use crate::moving::CursorIsOn;
 use crate::shaped_rows::LINE_HEIGHT;
-use crate::start_page::color_of;
+use crate::start_page::{color_of, color_of_a_star};
 use crate::theme::{CodeStyle, Palette};
 
 /// Which rows of the window hold what, counted from 0 at the top.
@@ -104,7 +104,8 @@ pub(crate) fn placed_rows(frame: &Frame, palette: &Palette, places: &Places) -> 
     let listed = frame.keys.as_deref().unwrap_or_default();
     let keys = key_rows(listed, places.keys.len(), palette);
     let to_add_from = frame.choices.as_ref().map_or(&[][..], |list| &list.rows);
-    let choices = choice_rows(to_add_from, places.choices.len(), palette);
+    let of_a_star = color_of_a_star(frame.stars_are, palette);
+    let choices = choice_rows(to_add_from, places.choices.len(), palette, of_a_star);
     let text = places.text.clone().zip(text);
     let start_page = places.start_page.clone().zip(start_page);
     let keys = places.keys.clone().zip(keys);
@@ -132,23 +133,25 @@ fn rows_of_the_start_page(frame: &Frame, palette: &Palette) -> Vec<Vec<PaintedRu
 
 /// The rows of the document, or those of the panel that is open over it, its title first.
 fn rows_of_the_text(frame: &Frame, palette: &Palette) -> Vec<Vec<PaintedRun>> {
+    let of_a_star = color_of_a_star(frame.stars_are, palette);
     match &frame.panel {
         Some(panel) => {
-            let title = vec![run(&panel.title, palette.header)];
-            let rows = panel.rows.iter().map(|row| vec![panel_run(row, palette)]);
+            let title = runs_with_a_star(&panel.title, palette.header, panel.title_star, of_a_star);
+            let rows = panel.rows.iter();
+            let rows = rows.map(|row| panel_runs(row, palette, of_a_star));
             iter::once(title).chain(rows).collect()
         }
         None => frame
             .rows
             .iter()
-            .map(|row| text_row(row, palette))
+            .map(|row| text_row(row, palette, of_a_star))
             .collect(),
     }
 }
 
 /// What is there now is plain. What is not there any more, a line taken out or a change that is out of date, has the
 /// color of the status row.
-fn panel_run(row: &PanelRow, palette: &Palette) -> PaintedRun {
+fn panel_runs(row: &PanelRow, palette: &Palette, of_a_star: Hsla) -> Vec<PaintedRun> {
     let color = match row.is {
         PanelRowIs::Header => palette.header,
         PanelRowIs::Change | PanelRowIs::NewLine | PanelRowIs::SameLine | PanelRowIs::OfATask => {
@@ -156,13 +159,21 @@ fn panel_run(row: &PanelRow, palette: &Palette) -> PaintedRun {
         }
         PanelRowIs::ChangedSince | PanelRowIs::OldLine => palette.status,
     };
-    run(&row.text, color)
+    runs_with_a_star(&row.text, color, row.star, of_a_star)
 }
 
-fn text_row(row: &Row, palette: &Palette) -> Vec<PaintedRun> {
+fn text_row(row: &Row, palette: &Palette, of_a_star: Hsla) -> Vec<PaintedRun> {
     match row {
         Row::Gap => Vec::new(),
-        Row::Header { text, brought, .. } => header_runs(text, brought.as_deref(), palette),
+        Row::Header {
+            text,
+            brought,
+            star,
+            ..
+        } => {
+            let text = runs_with_a_star(text, palette.header, *star, of_a_star);
+            header_runs(text, brought.as_deref(), palette)
+        }
         Row::Line { runs, .. } => runs
             .iter()
             .map(|shown| code_run(&shown.text, palette.style(shown.color)))
@@ -173,11 +184,9 @@ fn text_row(row: &Row, palette: &Palette) -> Vec<PaintedRun> {
 /// The header's `text`, and two blanks behind it which agent `brought` the block and why. Both have the one color that is
 /// easy to read on the band.
 /// The view has cut that to the columns that are left.
-fn header_runs(text: &str, brought: Option<&str>, palette: &Palette) -> Vec<PaintedRun> {
+fn header_runs(text: Vec<PaintedRun>, brought: Option<&str>, palette: &Palette) -> Vec<PaintedRun> {
     let brought = brought.map(|brought| run(&format!("  {brought}"), palette.header));
-    iter::once(run(text, palette.header))
-        .chain(brought)
-        .collect()
+    text.into_iter().chain(brought).collect()
 }
 
 /// The rows of the tree beside the text, those that there is room for above an open list. There are none while it is
@@ -259,7 +268,12 @@ fn aligned(keys: &[KeyHint], palette: &Palette) -> Vec<Vec<PaintedRun>> {
 /// painted end at the chosen one or later, so that it is always seen: of 10 rows with the sixth chosen, 4 rows
 /// hold the third to the sixth. With none chosen they are the first. The row below them that says something of the whole
 /// list is painted always: with it, 4 rows hold the fourth to the sixth.
-fn choice_rows(choices: &[Choice], rows: usize, palette: &Palette) -> Vec<Vec<PaintedRun>> {
+fn choice_rows(
+    choices: &[Choice],
+    rows: usize,
+    palette: &Palette,
+    of_a_star: Hsla,
+) -> Vec<Vec<PaintedRun>> {
     let is_said = |choice: &Choice| choice.is == ChoiceIs::NotToBeChosen;
     let first_said = choices.iter().position(is_said).unwrap_or(choices.len());
     let (to_choose, said) = choices.split_at(first_said);
@@ -272,14 +286,14 @@ fn choice_rows(choices: &[Choice], rows: usize, palette: &Palette) -> Vec<Vec<Pa
     shown
         .chain(said)
         .take(rows)
-        .map(|choice| choice_runs(choice, palette))
+        .map(|choice| choice_runs(choice, palette, of_a_star))
         .collect()
 }
 
 /// `> src/main.rs` for the chosen row, in the color of a key's name, and two spaces before any other: plain,
 /// or in the status row's color when it is not to be chosen or stands back. The letters that were typed are on the color of
 /// a match.
-fn choice_runs(choice: &Choice, palette: &Palette) -> Vec<PaintedRun> {
+fn choice_runs(choice: &Choice, palette: &Palette, of_a_star: Hsla) -> Vec<PaintedRun> {
     let (before, color) = match choice.is {
         ChoiceIs::Chosen => ("> ", palette.key_name),
         ChoiceIs::ToChoose if choice.stands_back => ("  ", palette.status),
@@ -287,6 +301,12 @@ fn choice_runs(choice: &Choice, palette: &Palette) -> Vec<PaintedRun> {
         ChoiceIs::NotToBeChosen => ("  ", palette.status),
     };
     let mut runs = vec![run(before, color)];
+    // Only a row that says something has a star, and nothing was typed for that.
+    if choice.star.is_some() {
+        let said = runs_with_a_star(&choice.text, color, choice.star, of_a_star);
+        runs.extend(said);
+        return runs;
+    }
     let mut painted = 0;
     for mark in &choice.marks {
         runs.push(run(&choice.text[painted..mark.start], color));
@@ -314,7 +334,12 @@ fn status_row(frame: &Frame, palette: &Palette) -> Vec<PaintedRun> {
             let before = choices.map_or(frame.prompt_mark, |choices| choices.label.as_str());
             vec![run(&format!("{before}{line}"), palette.code.plain.letters)]
         }
-        None => vec![run(&frame.status, palette.status)],
+        None => runs_with_a_star(
+            &frame.status,
+            palette.status,
+            frame.status_star,
+            color_of_a_star(frame.stars_are, palette),
+        ),
     }
 }
 
@@ -325,4 +350,21 @@ fn run(text: &str, color: Hsla) -> PaintedRun {
         color,
         behind: None,
     }
+}
+
+/// `text` in `color`, but for the star that stands at the byte `star` of it, which has the color `of_a_star`.
+fn runs_with_a_star(
+    text: &str,
+    color: Hsla,
+    star: Option<usize>,
+    of_a_star: Hsla,
+) -> Vec<PaintedRun> {
+    let Some((before, from_the_star)) = star.and_then(|star| text.split_at_checked(star)) else {
+        return vec![run(text, color)];
+    };
+    let behind_it = from_the_star.chars().next().map_or(0, char::len_utf8);
+    let (star, behind) = from_the_star.split_at(behind_it);
+    let runs = [(before, color), (star, of_a_star), (behind, color)];
+    let has_letters = runs.into_iter().filter(|(text, _)| !text.is_empty());
+    has_letters.map(|(text, color)| run(text, color)).collect()
 }

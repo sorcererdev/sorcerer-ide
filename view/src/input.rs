@@ -40,8 +40,8 @@ pub enum Input {
     /// The window has become the active one, as when a person comes back to it from another program. The
     /// core then looks at the disk. It is no key: nothing that has begun ends.
     BecameActive,
-    /// The stars of the start page are to go one step on, as the window has it at a steady pace. It is no key: nothing
-    /// that has begun ends. While that page does not show it changes nothing.
+    /// All the stars are to go one step on, as the window has it at a steady pace. It is no key: nothing
+    /// that has begun ends. Where no star is in sight it changes nothing that is seen.
     StarsMoveOn,
     /// The core has closed the connection. Nothing that was asked for on it is answered any more.
     LinkClosed,

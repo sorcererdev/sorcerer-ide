@@ -2,6 +2,7 @@
 //! How the start page of an empty document is painted: in which colors, and how far from the left.
 
 use gpui::{Hsla, Pixels, px};
+use sorcerer_ide_view::star::Star;
 use sorcerer_ide_view::start_page::{StartPage, StartPart};
 
 use crate::shaped_rows::MARGIN;
@@ -10,10 +11,19 @@ use crate::theme::Palette;
 /// The color of `part`. A bright star has that of a key's name, and a faint one stands back as the status row does.
 pub(crate) fn color_of(part: StartPart, palette: &Palette) -> Hsla {
     match part {
-        StartPart::BrightStar | StartPart::Key => palette.key_name,
-        StartPart::FaintStar => palette.status,
+        StartPart::BrightStar => color_of_a_star(Star::Bright, palette),
+        StartPart::FaintStar => color_of_a_star(Star::Faint, palette),
+        StartPart::Key => palette.key_name,
         StartPart::Drawing => palette.header,
         StartPart::Greeting | StartPart::Name => palette.code.plain.letters,
+    }
+}
+
+/// The color of every star, on the start page and anywhere else.
+pub(crate) fn color_of_a_star(star: Star, palette: &Palette) -> Hsla {
+    match star {
+        Star::Bright => palette.key_name,
+        Star::Faint => palette.status,
     }
 }
 

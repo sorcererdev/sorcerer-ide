@@ -138,6 +138,7 @@ fn a_window_started_on_a_file_that_has_a_block_adds_nothing_and_goes_to_it() {
     let frame = view.frame();
     let top = Row::Header {
         text: format!("{A_PATH}  lines 35-37"),
+        star: None,
         brought: None,
         has_the_cursor: true,
     };

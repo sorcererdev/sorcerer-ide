@@ -7,6 +7,7 @@ use crate::columns::{cut_at_the_end, cut_in_the_middle};
 use crate::local_time::LocalTime;
 use crate::question::lines_text;
 use crate::selections::row_starts::Room;
+use crate::star::STAR;
 use crate::tasks::given_for;
 
 /// The most columns of the title and of the words in a header. A window of the size it opens with has about 120
@@ -86,12 +87,28 @@ impl TaskHeader {
         format!("task {}", self.number)
     }
 
+    /// It begins with the star while an agent is at work on the task, also once it is to stop.
     pub(crate) fn text(&self) -> String {
+        let star = if self.is_at_work() {
+            format!("{STAR} ")
+        } else {
+            String::new()
+        };
         let stops = match self.state {
             State::AtWork => S_STOPS_IT,
             State::Stopping | State::Over | State::Forgotten => "",
         };
-        format!("{}  {}  {}{stops}", self.name(), self.title, self.says)
+        format!(
+            "{star}{}  {}  {}{stops}",
+            self.name(),
+            self.title,
+            self.says
+        )
+    }
+
+    /// Whether its program has not ended.
+    pub(crate) fn is_at_work(&self) -> bool {
+        matches!(self.state, State::AtWork | State::Stopping)
     }
 
     pub(crate) fn below(&self) -> &[String] {

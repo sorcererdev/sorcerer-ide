@@ -3,6 +3,7 @@
 use sorcerer_ide::protocol::messages::{WirePlaceAsked, WireRole};
 
 use crate::local_time::LocalTime;
+use crate::star::STAR;
 
 /// The header of a block with `role`, which stands in place of its file and lines:
 ///
@@ -31,13 +32,18 @@ pub(crate) fn role_text(role: &WireRole, time: LocalTime) -> String {
     parts.into_iter().flatten().collect::<Vec<_>>().join("  ")
 }
 
+/// Whether an agent is at work on a block with `role`. Its header begins with the star then.
+pub(crate) fn is_at_work(role: &WireRole) -> bool {
+    role.state.as_deref() == Some("at_work")
+}
+
 fn sign_of(kind: &str, state: Option<&str>) -> Option<&'static str> {
     Some(match (kind, state?) {
         ("question", "open") => "○",
         ("question", "done") => "●",
         ("task", "open") => "□",
         ("task", "done") => "■",
-        (_, "at_work") => "✦",
+        (_, "at_work") => STAR,
         (_, "failed") => "✗",
         _ => return None,
     })

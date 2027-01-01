@@ -34,13 +34,13 @@ use crate::opening::{Awaited, Opening, ToShow};
 use crate::pointed::Pointed;
 use crate::prompt::Prompt;
 use crate::register::Register;
-use crate::review_rows::count_text;
 use crate::searching::Search;
 use crate::selections::position::Position;
 use crate::selections::selection::{Covered, Selection};
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::text::DocumentText;
 use crate::shown_document::ShownDocument;
+use crate::star::{STAR, Star};
 use crate::start_page::StartKey;
 use crate::tasks::Tasks;
 use crate::tree::Tree;
@@ -50,6 +50,9 @@ use crate::view::starting::start_keys;
 
 /// Shown when nobody can say whether what was typed last has arrived.
 const LOOK_AT_WHAT_WAS_TYPED: &str = "Look at the last thing you typed";
+
+/// The blanks between two things that the status row says.
+const APART: &str = "  ";
 
 /// The view of one document: the document as the window shows it, the status row, the selections,
 /// the exchange that opens it, and the mapping its keys are looked up in.
@@ -109,7 +112,7 @@ pub struct View {
     listed_lines: Option<Choices>,
     /// The lines of the start page's keys. They follow from the mapping, which is the same one from the start.
     pub(super) start_keys: Vec<StartKey>,
-    /// How often the stars of the start page have moved on.
+    /// How often the stars have moved on.
     pub(super) star_step: u32,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pub(super) pointed: Option<Pointed>,
@@ -146,6 +149,12 @@ pub(super) enum LastTyped {
     HasAnAnswer,
     /// The connection closed before the core had said so, or before it was asked at all.
     IsInDoubt,
+}
+
+/// What the status row says, and the byte of it where the star of the tasks at work stands.
+struct StatusText {
+    text: String,
+    star: Option<usize>,
 }
 
 impl View {
@@ -546,6 +555,7 @@ impl View {
                 rows: Vec::new(),
                 cursor: None,
                 status: self.status().into_owned(),
+                status_star: None,
                 panel: Some(panel),
                 ..self.frame_of_the_document()
             },
@@ -555,13 +565,16 @@ impl View {
 
     fn frame_of_the_document(&self) -> Frame {
         let prompt = self.keys.prompt();
+        let status = self.status_with_what_is_to_review();
         Frame {
             rows: self
                 .document
                 .rows_in_the_window(&self.covered(), self.first_head()),
             scrolled: self.document.scrolled(),
             cursor: self.cursor().filter(|_| !self.has_the_tree_open()),
-            status: self.status_with_what_is_to_review(),
+            status: status.text,
+            status_star: status.star,
+            stars_are: Star::at_step(self.star_step),
             keys: self.listed_keys.clone(),
             key_rows: self.key_rows(),
             prompt: prompt.map(|prompt| prompt.line().to_string()),
@@ -577,20 +590,25 @@ impl View {
     }
 
     /// The status, and behind it how many places in the blocks shown are to review, and how many tasks agents are at work
-    /// on: `main  1 block  5 to review  1 task working`. Last is where the answer to a question is. A question to the person
+    /// on: `main  1 block  5 to review  ✦ 1 at work`. Last is where the answer to a question is. A question to the person
     /// stands alone.
-    fn status_with_what_is_to_review(&self) -> String {
+    fn status_with_what_is_to_review(&self) -> StatusText {
         let status = self.status().into_owned();
         if self.question().is_some() {
-            return status;
+            return StatusText {
+                text: status,
+                star: None,
+            };
         }
         let places = self.text().places_to_review().len();
         let to_review = (places > 0).then(|| format!("{places} to review"));
+        let before = side_by_side([Some(status), to_review]);
         let at_work = self.tasks.at_work();
-        let working = (at_work > 0).then(|| format!("{} working", count_text(at_work, "task")));
-        let answered = self.tasks.where_the_answer_is();
-        let said = [Some(status), to_review, working, answered];
-        said.into_iter().flatten().collect::<Vec<_>>().join("  ")
+        let working = (at_work > 0).then(|| format!("{STAR} {at_work} at work"));
+        StatusText {
+            star: working.as_ref().map(|_| before.len() + APART.len()),
+            text: side_by_side([Some(before), working, self.tasks.where_the_answer_is()]),
+        }
     }
 
     /// Whether the opening exchange is done.
@@ -904,6 +922,11 @@ impl View {
     pub(crate) fn settings_in_force(&self) -> InForce {
         self.keys.settings_in_force()
     }
+}
+
+/// Those of `texts` that there are, as the status row has them beside each other: `main  1 block`.
+fn side_by_side<const COUNT: usize>(texts: [Option<String>; COUNT]) -> String {
+    texts.into_iter().flatten().collect::<Vec<_>>().join(APART)
 }
 
 /// `main  1 block. Look at the last thing you typed`. A text of the core ends with a full stop already.

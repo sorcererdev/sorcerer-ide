@@ -6,6 +6,7 @@ use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::frame::Frame;
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::keys::built_in::default_mapping;
+use sorcerer_ide_view::star::Star;
 use sorcerer_ide_view::start_page::{StartPage, StartPart, StartRun};
 use sorcerer_ide_view::view::View;
 use support::by_hand::list_changed;
@@ -376,20 +377,21 @@ fn each_star_has_its_turn() {
 
 #[test]
 fn a_step_asks_the_core_for_nothing_and_ends_nothing() {
-    let but_the_page = |view: &View| Frame {
+    let but_the_stars = |view: &View| Frame {
         start_page: None,
+        stars_are: Star::Bright,
         ..view.frame()
     };
     // A sequence that has begun, a line with something in it, and a notice.
     for keys in ["space", ": w", "space d"] {
         let mut view = empty_view(BUILT_IN, 20);
         press(&mut view, keys);
-        let (before, begun) = (but_the_page(&view), view.pending_keys());
+        let (before, begun) = (but_the_stars(&view), view.pending_keys());
         let (first, wait) = (page(&view), view.wait_wanted());
 
         assert_ne!(next_step(&mut view), first, "{keys}");
 
-        assert_eq!(but_the_page(&view), before, "{keys}");
+        assert_eq!(but_the_stars(&view), before, "{keys}");
         assert_eq!(view.pending_keys(), begun, "{keys}");
         assert_eq!(view.wait_wanted(), wait, "{keys}");
         assert_eq!(view.next_request(), None, "{keys}");
@@ -397,11 +399,14 @@ fn a_step_asks_the_core_for_nothing_and_ends_nothing() {
 }
 
 #[test]
-fn a_step_with_a_block_shown_changes_nothing() {
+fn a_step_with_a_block_shown_changes_only_the_turn_of_the_stars() {
     let mut view = view_of_blocks_with_mapping(BUILT_IN, vec![block(1, "one\n")]);
     let before = view.frame();
 
     view.take(Input::StarsMoveOn);
 
-    assert_eq!(view.frame(), before);
+    let after = view.frame();
+    assert_ne!(after.stars_are, before.stars_are);
+    let stars_are = before.stars_are;
+    assert_eq!(Frame { stars_are, ..after }, before);
 }

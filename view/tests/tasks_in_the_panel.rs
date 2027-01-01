@@ -191,7 +191,7 @@ fn the_tasks_come_first_with_their_rows_and_the_newest_on_top() {
 
     let expected = [
         "to review: 2 changes by 2 agents",
-        "▸ task 2  make now monotonic  working since 14:05: replace_node    s stops it",
+        "▸ ✦ task 2  make now monotonic  working since 14:05: replace_node    s stops it",
         "    ▸ fn now  a.rs  36  +1",
         "▸ task 1  add a test for at  done: I added one.",
         "▾ session 1  claude-code  14:05",
@@ -242,10 +242,12 @@ fn the_header_goes_through_its_states() {
         (failed, "failed: not logged in: run claude in a terminal"),
     ];
     for (task, state) in states {
+        let is_at_work = ["starting", "working", "stopping"].contains(&task.state.as_str());
+        let star = if is_at_work { "✦ " } else { "" };
         view.take(told(&[task]));
         assert_eq!(
             read(&view),
-            ["nothing to review", &format!("▸ task 1  go  {state}")]
+            ["nothing to review", &format!("▸ {star}task 1  go  {state}")]
         );
         assert_eq!(row_of_the_cursor(&view), Some(0));
     }
@@ -345,7 +347,7 @@ fn a_row_by_two_sessions_is_in_no_task() {
     assert_eq!(
         read(&view)[1..],
         [
-            "▸ task 1  go  working since 14:05    s stops it",
+            "▸ ✦ task 1  go  working since 14:05    s stops it",
             "▾ sessions 1 and 11",
             "    ▸ fn a  a.rs  1  +1",
         ]
@@ -370,15 +372,15 @@ fn the_changes_of_a_task_that_the_core_does_not_keep_name_it() {
 fn the_most_tasks_at_once() {
     let tasks: Vec<WireTask> = (1..=24).map(|number| working(number, "go")).collect();
     let mut view = view_with(&tasks, vec![]);
-    assert!(at_the_cursor(&view).starts_with("▸ task 24 "));
+    assert!(at_the_cursor(&view).starts_with("▸ ✦ task 24 "));
 
     for _ in 0..23 {
         press(&mut view, "j");
     }
 
-    assert!(at_the_cursor(&view).starts_with("▸ task 1 "));
+    assert!(at_the_cursor(&view).starts_with("▸ ✦ task 1 "));
     press(&mut view, "q");
-    assert!(view.frame().status.ends_with("24 tasks working"));
+    assert!(view.frame().status.ends_with("✦ 24 at work"));
 }
 
 // --- What is told while it is open -----------------------------------------------------------------
@@ -410,7 +412,7 @@ fn a_new_task_is_put_on_top() {
 
     view.take(told(&[working(1, "go"), task(2, "more")]));
 
-    assert_eq!(read(&view)[1], "▸ task 2  more  starting    s stops it");
+    assert_eq!(read(&view)[1], "▸ ✦ task 2  more  starting    s stops it");
     assert_eq!(at_the_cursor(&view), "▸ fn a  a.rs  1  +1");
     press(&mut view, "a");
     let rows = vec![seen("a", 1)];
@@ -579,7 +581,7 @@ fn a_key_on_the_header_of_a_task_with_rows_asks_about_them() {
 
     assert_eq!(
         at_the_cursor(&view),
-        "▸ task 1  go  working since 14:05    s stops it"
+        "▸ ✦ task 1  go  working since 14:05    s stops it"
     );
     assert_eq!(read(&view)[0], "to review: 1 change by 1 agent");
 }
@@ -685,7 +687,7 @@ fn a_task_from_its_instruction_to_its_end() {
     desk.core.task_agents.calls(0, "replace_node");
     desk.take_pushes_until(|view| shows(view, "working since 00:00: replace_node"));
     desk.press("k s");
-    desk.take_pushes_until(|view| shows(view, "▸ task 1  go  stop"));
+    desk.take_pushes_until(|view| shows(view, "▸ ✦ task 1  go  stopping"));
     desk.core.task_agents.programs.ends(0);
     desk.take_pushes_until(|view| shows(view, "▸ task 1  go  stopped"));
 
@@ -726,7 +728,7 @@ fn a_new_core_does_not_have_the_tasks() {
     assert_eq!(
         read(&view)[1..],
         [
-            "▸ task 1  one  working since 14:06    s stops it",
+            "▸ ✦ task 1  one  working since 14:06    s stops it",
             "▸ task 1  one  forgotten",
         ]
     );

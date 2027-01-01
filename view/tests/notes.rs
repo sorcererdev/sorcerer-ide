@@ -418,7 +418,7 @@ fn space_q_in_the_code_asks_and_the_answer_stands_in_the_notes() {
     assert_eq!(frame.choices.unwrap().label, "question: ");
     assert_eq!(frame.prompt.as_deref(), Some("why"));
     two.press("enter");
-    two.take_until(Buffer::Code, code_says("1 task working"));
+    two.take_until(Buffer::Code, code_says("✦ 1 at work"));
     let told = two.core.task_agents.told(0);
     assert!(told.contains("- lines: 35-37"), "{told}");
 

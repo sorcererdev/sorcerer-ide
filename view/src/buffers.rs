@@ -109,7 +109,7 @@ impl Buffers {
 
     /// Takes in the view of the notes, which is not shown yet.
     pub fn take_in_the_notes(&mut self, notes: View) {
-        self.notes = Some(notes);
+        self.notes = Some(notes.with_the_stars_of(&self.code));
     }
 
     /// Which one is shown and has the keys. With both side by side it is the one of the two that has the keys.
@@ -151,14 +151,18 @@ impl Buffers {
 
     /// Takes what a person did, or what the window tells. A key, a click and the wheel are for the view that has the keys.
     /// The size of the window, a moment that has passed and the colors of a long block are for both, as each view knows
-    /// what of it is its own. That the window became active is for the code's: one look at the disk is enough.
+    /// what of it is its own. So is a step of the stars, which turn bright together. That the window became active is for the
+    /// code's: one look at the disk is enough.
     pub fn take(&mut self, input: Input) {
         match input {
             Input::Width { columns } => {
                 self.columns = Some(columns);
                 self.share_the_columns();
             }
-            Input::Resize { .. } | Input::AMomentPassed | Input::Colored(_) => {
+            Input::Resize { .. }
+            | Input::AMomentPassed
+            | Input::StarsMoveOn
+            | Input::Colored(_) => {
                 if let Some(notes) = &mut self.notes {
                     notes.take(input.clone());
                 }

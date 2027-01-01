@@ -265,7 +265,7 @@ fn a_task_from_the_start_page_is_about_no_code() {
     );
 
     desk.core.task_agents.connects(0);
-    wait_for_the_status(&mut desk, "1 task working");
+    wait_for_the_status(&mut desk, "✦ 1 at work");
     desk.core.agent_brings(A_PATH, NOW, "reads the time");
     desk.core
         .agent_brings(SYSTEM_CLOCK_PATH, START, "the start");
@@ -1060,7 +1060,7 @@ fn a_core_that_goes_before_it_has_answered() {
     assert_eq!(asked(&desk), Vec::new());
     assert_eq!(started(&desk), 1);
     desk.press("escape");
-    wait_for_the_status(&mut desk, "1 task working");
+    wait_for_the_status(&mut desk, "✦ 1 at work");
 }
 
 /// Another core may give the blocks other numbers. Block 1 is the code of the task only where it has the text that the
@@ -1105,9 +1105,9 @@ fn the_status_row_counts_the_tasks_at_work() {
     assert_eq!(desk.view.frame().status, "main  1 block");
 
     desk.press("space t a enter");
-    wait_for_the_status(&mut desk, "main  1 block  1 task working");
+    wait_for_the_status(&mut desk, "main  1 block  ✦ 1 at work");
     desk.press("space t b enter");
-    wait_for_the_status(&mut desk, "main  1 block  2 tasks working");
+    wait_for_the_status(&mut desk, "main  1 block  ✦ 2 at work");
 
     desk.press("space d");
     assert!(desk.view.frame().status.ends_with("? y/n"));
@@ -1123,10 +1123,10 @@ fn the_status_row_counts_the_tasks_at_work() {
 fn a_new_connection_begins_with_no_tasks() {
     let mut desk = Desk::on_version_a().at(IN_NOW);
     desk.press("space t a enter");
-    wait_for_the_status(&mut desk, "1 task working");
+    wait_for_the_status(&mut desk, "✦ 1 at work");
 
     desk.lose_the_connection();
-    assert!(!desk.view.frame().status.contains("task"));
+    assert!(!desk.view.frame().status.contains("at work"));
     desk.start_the_core_again();
     desk.connect_again();
     assert_eq!(desk.view.frame().status, "main  1 block");
@@ -1144,7 +1144,7 @@ fn the_tasks_are_heard_of_while_a_definition_is_deleted() {
     })));
     desk.let_the_reply_come();
 
-    assert!(desk.view.frame().status.ends_with("3 tasks working"));
+    assert!(desk.view.frame().status.ends_with("✦ 3 at work"));
 }
 
 // --- By hand ---------------------------------------------------------------------------------------

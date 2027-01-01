@@ -53,7 +53,7 @@ pub struct DocumentWindow {
     pub(crate) moment: Option<Task<()>>,
     /// The wait for the next key that the view wants, while it is timed.
     pub(crate) keys_wait: Option<(KeysWait, Task<()>)>,
-    /// The next step of the stars of the start page, while it is timed. `None` while they are still.
+    /// The next step of all the stars, while it is timed. `None` while they are still.
     pub(crate) stars: Option<Task<()>>,
     /// The text the system's input method holds as marked, as it last said. The view can have given up
     /// the composition of it since.
@@ -107,9 +107,8 @@ impl DocumentWindow {
             cx.observe_window_activation(window, |document, window, cx| {
                 if window.is_window_active() {
                     document.became_active(window, cx);
-                } else {
-                    document.follow_the_stars(window, cx);
                 }
+                document.follow_the_stars(window, cx);
             });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -249,12 +248,24 @@ impl DocumentWindow {
         self.buffers.view()
     }
 
-    /// Keeps what the element painted in each pane, for [`DocumentWindow::painted`].
-    pub(crate) fn has_painted(&mut self, painted: Vec<(Buffer, Painted)>) {
+    /// Keeps what the element painted in each pane, for [`DocumentWindow::painted`], and times what follows from it.
+    pub(crate) fn has_painted(
+        &mut self,
+        painted: Vec<(Buffer, Painted)>,
+        window: &Window,
+        cx: &Context<DocumentWindow>,
+    ) {
         self.painted = painted;
         if let (Some(told), Some(painted)) = (&self.tells_of_paints, self.painted()) {
             tell_of_the_paint(told, painted);
         }
+        self.follow_the_stars(window, cx);
+    }
+
+    /// Whether a star was in sight in the last frame, in any pane.
+    pub(crate) fn has_painted_a_star(&self) -> bool {
+        let mut frames = self.painted.iter().map(|(_, painted)| &painted.frame);
+        frames.any(Frame::has_a_star_in_sight)
     }
 
     /// What moves in `pane`, as it was painted last.
@@ -458,7 +469,6 @@ impl DocumentWindow {
         }
         self.begin_a_moment(window, cx);
         self.follow_the_keys(window, cx);
-        self.follow_the_stars(window, cx);
     }
 
     /// The window shows another buffer, or one more or one less: the text of each is painted in its place, and nothing of

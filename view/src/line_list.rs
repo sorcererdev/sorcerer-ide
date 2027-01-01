@@ -96,6 +96,7 @@ impl LinesAround {
             is: ChoiceIs::for_a_row(place, self.chosen),
             marks: Vec::new(),
             stands_back: false,
+            star: None,
         };
         Choices {
             label: "lines: ".to_string(),

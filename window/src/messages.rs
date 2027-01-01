@@ -406,11 +406,11 @@ impl DocumentWindow {
         }
     }
 
-    /// Times the next step of the stars while they are to move: a star is in sight, the window is the active one and
+    /// Times the next step of the stars while they are to move: one was painted last, the window is the active one and
     /// the movement is on. A step that is timed already goes on, whatever comes meanwhile. Else there is no timer.
     pub(crate) fn follow_the_stars(&mut self, window: &Window, cx: &Context<DocumentWindow>) {
         let are_to_move =
-            self.view().shows_stars() && window.is_window_active() && !cx.reduce_motion();
+            self.has_painted_a_star() && window.is_window_active() && !cx.reduce_motion();
         self.stars = are_to_move.then(|| {
             let timed = self.stars.take();
             timed.unwrap_or_else(|| DocumentWindow::time_the_stars(window, cx))
@@ -426,7 +426,7 @@ impl DocumentWindow {
         })
     }
 
-    /// The step that was timed is over. As after every input, the next one is timed then.
+    /// The step that was timed is over. The next one is timed once this one is painted.
     fn move_the_stars_on(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
         self.stars = None;
         self.give(Input::StarsMoveOn, window, cx);

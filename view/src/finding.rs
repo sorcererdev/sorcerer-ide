@@ -349,6 +349,7 @@ impl<'a> DrawnRow<'a> {
             is,
             marks,
             stands_back: self.stands_back,
+            star: None,
         }
     }
 }

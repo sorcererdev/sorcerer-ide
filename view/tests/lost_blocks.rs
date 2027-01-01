@@ -198,6 +198,7 @@ fn only_the_header_changes_when_a_block_is_lost() {
     let mut expected = view.frame();
     let header = |state: &str| Row::Header {
         text: format!("src/b.rs  lines 1-2{state}"),
+        star: None,
         brought: None,
         has_the_cursor: true,
     };

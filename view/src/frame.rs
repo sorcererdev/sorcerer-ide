@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use crate::color::colors::Color;
 use crate::composition::Composition;
+use crate::star::Star;
 use crate::start_page::StartPage;
 use crate::to_review::Margin;
 
@@ -25,6 +26,8 @@ pub enum Row {
     /// as in the notes, begins with that in place of its file: `● question  answered 12-31 15:31`.
     Header {
         text: String,
+        /// The byte of `text` where a star stands, while an agent is at work on the block.
+        star: Option<usize>,
         /// Which agent brought the block and why, to stand two blanks behind the text: `task 1: reads the time`. It ends
         /// at the last column of the window. `None` for a block that a person added.
         brought: Option<String>,
@@ -68,6 +71,10 @@ pub struct Frame {
     /// Where the cursor is drawn; `None` when it is off the rows shown, or there is no text.
     pub cursor: Option<Cursor>,
     pub status: String,
+    /// The byte of `status` where the star of the tasks at work stands. `None` while there are none.
+    pub status_star: Option<usize>,
+    /// How every star of the frame is drawn now.
+    pub stars_are: Star,
     /// The whole list of keys while it is open, or the menu, for the window to show as much of as it has room
     /// for, which is `key_rows`. `None` while there are `choices`,
     /// which stand in the same place.
@@ -105,6 +112,23 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// Whether a star is among what is shown, so that the window has something to move.
+    pub fn has_a_star_in_sight(&self) -> bool {
+        let in_a_header = |row: &Row| matches!(row, Row::Header { star: Some(_), .. });
+        let in_the_panel = self.panel.as_ref().is_some_and(|panel| {
+            panel.title_star.is_some() || panel.rows.iter().any(|row| row.star.is_some())
+        });
+        let in_a_list = self.choices.as_ref().is_some_and(|choices| {
+            let mut rows = choices.rows.iter();
+            rows.any(|row| row.star.is_some())
+        });
+        let is_the_status_seen = self.prompt.is_none();
+        self.rows.iter().any(in_a_header)
+            || in_the_panel
+            || in_a_list
+            || (is_the_status_seen && self.status_star.is_some())
+            || self.start_page.as_ref().is_some_and(StartPage::has_stars)
+    }
     /// The same in a pane that does not have the keys: no cursor is in it, and no header is marked as the one with it. No
     /// panel is open there.
     pub(crate) fn without_the_keys(mut self) -> Frame {
@@ -128,6 +152,8 @@ impl Frame {
 pub struct Panel {
     /// `to review: 5 changes by 2 agents`, and what a person is to know of the whole list.
     pub title: String,
+    /// The byte of `title` where a star stands, while the core is slow to say what the rows are.
+    pub title_star: Option<usize>,
     pub rows: Vec<PanelRow>,
     /// The row that a key acts on, counted from 0. `None` where there is none.
     pub cursor: Option<usize>,
@@ -138,6 +164,8 @@ pub struct Panel {
 pub struct PanelRow {
     pub text: String,
     pub is: PanelRowIs,
+    /// The byte of `text` where a star stands: in the header of a task whose agent is at work, or where lines are awaited.
+    pub star: Option<usize>,
 }
 
 /// What a row of a panel is, for the window to color it.
@@ -214,6 +242,8 @@ pub struct Choice {
     pub marks: Vec<Range<usize>>,
     /// Whether it is drawn fainter than the others, as a file that Git ignores is. The chosen one is drawn as chosen.
     pub stands_back: bool,
+    /// The byte of `text` where a star stands, as before `reading the repository`.
+    pub star: Option<usize>,
 }
 
 impl Choice {
@@ -224,6 +254,7 @@ impl Choice {
             is: ChoiceIs::NotToBeChosen,
             marks: Vec::new(),
             stands_back: false,
+            star: None,
         }
     }
 }

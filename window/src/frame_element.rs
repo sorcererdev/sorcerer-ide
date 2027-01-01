@@ -407,8 +407,9 @@ impl Element for FrameElement {
             window.request_animation_frame();
         }
         let painted = panes.iter().map(PaneToPaint::as_painted).collect();
-        self.window
-            .update(cx, |document, _| document.has_painted(painted));
+        self.window.update(cx, |document, cx| {
+            document.has_painted(painted, window, cx);
+        });
     }
 }
 
