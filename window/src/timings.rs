@@ -36,3 +36,9 @@ pub const LONGEST_STEP: Duration = Duration::from_micros(33_333);
 
 /// How long the stars stay as they are, before they turn from bright to faint or back. Of those of the start page two change.
 pub const STAR_STEP: Duration = Duration::from_millis(700);
+
+/// How long the core has for an answer before a star says that it is waited for. Until then nothing does.
+pub const CORE_WAIT: Duration = Duration::from_millis(250);
+
+/// How long keys that have begun wait for the next one before the menu shows what goes on with them.
+pub const KEYS_WAIT: Duration = Duration::from_millis(250);

@@ -14,6 +14,7 @@ use std::time::Duration;
 use async_channel::{Receiver, Sender};
 use gpui::{AsyncWindowContext, Context, Task, WeakEntity, Window};
 use sorcerer_ide_view::buffers::Buffer;
+use sorcerer_ide_view::core_wait::CoreWait;
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::link::core_link::CoreLink;
 use sorcerer_ide_view::link::reading::{FromTheLink, Reading, read_for_ever};
@@ -21,7 +22,7 @@ use sorcerer_ide_view::sorcerer_ide::protocol::messages::{LinkError, Request};
 
 use crate::document_window::DocumentWindow;
 
-use crate::timings::STAR_STEP;
+use crate::timings::{CORE_WAIT, KEYS_WAIT, STAR_STEP};
 
 /// How long a frame waits for the reply to what was just typed.
 const ECHO_WAIT: Duration = Duration::from_millis(4);
@@ -35,9 +36,6 @@ const BETWEEN_TURNS: Duration = Duration::from_millis(1);
 
 /// The moment that `View::wants_a_moment` asks for.
 const A_MOMENT: Duration = Duration::from_millis(250);
-
-/// How long keys that have begun wait for the next one before the menu shows what goes on with them.
-const KEYS_WAIT: Duration = Duration::from_millis(250);
 
 /// How long the reading waits before each try to connect again.
 const PAUSE_BEFORE_A_TRY: Duration = Duration::from_secs(1);
@@ -180,6 +178,13 @@ pub(crate) struct Connection {
     arrivals: Rc<Arrivals>,
     /// The task that takes what the core tells. It ends with the window.
     _listens: Task<()>,
+}
+
+/// Something that the view of `buffer` waits for, and its timer. That has ended where the view was told already.
+pub(crate) struct TimedWait {
+    buffer: Buffer,
+    wait: CoreWait,
+    _ends: Task<()>,
 }
 
 impl Connection {
@@ -431,6 +436,44 @@ impl DocumentWindow {
         self.stars = None;
         self.give(Input::StarsMoveOn, window, cx);
         cx.notify();
+    }
+
+    /// Times each thing that a view waits for of its core, from when it is first seen here. One that is timed already goes
+    /// on, whatever comes meanwhile, and the timer of one that is over is dropped, which stops it.
+    ///
+    /// It is called behind each paint, as all that begins a wait is painted, and where the core is asked without that.
+    pub(crate) fn follow_the_waits(&mut self, window: &Window, cx: &Context<DocumentWindow>) {
+        let wanted = self.buffers.core_waits();
+        self.core_waits
+            .retain(|timed| wanted.contains(&(timed.buffer, timed.wait)));
+        for (buffer, wait) in wanted {
+            let is_it = |timed: &TimedWait| (timed.buffer, timed.wait) == (buffer, wait);
+            if !self.core_waits.iter().any(is_it) {
+                self.core_waits.push(TimedWait {
+                    buffer,
+                    wait,
+                    _ends: DocumentWindow::time_the_wait(buffer, wait, window, cx),
+                });
+            }
+        }
+    }
+
+    /// The task that says of `wait` that it lasts, once [`CORE_WAIT`] has passed.
+    fn time_the_wait(
+        buffer: Buffer,
+        wait: CoreWait,
+        window: &Window,
+        cx: &Context<DocumentWindow>,
+    ) -> Task<()> {
+        cx.spawn_in(window, async move |document, cx| {
+            cx.background_executor().timer(CORE_WAIT).await;
+            let lasts = change(&document, cx, move |document, window, cx| {
+                document.give_to(buffer, Input::CoreWaitedFor(wait), window, cx);
+                cx.notify();
+            });
+            // The window can be gone by now, and then nobody wants it.
+            let _ = lasts.await;
+        })
     }
 }
 

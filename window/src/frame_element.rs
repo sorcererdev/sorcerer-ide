@@ -21,7 +21,7 @@ use crate::listeners::{
 };
 use crate::moving::{CursorHome, CursorIsOn, Homes, Moving};
 use crate::painted_rows::{
-    PaintedRun, PlacedRow, Places, marks_of_the_side, placed_rows, rows_of_the_side,
+    PaintedRun, PlacedRow, Places, marks_of_the_side, placed_rows, rows_of_the_side, star_run,
 };
 use crate::shaped_rows::{
     LINE_BETWEEN, LINE_HEIGHT, MARGIN, beside_the_side, columns_that_fit, parts_of_the_panes,
@@ -75,6 +75,8 @@ pub struct Painted {
     /// apart from `composition`, as the system has not marked it and is told nothing of it.
     pub typed_so_far: Option<PaintedOpenText>,
     pub rows: Vec<Vec<PaintedRun>>,
+    /// The star left of the status row, while an answer of the core takes long.
+    pub star_in_the_margin: Option<PaintedRun>,
     /// The tree of the files beside the text, while it is open. The text and what is drawn with it have the width that
     /// it leaves.
     pub side: Option<PaintedSide>,
@@ -457,6 +459,7 @@ fn still_frame_of(
         composition,
         typed_so_far,
         rows: placed.into_iter().map(|placed| placed.runs).collect(),
+        star_in_the_margin: star_in_the_margin(&frame, &palette, status_row_x),
         side,
         start_page_x: painted_start_page_x(&frame, space, width_for_the_text),
         cursor_corners: None,
@@ -464,9 +467,12 @@ fn still_frame_of(
         rows_beside: Vec::new(),
         frame,
     };
+    let star = painted.star_in_the_margin.as_ref();
+    let star = star.and_then(|star| star_in_its_place(star, &places, window));
+    let rows = rows_in_their_places(lines, &painted, &palette, &places, status_row_x);
     StillFrame {
         homes: homes_of(&painted, &places, space),
-        rows: rows_in_their_places(lines, &painted, &palette, &places, status_row_x),
+        rows: rows.into_iter().chain(star).collect(),
         side_lines,
         painted,
         palette,
@@ -868,6 +874,32 @@ fn rows_in_their_places(
         },
     };
     lines.into_iter().map(row_at).collect()
+}
+
+/// The star left of the status row, which moves none of its text. There is none where the line of a prompt begins further
+/// left than the text does, as its letters are in the margin then.
+fn star_in_the_margin(
+    frame: &Frame,
+    palette: &Palette,
+    status_row_x: Pixels,
+) -> Option<PaintedRun> {
+    let is_free = status_row_x >= px(0.);
+    (frame.star_in_the_margin && is_free).then(|| star_run(frame.stars_are, palette))
+}
+
+/// `star` on the status row, in the margin: it ends where the text begins.
+fn star_in_its_place(star: &PaintedRun, places: &Places, window: &Window) -> Option<RowAt> {
+    let line = shaped(std::slice::from_ref(star), window);
+    Some(RowAt {
+        top: top_of(places.status?),
+        drawn: DrawnRow {
+            x: -line.width(),
+            line,
+            band: None,
+            behind: Vec::new(),
+            margin: Margin::Nothing,
+        },
+    })
 }
 
 /// Where what moves belongs in the frame of `painted`. `column` is the width of one column.

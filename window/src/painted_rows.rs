@@ -10,6 +10,7 @@ use gpui::{Bounds, Hsla, Pixels, point, px, size};
 use sorcerer_ide_view::frame::{
     Choice, ChoiceIs, Frame, KeyHint, PanelRow, PanelRowIs, Row, SideRow, SideRowIs,
 };
+use sorcerer_ide_view::star::{STAR, Star};
 
 use crate::moving::CursorIsOn;
 use crate::shaped_rows::LINE_HEIGHT;
@@ -350,6 +351,11 @@ fn run(text: &str, color: Hsla) -> PaintedRun {
         color,
         behind: None,
     }
+}
+
+/// A star that stands in no text.
+pub(crate) fn star_run(star: Star, palette: &Palette) -> PaintedRun {
+    run(STAR, color_of_a_star(star, palette))
 }
 
 /// `text` in `color`, but for the star that stands at the byte `star` of it, which has the color `of_a_star`.

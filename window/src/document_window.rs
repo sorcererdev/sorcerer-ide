@@ -23,7 +23,7 @@ use crate::built_in_themes::flatwhite;
 use crate::coloring::Coloring;
 use crate::frame_element::{FrameElement, Painted};
 use crate::measuring::{Paint, tell_of_the_paint};
-use crate::messages::{Asked, Connection};
+use crate::messages::{Asked, Connection, TimedWait};
 use crate::pane_motion::PaneMotion;
 use crate::theme::{Palette, Theme};
 
@@ -55,6 +55,9 @@ pub struct DocumentWindow {
     pub(crate) keys_wait: Option<(KeysWait, Task<()>)>,
     /// The next step of all the stars, while it is timed. `None` while they are still.
     pub(crate) stars: Option<Task<()>>,
+    /// What the views wait for of their cores, each with its timer. It stays here while it is waited for, also once the
+    /// view was told that it lasts.
+    pub(crate) core_waits: Vec<TimedWait>,
     /// The text the system's input method holds as marked, as it last said. The view can have given up
     /// the composition of it since.
     pub(crate) marked_by_the_system: Option<String>,
@@ -123,6 +126,7 @@ impl DocumentWindow {
             moment: None,
             keys_wait: None,
             stars: None,
+            core_waits: Vec::new(),
             marked_by_the_system: None,
             rows_told: None,
             columns_told: None,
@@ -174,6 +178,7 @@ impl DocumentWindow {
     pub fn became_active(&mut self, window: &mut Window, cx: &mut Context<DocumentWindow>) {
         self.give(Input::BecameActive, window, cx);
         self.ask_what_the_views_ask();
+        self.follow_the_waits(window, cx);
     }
 
     /// The number of rows of text the view was last told the window has: 0 before the first frame.
@@ -260,6 +265,7 @@ impl DocumentWindow {
             tell_of_the_paint(told, painted);
         }
         self.follow_the_stars(window, cx);
+        self.follow_the_waits(window, cx);
     }
 
     /// Whether a star was in sight in the last frame, in any pane.

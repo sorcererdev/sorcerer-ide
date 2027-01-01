@@ -2,7 +2,7 @@
 //! as the byte that it begins with.
 
 /// The star as a letter of a text.
-pub(crate) const STAR: &str = "✦";
+pub const STAR: &str = "✦";
 
 /// How all the stars are drawn now. They turn from one to the other together, one step in 700 ms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
