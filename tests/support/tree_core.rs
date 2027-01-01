@@ -6,10 +6,11 @@ use sorcerer_ide::documents::commands::lay_out_blocks::{
 use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use sorcerer_ide::documents::queries::every_block::every_block;
 use sorcerer_ide::documents::{
-    BlockListed, BlockNumber, DocumentEvent, DocumentName, DocumentsRefusal, Place, Role, RoleKind,
-    ShownOrAway,
+    BlockListed, BlockNumber, Direction, DocumentEvent, DocumentName, DocumentsRefusal, Place,
+    Role, RoleKind, ShownOrAway,
 };
 use sorcerer_ide::kernel::nesting::Nesting;
+use std::collections::BTreeMap;
 
 use super::document_core::{Core, file};
 use super::told;
@@ -78,6 +79,24 @@ impl TreeCore {
 
     pub fn takes_out(&self, letter: char) {
         self.core.take_out(self.number(letter).0);
+    }
+
+    pub fn moves(&self, letter: char, to: Direction) -> Result<(), DocumentsRefusal> {
+        self.core.try_to_move(self.number(letter).0, to)
+    }
+
+    /// What each shown block is under.
+    pub fn parents(&self) -> BTreeMap<char, Option<char>> {
+        let blocks = self.core.blocks();
+        let letters = blocks.iter().map(|block| letter_of(block.file.as_str()));
+        let letters: Vec<char> = letters.collect();
+        let given = blocks.iter().map(|block| depth_of(block.role.as_ref()));
+        let nesting = Nesting::of(given);
+        let parent = |index: usize| nesting.above(index).map(|above| letters[above]);
+        let parents = letters.iter().enumerate();
+        parents
+            .map(|(index, letter)| (*letter, parent(index)))
+            .collect()
     }
 
     pub fn makes(&self, letter: char, place: Place, made_by: MadeBy) {

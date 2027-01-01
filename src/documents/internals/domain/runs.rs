@@ -6,7 +6,6 @@ use crate::kernel::nesting::Nesting;
 
 use super::block::{Block, BlockNumber};
 use super::document::Document;
-use super::role::Role;
 
 impl Document {
     /// The shown block `number` with all that is under it, top first. Of an away one it is that alone.
@@ -30,7 +29,11 @@ impl Document {
 
     /// How the shown blocks are nested, by their depths.
     pub(super) fn nesting(&self) -> Nesting {
-        let depth = |block: &Block| block.role().map_or(0, |role: &Role| role.depth);
-        Nesting::of(self.blocks().map(depth))
+        Nesting::of(self.blocks().map(depth_given))
     }
+}
+
+/// The depth on the block's role, which is read as at most one more than that of the block above. 0 where it has none.
+pub(super) fn depth_given(block: &Block) -> usize {
+    block.role().map_or(0, |role| role.depth)
 }

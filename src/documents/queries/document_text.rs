@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::documents::internals::domain::block::{Block, BlockNow};
+use crate::documents::internals::domain::block::{Block, BlockNow, BlockNumber};
 use crate::documents::internals::domain::document::{Document, DocumentNow};
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::followed::Followed;
@@ -110,6 +110,23 @@ pub(in crate::documents) fn with_a_file_read(
         Ok(now) => (through(document, file, &now.changes), Ok(now.text)),
         Err(refusal) => (document, Err(refusal)),
     }
+}
+
+/// The shown blocks `numbers` as they are now, with `document` taken to the text that each is read in.
+pub(in crate::documents) fn blocks_now(
+    documents: &Documents,
+    document: Document,
+    numbers: &[BlockNumber],
+) -> Result<(Document, Vec<BlockNow>), DocumentsRefusal> {
+    let start = (document, Vec::new());
+    numbers
+        .iter()
+        .try_fold(start, |(document, mut read), number| {
+            let file = document.block(*number)?.file().clone();
+            let (followed, text) = with_a_file_read(documents, document, &file);
+            read.push(followed.block(*number)?.now(&text)?);
+            Ok((followed, read))
+        })
 }
 
 /// `document` with its blocks of `file` taken through `changes`, each as somebody else's.

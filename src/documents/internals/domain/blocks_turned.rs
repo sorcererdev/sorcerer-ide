@@ -13,6 +13,7 @@ use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
 use super::finding::FindingNumber;
 use super::groups::{BlocksAway, Group, Step, Way};
+use super::moving::Moved;
 use super::refusal::DocumentsRefusal;
 use super::role::Role;
 
@@ -30,6 +31,8 @@ pub struct BlocksTurned {
     pub stayed_away: Vec<BlockNumber>,
     /// Those that went, whichever way that came.
     went: Vec<BlockNumber>,
+    /// Those that are as deep as they were before a move, or after it again.
+    of_another_depth: Vec<BlockNumber>,
 }
 
 impl Document {
@@ -51,19 +54,41 @@ impl Document {
     ) -> BlocksTurned {
         let away = &group.away;
         let finding = self.findings.next();
+        if let Step::Moved(moved) = group.step {
+            return BlocksTurned::of(self).with_it_moved(way, moved);
+        }
         if way == Way::Undo {
             let brought = self.runs_of(&away.brought);
             let without_those_brought = BlocksTurned::of(self).without_these(&brought, texts);
             return without_those_brought.with_these_back(&away.once_made, texts, finding);
         }
-        let taken_out = match group.step {
-            Step::Deleted => self.without_those_left_blank(had_text, texts),
-            Step::Typed | Step::TookOut | Step::PutBack | Step::Made | Step::ByAnAgent(_) => {
-                let went = self.runs_of(&away.once_made);
-                BlocksTurned::of(self).without_these(&went, texts)
-            }
+        let taken_out = if group.step == Step::Deleted {
+            self.without_those_left_blank(had_text, texts)
+        } else {
+            let went = self.runs_of(&away.once_made);
+            BlocksTurned::of(self).without_these(&went, texts)
         };
         taken_out.with_these_back(&away.once_undone, texts, finding)
+    }
+
+    /// The files of each block that a turn of `group` that way may show, take out or give another depth.
+    pub fn files_that_turn(&self, way: Way, group: &Group) -> BTreeSet<FilePath> {
+        let away = &group.away;
+        let taken_out = match way {
+            Way::Undo => self.runs_of(&away.brought),
+            Way::Redo => self.runs_of(&away.once_made),
+        };
+        let moved = match group.step {
+            Step::Moved(moved) => {
+                let turned = BlocksTurned::of(self.clone()).with_it_moved(way, moved);
+                [turned.shown, turned.of_another_depth].concat()
+            }
+            _ => Vec::new(),
+        };
+        let files = taken_out.iter().chain(&moved);
+        let files = files.filter_map(|number| self.shown_or_away(*number));
+        let files = files.map(|block| block.file().clone());
+        files.chain(self.files_of(away)).collect()
     }
 
     /// The shown blocks of `file` that have more than blanks in its `text`, to which the document was followed.
@@ -206,6 +231,25 @@ impl BlocksTurned {
             shown: Vec::new(),
             stayed_away: Vec::new(),
             went: Vec::new(),
+            of_another_depth: Vec::new(),
+        }
+    }
+
+    /// This with the block back where it was moved from, or there again where it was moved to. It counts as one that is shown
+    /// again: the person goes to it. Nothing is turned where it has no place there any more.
+    fn with_it_moved(self, way: Way, moved: Moved) -> BlocksTurned {
+        let to = match way {
+            Way::Undo => moved.from,
+            Way::Redo => moved.to,
+        };
+        let Some(there) = self.document.with_it_moved(moved.block, to) else {
+            return self;
+        };
+        BlocksTurned {
+            document: there.document,
+            shown: vec![moved.block],
+            of_another_depth: there.of_another_depth,
+            ..self
         }
     }
 
@@ -340,7 +384,8 @@ impl BlocksTurned {
         if self.shown.is_empty() && self.went.is_empty() {
             return Vec::new();
         }
-        let in_full = self.shown.iter().filter_map(|number| {
+        let in_full = once_each(self.shown.iter().chain(&self.of_another_depth).copied());
+        let in_full = in_full.iter().filter_map(|number| {
             let block = self.document.block(*number).ok()?;
             Some(block.read_in(texts.get(block.file())?))
         });

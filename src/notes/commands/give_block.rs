@@ -1,9 +1,7 @@
 //! The `give_block` command of the notes feature: gives a question or a task of the notes to an agent.
 
 use crate::documents::commands::set_role::{SetRoleRequest, set_role};
-use crate::documents::{
-    Asking, AskingState, BlockListed, BlockNumber, DocumentsRefusal, Role, RoleKind,
-};
+use crate::documents::{Asking, AskingState, BlockListed, BlockNumber, DocumentsRefusal, RoleKind};
 use crate::notes::commands::open_blocks::{list_now, save};
 use crate::notes::commands::write_answers::write_each_answer;
 use crate::notes::internals::domain::list::NotesList;
@@ -53,7 +51,6 @@ pub fn give_block(notes: &Notes, number: BlockNumber) -> Result<Task, NotesRefus
 struct Given {
     number: BlockNumber,
     file: FilePath,
-    depth: usize,
     asked: Asked,
     asking: Asking,
 }
@@ -79,7 +76,6 @@ impl Given {
         Ok(Given {
             number: block.number,
             file: block.file.clone(),
-            depth: role.depth,
             asked,
             asking,
         })
@@ -102,19 +98,17 @@ impl Given {
         })
     }
 
-    fn at_work(&self, task: &Task) -> Role {
+    fn at_work(&self, task: &Task) -> RoleKind {
         let asking = Asking {
             state: AskingState::AtWork {
                 since: task.given_at,
             },
             place: self.asking.place.clone(),
         };
-        let kind = match self.asked {
+        match self.asked {
             Asked::AnAnswer => RoleKind::Question(asking),
             Asked::AChange => RoleKind::Task(asking),
-        };
-        let depth = self.depth;
-        Role { kind, depth }
+        }
     }
 }
 
@@ -129,7 +123,7 @@ fn say_it_is_at_work(notes: &Notes, given: &Given, task: &Task) -> Result<(), No
     let request = SetRoleRequest {
         document: notes_document()?,
         block: given.number,
-        role: given.at_work(task),
+        kind: given.at_work(task),
     };
     set_role(&notes.documents, &request)?;
     Ok(say_its_block(&notes.tasks, task.number, given.number)?)

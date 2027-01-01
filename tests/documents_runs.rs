@@ -48,11 +48,9 @@ fn what_was_away_before_stays_away() {
 #[test]
 fn the_undo_of_a_made_block_takes_what_came_under_it_too() {
     let tree = TreeCore::of("a d");
-    let below = |letter| Place::Below(tree.number(letter));
-    tree.makes('b', below('a'), MadeBy::ThePerson);
-    tree.makes('c', below('b'), MadeBy::Itself);
-    // Given under `b`, as an answer is.
-    give_depth(&tree, 'c', 1);
+    let a = tree.number('a');
+    tree.makes('b', Place::Behind(a), MadeBy::ThePerson);
+    tree.makes('c', Place::LastUnder(tree.number('b')), MadeBy::Itself);
     assert_eq!(tree.shows(), "a b(c) d");
 
     tree.core.undo();
@@ -69,28 +67,13 @@ fn a_redo_takes_out_what_came_meanwhile_too() {
     let tree = TreeCore::of("a b");
     tree.takes_out('a');
     tree.core.undo();
-    tree.makes('c', Place::Below(tree.number('a')), MadeBy::Itself);
-    give_depth(&tree, 'c', 1);
+    tree.makes('c', Place::LastUnder(tree.number('a')), MadeBy::Itself);
     assert_eq!(tree.shows(), "a(c) b");
 
     tree.core.redo();
     assert_eq!(tree.shows(), "b");
     tree.core.undo();
     assert_eq!(tree.shows(), "a(c) b");
-}
-
-fn give_depth(tree: &TreeCore, letter: char, depth: usize) {
-    use sorcerer_ide::documents::commands::set_role::{SetRoleRequest, set_role};
-    use sorcerer_ide::documents::{DocumentName, Role, RoleKind};
-    let request = SetRoleRequest {
-        document: DocumentName::main(),
-        block: tree.number(letter),
-        role: Role {
-            kind: RoleKind::Answer,
-            depth,
-        },
-    };
-    set_role(&tree.core.documents, &request).unwrap();
 }
 
 /// Its text is there, and is saved.

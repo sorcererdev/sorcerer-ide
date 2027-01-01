@@ -1,6 +1,7 @@
 //! `kernel::nesting`: a flat list with depths, read as a tree.
 
 use proptest::prelude::*;
+use proptest::test_runner::{Config, RngSeed};
 use sorcerer_ide::kernel::nesting::Nesting;
 
 fn read(given: &[usize]) -> Vec<usize> {
@@ -33,7 +34,18 @@ fn an_entry_is_under_the_nearest_above_that_is_less_deep() {
     assert_eq!(above, [None, Some(0), Some(1), Some(0), None]);
 }
 
+/// The same lists in every run.
+fn config() -> Config {
+    Config {
+        rng_seed: RngSeed::Fixed(20_261_231),
+        failure_persistence: None,
+        ..Config::default()
+    }
+}
+
 proptest! {
+    #![proptest_config(config())]
+
     /// An entry is in the run of itself, of the one it is under, of the one that is under, and of no other.
     #[test]
     fn an_entry_is_in_the_runs_of_all_that_it_is_under(given in prop::collection::vec(0usize..5, 1..20)) {

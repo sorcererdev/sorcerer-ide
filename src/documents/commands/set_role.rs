@@ -1,26 +1,26 @@
 //! The `set_role` command of the documents feature: gives a block of a document another role.
 
 use crate::documents::commands::keep_documents::keep_documents;
-use crate::documents::internals::domain::block::{Block, BlockNumber};
+use crate::documents::internals::domain::block::BlockNumber;
 use crate::documents::internals::domain::document::Document;
 use crate::documents::internals::domain::document_event::DocumentEvent;
 use crate::documents::internals::domain::document_name::DocumentName;
 use crate::documents::internals::domain::held_documents::Changed;
 use crate::documents::internals::domain::refusal::DocumentsRefusal;
-use crate::documents::internals::domain::role::Role;
+use crate::documents::internals::domain::role::{Role, RoleKind};
 use crate::documents::main::Documents;
-use crate::documents::queries::document_text::with_a_file_read;
+use crate::documents::queries::document_text::blocks_now;
 
-/// What the caller asks `set_role` to do: have `block` of `document` be `role` from now on.
+/// What the caller asks `set_role` to do: have `block` of `document` be a `kind` from now on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetRoleRequest {
     pub document: DocumentName,
     pub block: BlockNumber,
-    pub role: Role,
+    pub kind: RoleKind,
 }
 
 /// The `set_role` command: gives a block another role, such as the question that an agent has just answered. It changes no
-/// text.
+/// text, and not how deep the block is: a person may have moved it since the caller read the list.
 ///
 /// It is no step of the history: a state is a fact, and no undo has an agent go on that has ended. What can be undone
 /// and redone stays as it was.
@@ -49,13 +49,17 @@ fn with_the_role(
     let SetRoleRequest {
         document: name,
         block: number,
-        role,
+        kind,
     } = request;
     let block = held
         .shown_or_away(*number)
         .ok_or(DocumentsRefusal::NoSuchBlock { block: *number })?;
-    let has_it_already = block.role() == Some(role);
-    let document = held.clone().with_role(*number, role);
+    let role = Role {
+        kind: kind.clone(),
+        depth: block.role().map_or(0, |role| role.depth),
+    };
+    let has_it_already = block.role() == Some(&role);
+    let document = held.clone().with_role(*number, &role);
     if has_it_already || !block.is_shown() {
         return Ok(Changed {
             document,
@@ -63,7 +67,7 @@ fn with_the_role(
             outcome: (),
         });
     }
-    let (document, told) = told_in_full(documents, document, name, block)?;
+    let (document, told) = told_in_full(documents, document, name, *number)?;
     Ok(Changed {
         document,
         tells: vec![told],
@@ -77,10 +81,9 @@ fn told_in_full(
     documents: &Documents,
     document: Document,
     name: &DocumentName,
-    block: &Block,
+    block: BlockNumber,
 ) -> Result<(Document, DocumentEvent), DocumentsRefusal> {
-    let (followed, text) = with_a_file_read(documents, document, block.file());
-    let now = followed.block(block.number())?.now(&text)?;
-    let told = followed.list_changed(name, vec![now]);
+    let (followed, now) = blocks_now(documents, document, &[block])?;
+    let told = followed.list_changed(name, now);
     Ok((followed, told))
 }

@@ -5,7 +5,7 @@ use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_bloc
 use crate::documents::commands::set_role::{SetRoleRequest, set_role};
 use crate::documents::queries::every_block::every_block;
 use crate::documents::{
-    Asking, AskingState, BlockListed, BlockNumber, Role, RoleKind, ShownOrAway,
+    Asking, AskingState, BlockListed, BlockNumber, Place, Role, RoleKind, ShownOrAway,
 };
 use crate::notes::commands::open_blocks::{list_now, make_file};
 use crate::notes::internals::domain::places::notes_document;
@@ -90,21 +90,20 @@ fn write_the_end(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), 
 /// An agent that said nothing has no answer.
 fn write_the_answer(notes: &Notes, asked: BlockNumber, task: &Task) -> Result<(), NotesRefusal> {
     let text = text_of_a_block(&task.words);
-    let spot = list_now(notes)?.spot_of_the_answer(asked);
-    let Some(spot) = spot.filter(|_| !text.is_empty()) else {
+    if text.is_empty() || list_now(notes)?.block(asked).is_none() {
         return Ok(());
-    };
+    }
     let author = task.session.map_or(Author::Person, Author::Session);
     let add = AddBlockRequest {
         document: notes_document()?,
         file: make_file(notes, &text, author)?,
         node: None,
         at: None,
-        place: spot.place,
+        place: Place::LastUnder(asked),
     };
     let role = Role {
         kind: RoleKind::Answer,
-        depth: spot.depth,
+        depth: 0,
     };
     let made_by = MadeBy::Itself;
     make_block(&notes.documents, &MakeBlockRequest { add, role, made_by })?;
@@ -124,11 +123,10 @@ fn set_state(notes: &Notes, block: &BlockListed, state: AskingState) -> Result<(
         RoleKind::Task(asking) => RoleKind::Task(now(asking)),
         RoleKind::Note | RoleKind::Answer | RoleKind::Code => return Ok(()),
     };
-    let depth = role.depth;
     let request = SetRoleRequest {
         document: notes_document()?,
         block: block.number,
-        role: Role { kind, depth },
+        kind,
     };
     Ok(set_role(&notes.documents, &request)?)
 }

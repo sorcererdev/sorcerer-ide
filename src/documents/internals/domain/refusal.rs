@@ -5,6 +5,7 @@ use crate::workspace::Refusal;
 use super::block::BlockNumber;
 use super::document_name::DocumentName;
 use super::groups::GroupNumber;
+use super::moving::Direction;
 
 /// Why a request to the documents feature was refused. Nothing is changed by a refused request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +47,8 @@ pub enum DocumentsRefusal {
     /// `block` took the place of no other, or none of those can be shown any more. A file that was opened whole is
     /// such a block.
     NothingToGoBackTo { block: BlockNumber },
+    /// There is no place for `block` that way: nothing is above the first one to change places with.
+    NowhereToMove { block: BlockNumber, to: Direction },
     /// An agent gave no reason why the person should read a block.
     NoWhy,
     /// An agent named more than `most` blocks in one call.
@@ -103,6 +106,12 @@ impl DocumentsRefusal {
             DocumentsRefusal::NothingToGoBackTo { block } => {
                 format!("block {block} took the place of nothing smaller that can be shown.")
             }
+            DocumentsRefusal::NowhereToMove { to, .. } => match to {
+                Direction::Up => "it is the first one there.".to_string(),
+                Direction::Down => "it is the last one there.".to_string(),
+                Direction::Out => "it is under no other block.".to_string(),
+                Direction::In => "there is nothing above that it could go under.".to_string(),
+            },
             DocumentsRefusal::NoWhy => "it is not said why the person should read it.".to_string(),
             DocumentsRefusal::TooManyBlocks { most } => {
                 format!("one call names {most} blocks at most.")

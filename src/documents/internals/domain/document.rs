@@ -29,6 +29,12 @@ pub enum Place {
     Bottom,
     /// Right below this block, which has to be shown.
     Below(BlockNumber),
+    /// The last one under this block, which has to be shown: below all that is under it. A block with a role that is made
+    /// there is one deeper than that.
+    LastUnder(BlockNumber),
+    /// Below this block, which has to be shown, and all that is under it. A block with a role that is made there is as deep
+    /// as that.
+    Behind(BlockNumber),
 }
 
 /// A document as `open_document` and `document_text` give it: its name and its blocks as they

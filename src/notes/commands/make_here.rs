@@ -30,17 +30,16 @@ pub fn make_here(notes: &Notes, request: &MakeHereRequest) -> Result<Added, Note
     let _alone = notes.one_at_a_time();
     let list = list_now(notes)?;
     let here = request.at.and_then(|number| list.block(number));
-    if let Some((block, role)) = here.and_then(|block| turned(notes, block, request.what)) {
-        return turn(notes, block, role);
+    if let Some((block, kind)) = here.and_then(|block| turned(notes, block, request.what)) {
+        return turn(notes, block, kind);
     }
-    let spot = list.spot_for(request.what, request.at);
+    let add = AddBlockRequest {
+        place: list.place_for(request.what, request.at),
+        ..whole_file(make_file(notes, "", Author::Person)?)?
+    };
     let role = Role {
         kind: kind_of(request.what),
-        depth: spot.depth,
-    };
-    let add = AddBlockRequest {
-        place: spot.place,
-        ..whole_file(make_file(notes, "", Author::Person)?)?
+        depth: 0,
     };
     let made_by = MadeBy::ThePerson;
     let request = MakeBlockRequest { add, role, made_by };
@@ -52,24 +51,21 @@ fn turned<'a>(
     notes: &Notes,
     block: &'a BlockListed,
     what: ToMake,
-) -> Option<(&'a BlockListed, Role)> {
-    let role = block.role.as_ref()?;
-    let may_turn = match &role.kind {
+) -> Option<(&'a BlockListed, RoleKind)> {
+    let may_turn = match &block.role.as_ref()?.kind {
         RoleKind::Note => true,
         RoleKind::Question(asking) | RoleKind::Task(asking) => asking.state == AskingState::Open,
         RoleKind::Answer | RoleKind::Code => false,
     };
     let text = file_text(&notes.workspace, &block.file).ok()?.text;
-    let kind = kind_of(what);
-    let depth = role.depth;
-    (may_turn && text.trim().is_empty()).then_some((block, Role { kind, depth }))
+    (may_turn && text.trim().is_empty()).then_some((block, kind_of(what)))
 }
 
-fn turn(notes: &Notes, block: &BlockListed, role: Role) -> Result<Added, NotesRefusal> {
+fn turn(notes: &Notes, block: &BlockListed, kind: RoleKind) -> Result<Added, NotesRefusal> {
     let request = SetRoleRequest {
         document: notes_document()?,
         block: block.number,
-        role,
+        kind,
     };
     set_role(&notes.documents, &request)?;
     // Its file is shown already, so nothing is added: this gives the block as it is now.

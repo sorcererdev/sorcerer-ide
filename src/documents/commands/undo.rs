@@ -170,7 +170,7 @@ fn taken_back(documents: &Documents, document: &Document, turn: Turn) -> Result<
         before: document.clone(),
         group: Arc::clone(newest),
         taken_back,
-        read: files_of_the_blocks_turned(documents, document, newest),
+        read: files_of_the_blocks_turned(documents, document, newest, way),
         had_text,
     };
     match take_back_telling_since(&documents.workspace, &request, &followed) {
@@ -216,8 +216,9 @@ fn files_of_the_blocks_turned(
     documents: &Documents,
     document: &Document,
     group: &Group,
+    way: Way,
 ) -> BTreeMap<FilePath, TextAndChanges> {
-    let mut files = document.files_of(&group.away);
+    let mut files = document.files_that_turn(way, group);
     files.extend(files_of_a_deletion(group).cloned());
     let read = files.into_iter().filter_map(|file| {
         let request = ChangesAfterRequest {
@@ -344,9 +345,12 @@ impl Turning {
     fn changed_unseen(&self, followed: &Followed, shown: &[BlockNumber]) -> BTreeSet<BlockNumber> {
         match self.group.step {
             Step::Deleted => BTreeSet::new(),
-            Step::Typed | Step::TookOut | Step::PutBack | Step::Made | Step::ByAnAgent(_) => {
-                followed.changed_unseen(shown)
-            }
+            Step::Typed
+            | Step::TookOut
+            | Step::PutBack
+            | Step::Made
+            | Step::Moved(_)
+            | Step::ByAnAgent(_) => followed.changed_unseen(shown),
         }
     }
 
@@ -358,9 +362,12 @@ impl Turning {
     ) -> BTreeSet<FilePath> {
         match self.group.step {
             Step::PutBack => followed.files_changed_unseen(shown),
-            Step::Typed | Step::TookOut | Step::Deleted | Step::Made | Step::ByAnAgent(_) => {
-                BTreeSet::new()
-            }
+            Step::Typed
+            | Step::TookOut
+            | Step::Deleted
+            | Step::Made
+            | Step::Moved(_)
+            | Step::ByAnAgent(_) => BTreeSet::new(),
         }
     }
 }
@@ -370,7 +377,12 @@ impl Turning {
 fn gone_with_an_agent_s_step(group: &Group, blocks: &BlocksTurned) -> Vec<BlockNumber> {
     match group.step {
         Step::ByAnAgent(_) => blocks.gone_top_first(),
-        Step::Typed | Step::TookOut | Step::Deleted | Step::PutBack | Step::Made => Vec::new(),
+        Step::Typed
+        | Step::TookOut
+        | Step::Deleted
+        | Step::PutBack
+        | Step::Made
+        | Step::Moved(_) => Vec::new(),
     }
 }
 

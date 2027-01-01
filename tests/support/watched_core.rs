@@ -203,7 +203,7 @@ impl WatchedCore {
         let request = SetRoleRequest {
             document: DocumentName::main(),
             block: BlockNumber(block),
-            role,
+            kind: role.kind,
         };
         set_role(&self.documents, &request).unwrap();
     }

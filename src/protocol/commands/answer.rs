@@ -1202,6 +1202,7 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::NothingToUndo => "nothing_to_undo",
         DocumentsRefusal::NothingToRedo => "nothing_to_redo",
         DocumentsRefusal::NothingToGoBackTo { .. } => "nothing_to_go_back_to",
+        DocumentsRefusal::NowhereToMove { .. } => "nowhere_to_move",
         DocumentsRefusal::NoWhy => "no_why",
         DocumentsRefusal::TooManyBlocks { .. } => "too_many_blocks",
         DocumentsRefusal::NoBlocksNamed => "no_blocks_named",

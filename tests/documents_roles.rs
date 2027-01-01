@@ -112,7 +112,7 @@ fn try_to_set(core: &Core, block: u64, role: Role) -> Result<(), DocumentsRefusa
     let request = SetRoleRequest {
         document: DocumentName::main(),
         block: BlockNumber(block),
-        role,
+        kind: role.kind,
     };
     set_role(&core.documents, &request)
 }
@@ -281,15 +281,22 @@ fn each_part_of_a_divided_block_has_its_role() {
 
 #[test]
 fn a_note_becomes_a_question_and_then_is_done() {
-    let core = with_two_files();
-    make(&core, QUESTION, "file", a_note());
-    told(&core.documents);
+    let core = with_a_note_and_a_question();
 
     for role in each_state().map(a_question) {
-        set(&core, 1, role.clone());
+        set(
+            &core,
+            1,
+            Role {
+                depth: 7,
+                ..role.clone()
+            },
+        );
+        set(&core, 2, role.clone());
 
-        assert_eq!(role_of(&core, 1), Some(role));
-        assert_eq!(lists_told(&core), [core.blocks()]);
+        // How deep they are is of their place, and no caller of this knows it.
+        assert_eq!(role_of(&core, 2), Some(role.clone()));
+        assert_eq!(role_of(&core, 1), Some(Role { depth: 0, ..role }));
     }
 }
 

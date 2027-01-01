@@ -12,6 +12,7 @@ use sorcerer_ide::documents::commands::delete_definition::{
     DefinitionDeleted, DeleteDefinitionRequest, delete_definition,
 };
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
+use sorcerer_ide::documents::commands::move_block::{MoveBlockRequest, move_block};
 use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::remove_all_blocks::remove_all_blocks;
 use sorcerer_ide::documents::commands::remove_block::remove_block;
@@ -28,8 +29,8 @@ use sorcerer_ide::documents::queries::definition_in_block::{
 };
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    AgentNamed, BlockNow, BlockNumber, BlockTextEdit, ByteInFile, DocumentName, DocumentsRefusal,
-    GroupNumber, InGroup, Place, Why,
+    AgentNamed, BlockNow, BlockNumber, BlockTextEdit, ByteInFile, Direction, DocumentName,
+    DocumentsRefusal, GroupNumber, InGroup, Place, Why,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
@@ -202,6 +203,16 @@ impl Core {
 
     pub fn take_all_out(&self) {
         remove_all_blocks(&self.documents, &DocumentName::main()).unwrap();
+    }
+
+    /// Moves block `number` one place that way.
+    pub fn try_to_move(&self, number: u64, to: Direction) -> Result<(), DocumentsRefusal> {
+        let request = MoveBlockRequest {
+            document: DocumentName::main(),
+            block: BlockNumber(number),
+            to,
+        };
+        move_block(&self.documents, &request)
     }
 
     /// Shows the whole file, in the place of its blocks, as `space z` on one of them does. Gives the block that shows it.

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::workspace::{ChangeNumber, FilePath, Refusal, SessionNumber};
 
 use super::block::BlockNumber;
+use super::moving::Moved;
 use super::own_changes::BlockBytes;
 use super::refusal::DocumentsRefusal;
 
@@ -118,6 +119,8 @@ pub enum Step {
     PutBack,
     /// They made a block with a role, such as a note or a question.
     Made,
+    /// They moved a block with all that is under it.
+    Moved(Moved),
     /// Not a person but the agent of this session showed blocks, or took some out, in one call or more.
     ByAnAgent(SessionNumber),
 }
@@ -296,6 +299,18 @@ impl Groups {
                 brought: vec![block],
                 ..BlocksAway::default()
             },
+        })
+    }
+
+    /// The groups once a person moved a block with all that is under it. That is a step too, and it holds no edit: the undo
+    /// puts it back.
+    pub fn moved_a_block(self, moved: Moved) -> Groups {
+        let number = self.next_number();
+        self.with_one_more(Group {
+            number,
+            step: Step::Moved(moved),
+            changes: Vec::new(),
+            away: BlocksAway::default(),
         })
     }
 
