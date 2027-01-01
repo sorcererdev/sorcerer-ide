@@ -43,7 +43,7 @@ impl Document {
             return vec![number];
         };
         let head = head_of_the_exchange(&shown, &nesting, index);
-        let heads = std::iter::once(head).chain(what_goes_on_from(&shown, &nesting, head));
+        let heads = with_what_goes_on_from(&shown, &nesting, head).into_iter();
         let runs = heads.flat_map(|head| nesting.run_of(head));
         runs.map(|index| shown[index].number()).collect()
     }
@@ -92,21 +92,43 @@ fn head_of_the_exchange(shown: &[&Block], nesting: &Nesting, index: usize) -> us
     asked_in.unwrap_or(index)
 }
 
-/// The questions and the tasks that go on from the one at `head`, straight or from another that does, top first. They are as
-/// deep and under the same block, and end with the next that begins anew. None that is at work is among them.
-fn what_goes_on_from(shown: &[&Block], nesting: &Nesting, head: usize) -> Vec<usize> {
-    if asking_of(shown[head]).is_none() {
-        return Vec::new();
-    }
+/// The questions and the tasks that go on from the one at `head`, straight or from another that does, top first,
+/// and that one before them. They are as deep and under the same block. None that is at work is among them.
+fn with_what_goes_on_from(shown: &[&Block], nesting: &Nesting, head: usize) -> Vec<usize> {
     let depth = nesting.depth(head);
-    let beside = (head + 1..shown.len()).take_while(|index| nesting.depth(*index) >= depth);
-    let beside = beside.filter(|index| nesting.depth(*index) == depth);
-    let asked = beside.filter_map(|index| Some((index, asking_of(shown[index])?)));
-    let going_on = asked.take_while(|(_, asking)| asking.begins == Begins::FromAbove);
-    let going_on = going_on.map(|(index, _)| index);
-    going_on
-        .filter(|index| !is_at_work(shown[*index]))
-        .collect()
+    let beside = (head..shown.len()).take_while(|index| nesting.depth(*index) >= depth);
+    let beside: Vec<usize> = beside
+        .filter(|index| nesting.depth(*index) == depth)
+        .collect();
+    let after_the_head = beside.iter().enumerate().skip(1);
+    after_the_head.fold(vec![head], |mut together, (at, index)| {
+        let from = goes_on_from(shown, &beside[..at], *index);
+        if from.is_some_and(|from| together.contains(&from)) && !is_at_work(shown[*index]) {
+            together.push(*index);
+        }
+        together
+    })
+}
+
+/// Which of `above`, top first, the question or the task at `index` goes on from: the nearest that had its answer as this one
+/// was sent, or that has it now where this one was not sent yet. One that was put in between since is not it.
+fn goes_on_from(shown: &[&Block], above: &[usize], index: usize) -> Option<usize> {
+    let asking = asking_of(shown[index]).filter(|asking| asking.begins == Begins::FromAbove)?;
+    let sent = match asking.state {
+        AskingState::Open => None,
+        AskingState::AtWork { .. } | AskingState::Done { .. } | AskingState::Failed { .. } => {
+            asking.sent.map(|sent| sent.at)
+        }
+    };
+    let had_its_answer = |other: &&usize| match asking_of(shown[**other]).map(|other| &other.state)
+    {
+        Some(AskingState::Done {
+            at,
+            conversation: Some(_),
+        }) => at.zip(sent).is_none_or(|(done, sent)| done <= sent),
+        _ => false,
+    };
+    above.iter().rev().find(had_its_answer).copied()
 }
 
 fn is_at_work(block: &Block) -> bool {

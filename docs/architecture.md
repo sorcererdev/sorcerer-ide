@@ -764,8 +764,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
   does not keep it. The removal is a step of the history, and the edits of the file may be unsaved (both below).
   The file stays held.
 - **An exchange goes as one.** Where the block of a `remove_block` is a question, a task or an answer, all of its exchange goes:
-  the question with all that is under it, and each exchange that goes on from it (`goes_with` in `domain/runs.rs`). A note that
-  stands beside them stays, and so does a follow-up that an agent is at work on.
+  the question with all that is under it, and each exchange that goes on from it (`goes_with` in `domain/runs.rs`). No block names
+  the one it goes on from: it is the nearest above that had its answer as this one was given. So a new question that is put between
+  two exchanges takes none with it. A note that stands beside them stays, and so does a follow-up that an agent is at work on.
+
 - **`remove_all_blocks`** does the same to every shown block at once, the lost and the unreadable ones too, but for a question or a
   task that an agent is at work on, which stays with what it is under and what is under it (`all_but_those_at_work`). It is one
   change of the list, told of once, and one group of the history, so one undo shows them all again, each at its place.
@@ -895,8 +897,10 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 - **What was sent stays as it is.** An edit in a question or a task that is at work or done, or in an answer, is refused as
   `kept_as_it_is` (`may_be_typed_in` in `domain/kept_as_it_is.rs`), all the edits of that request with it. One that failed or was
   stopped can be changed, and given again. Code that is shown under an answer can be changed as any code. An undo does not change a
-  kept text either: where the newest group was typed in one, or made one, the turn passes over that group to the one below it
-  (`keeps_what_was_done_in`), and a redo does the same.
+  kept text either: what the newest group typed in one is taken out of that group for good (`what_can_be_turned_of`), and the rest
+  of it is turned, as where one edit took out a part of a note and of the question below it. A group with nothing else, or one that
+  made a kept block, is forgotten, and the one below it is turned. A redo does the same.
+
 - **A key from before a finding.** A finding moves edges and changes no text, so it has no change number.
   Findings have a number of their own, from 1 in each document. A block carries the last one that moved an
   edge in its file (0 before the first, and always for a block of a whole file), and an edit names it. Each block

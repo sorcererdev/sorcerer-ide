@@ -141,6 +141,25 @@ fn an_undo_leaves_what_was_sent_and_takes_back_what_was_before_it() {
     assert_eq!(core.shows(), shown);
 }
 
+/// What was undone in the question before it was sent is in no step any more, also once its agent was stopped.
+#[test]
+fn no_undo_types_in_it_what_was_undone_before_it_was_sent() {
+    let core = with_a_question();
+    core.types(2, "now ");
+    core.types(1, "far ");
+    core.undoes().unwrap();
+    core.undoes().unwrap();
+    let task = gives(&core, 2);
+    redo(core.documents(), &notes_document(), Author::Person).unwrap();
+    assert_eq!(core.shows(), ["note 0 far above\n", "question 0 first?\n"]);
+    stop_task(&core.tasks.tasks, task).unwrap();
+    ends(&core, 0);
+
+    core.undoes().unwrap();
+    assert_eq!(core.shows(), ["note 0 above\n", "question 0 first?\n"]);
+    assert_eq!(core.undoes(), Err(DocumentsRefusal::NothingToUndo));
+}
+
 // --- What goes as one ---
 
 #[test]
@@ -208,6 +227,27 @@ fn a_follow_up_that_an_agent_is_at_work_on_stays() {
     assert_eq!(core.shows(), ["note 0 above\n", "question 0 second?"]);
 
     core.undoes().unwrap();
+    assert_eq!(core.shows(), before);
+}
+
+/// Each new question on the first answer stands above those asked on it before, which did not go on from it.
+#[test]
+fn what_was_asked_before_it_stays_as_one_put_in_between_goes() {
+    let core = with_an_answer();
+    let earlier = makes(&core, AQuestion, 3, "earlier?");
+    gives(&core, earlier);
+    is_answered(&core, 1, "Yes.");
+    let before = core.shows();
+
+    core.tasks.clock.forward(60);
+    let between = makes(&core, AQuestion, 3, "between?");
+    core.takes_out(between);
+    assert_eq!(core.shows(), before, "it was not sent");
+    core.undoes().unwrap();
+
+    gives(&core, between);
+    is_answered(&core, 2, "No.");
+    core.takes_out(between);
     assert_eq!(core.shows(), before);
 }
 

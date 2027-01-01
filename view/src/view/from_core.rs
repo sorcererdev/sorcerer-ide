@@ -223,10 +223,11 @@ impl View {
                 let why = why_not_done(reply, NO_ANSWER_TO_ADDING);
                 self.say_that_nothing_is_searched(what, typed, why);
             }
-            (
-                Some(Asked::Removed),
-                Reply::Ok(Answer::BlockRemoved { .. } | Answer::AllBlocksRemoved { .. }),
-            ) => {
+            (Some(Asked::Removed), Reply::Ok(Answer::BlockRemoved { .. })) => {
+                self.read_again_without_the_block();
+            }
+            (Some(Asked::Removed), Reply::Ok(Answer::AllBlocksRemoved { .. })) => {
+                self.all_were_taken_out();
                 self.read_again_without_the_block();
             }
             (Some(Asked::Left { landing }), Reply::Ok(Answer::BlockRemoved { .. })) => {
@@ -559,6 +560,7 @@ impl View {
             }
             self.show_the_notice_from_before_the_close();
         }
+        self.say_what_stayed_as_all_went(had_opened);
         if opens_for_the_first_time {
             self.go_to_the_file_to_show();
         }

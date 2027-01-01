@@ -14,6 +14,7 @@ pub mod going_over;
 pub mod kept_as_it_is;
 pub mod listing_lines;
 pub mod making_a_file;
+pub mod not_told_yet;
 pub mod noting;
 pub mod operators;
 pub mod panels;

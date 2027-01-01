@@ -21,13 +21,11 @@ use crate::selections::selection_set::SelectionSet;
 use crate::selections::targets::{Steps, position_of};
 use crate::view::View;
 use crate::view::given_indents::DoneWith;
+use crate::view::not_told_yet::STAYS_WHILE_AT_WORK;
 use crate::waiting::Waiting;
 
 /// Shown where somebody removed the block with the cursor while keys that edit it waited for the core.
 const KEYS_WERE_LET_GO: &str = "the block is gone, and so are the keys typed after that";
-
-/// Shown when all is to be taken out and an agent is at work on some of it.
-const STAYS_WHILE_AT_WORK: &str = "what an agent is at work on stays";
 
 impl View {
     /// The prompt, while it is open.
@@ -471,10 +469,8 @@ impl View {
             return self.have_done_with_the_kept(&shown);
         }
         let going = self.blocks_that_go_with_all();
-        if going.len() < shown.len() {
-            self.give_notice(STAYS_WHILE_AT_WORK.to_string());
-        }
         if going.is_empty() {
+            self.give_notice(STAYS_WHILE_AT_WORK.to_string());
             return Ran::GivesUp;
         }
         self.exchange.ask_to_remove_all(going);

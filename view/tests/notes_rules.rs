@@ -147,6 +147,47 @@ fn a_question_is_locked_as_it_is_sent() {
     assert_eq!(two.listed_in_the_notes(), ["0 question at_work: irst?"]);
 }
 
+/// The core has said that it has the question, and not yet that an agent is at work on it.
+#[test]
+fn what_is_typed_right_behind_enter_is_in_a_note_below() {
+    let core = TestCore::with_version_a();
+    core.disk.write(NOTES, "- [?] first?\n");
+    let mut two = TwoBuffers::over(core);
+    two.press("space p");
+
+    two.press_at_once("enter i m i n e escape");
+    two.settle();
+    two.take_until(Buffer::Notes, has_one_at_work);
+
+    assert_eq!(
+        two.listed_in_the_notes(),
+        ["0 question at_work: first?", "0 note: mine"]
+    );
+}
+
+/// One `d` takes a part of both. The question is sent then, so its part is for good, and that of the note comes back.
+#[test]
+fn an_undo_brings_back_what_the_same_edit_took_from_a_note() {
+    let core = TestCore::with_version_a();
+    core.disk.write(NOTES, "above\n- [?] first?\n");
+    let mut two = TwoBuffers::over(core);
+    two.press("space p l l v j d");
+    assert_eq!(
+        two.listed_in_the_notes(),
+        ["0 note: ab", "0 question open: st?"]
+    );
+    two.press("j enter");
+    two.take_until(Buffer::Notes, has_one_at_work);
+
+    two.press("u");
+    let undone = ["0 note: above", "0 question at_work: st?"];
+    assert_eq!(two.listed_in_the_notes(), undone);
+
+    two.press("ctrl-r");
+    let redone = ["0 note: ab", "0 question at_work: st?"];
+    assert_eq!(two.listed_in_the_notes(), redone);
+}
+
 #[test]
 fn it_is_copied_as_any_text() {
     let mut two = with_an_answer();
@@ -199,5 +240,49 @@ fn what_an_agent_is_at_work_on_stays_and_that_is_said() {
 
         assert_eq!(two.listed_in_the_notes(), ["0 question at_work: first?"]);
         assert_eq!(status(&two), "what an agent is at work on stays");
+    }
+}
+
+/// The question is not in the list, so only the core knows that an agent is at work on it.
+#[test]
+fn it_is_said_too_where_the_work_is_folded_away() {
+    let core = TestCore::with_version_a();
+    core.disk.write(NOTES, "above\n- [ ] later\n");
+    let mut two = TwoBuffers::over(core);
+    two.press("space p space q w h y escape enter");
+    two.take_until(Buffer::Notes, has_one_at_work);
+    two.press("k tab");
+    assert_eq!(
+        two.listed_in_the_notes(),
+        ["0 note: above", "0 task open: later"]
+    );
+
+    for _ in 0..2 {
+        two.press("space X");
+
+        assert_eq!(two.listed_in_the_notes(), ["0 note: above"]);
+        assert_eq!(status(&two), "what an agent is at work on stays");
+    }
+}
+
+/// A follow-up that the person thinks better of. It stands above the one that was asked before.
+#[test]
+fn a_backspace_in_an_empty_follow_up_takes_out_that_one_alone() {
+    let mut two = with_an_answer();
+    two.press("j j space q a n d escape enter");
+    two.core.task_agents.connects(1);
+    two.core.task_agents.is_done(1, "Yes.");
+    two.take_the_answer_of_the_task("Yes.");
+    let before = two.listed_in_the_notes();
+    assert_eq!(before.len(), 5);
+
+    for leaves in ["backspace", "escape space x"] {
+        two.press("g g j j space q");
+        assert_eq!(two.listed_in_the_notes().len(), 6);
+
+        two.press(leaves);
+
+        assert_eq!(two.listed_in_the_notes(), before, "{leaves}");
+        two.press("escape");
     }
 }

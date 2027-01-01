@@ -48,6 +48,7 @@ use crate::tasks::Tasks;
 use crate::theme_list::Themes;
 use crate::tree::Tree;
 use crate::view::given_indents::DoneWith;
+use crate::view::not_told_yet::NotToldYet;
 use crate::view::reviewing::Rejects;
 use crate::view::starting::start_keys;
 
@@ -118,6 +119,8 @@ pub struct View {
     /// Whether the core has said which blocks there are, those of the notes too where it is their view. It has not before they
     /// came, nor where it refused them: then no block is shown, and there can be some.
     pub(super) knows_its_blocks: bool,
+    /// What the core has said yes to in the notes, and what no list says yet.
+    pub(super) not_told_yet: NotToldYet,
     /// How often the stars have moved on.
     pub(super) star_step: u32,
     /// What is waited for of the core, and which of it has lasted long.
@@ -202,6 +205,7 @@ impl View {
             colors,
             start_keys: start_keys(&mapping, to_show.buffer(), Neighbor::None),
             knows_its_blocks: false,
+            not_told_yet: NotToldYet::default(),
             star_step: 0,
             waits: Waits::default(),
             keys: KeyState::at_the_start(mapping).in_the_buffer(to_show.buffer()),

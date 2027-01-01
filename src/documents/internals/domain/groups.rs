@@ -554,7 +554,8 @@ impl Groups {
             && self.refused_last.that_way(way) == newest
     }
 
-    fn without_the_newest(mut self, way: Way) -> Groups {
+    /// The groups with the newest that way forgotten.
+    pub fn without_the_newest(mut self, way: Way) -> Groups {
         match way {
             Way::Undo => self.made.pop(),
             Way::Redo => self.undone.pop(),
