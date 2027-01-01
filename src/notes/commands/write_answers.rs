@@ -4,6 +4,9 @@ use crate::agents::WhyFailed;
 use crate::documents::commands::add_block::AddBlockRequest;
 use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use crate::documents::commands::set_role::{SetRoleRequest, set_role};
+use crate::documents::commands::show_code_under::{
+    CodeToShow, ShowCodeUnderRequest, show_code_under,
+};
 use crate::documents::queries::every_block::every_block;
 use crate::documents::{
     Asking, AskingState, BlockListed, BlockNumber, DocumentsRefusal, Place, Role, RoleKind,
@@ -15,12 +18,14 @@ use crate::notes::internals::domain::places::notes_document;
 use crate::notes::internals::domain::refusal::NotesRefusal;
 use crate::notes::internals::domain::told::text_of_a_block;
 use crate::notes::main::Notes;
+use crate::review::queries::changed_by::changed_by;
+use crate::review::{ChangedBy, CodeChanged};
 use crate::tasks::commands::note_the_ends::note_the_ends;
 use crate::tasks::commands::take_the_end::take_the_end;
 use crate::tasks::queries::tasks_now::tasks_now;
 use crate::tasks::{Noted, State, Task, TasksRefusal, Why};
-use crate::workspace::Author;
 use crate::workspace::queries::events_announced::events_announced;
+use crate::workspace::{Author, HeldNode};
 use std::time::SystemTime;
 
 /// The `write_answers` command: for each task that a block of the notes asks for and that is over, what the block is now,
@@ -31,6 +36,11 @@ use std::time::SystemTime;
 /// One that failed says why, and one that the person stopped is open again. No cursor moves, and it is no step of the
 /// history: an undo is still about what the person did last. One whose agent did not take up an earlier conversation is given
 /// again at once, as one that begins anew.
+///
+/// What its agent changed is counted on the block, also where it failed or was stopped, and is shown as blocks of code under
+/// the answer, or under the block itself where there is none. They are folded away there (see `show_code_under`). So that no
+/// change is missed, the end is written once all that came before it was followed: nobody waits for that, and it is news of
+/// the task (see `take_the_end`).
 ///
 /// A question that was taken out keeps its end waiting until an undo shows it. Once a save has forgotten it there is nowhere
 /// to write, and the answer is with the task. Each end is written once, whoever calls this at the same time.
@@ -95,11 +105,22 @@ fn write_the_end(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), 
         _ => AskingState::Open,
     };
     let is_done = matches!(state, AskingState::Done { .. });
-    set_state(notes, block, state)?;
-    if is_done {
-        write_the_answer(notes, block.number, task)?;
-    }
-    Ok(())
+    let changed = what_it_changed(notes, task);
+    set_state(notes, block, state, changed.count)?;
+    let answer = if is_done {
+        write_the_answer(notes, block.number, task)?
+    } else {
+        None
+    };
+    show_the_code(notes, answer.unwrap_or(block.number), changed.code)
+}
+
+/// What the agent of `task` changed and no person has decided on. A task that failed or was stopped has some too.
+fn what_it_changed(notes: &Notes, task: &Task) -> ChangedBy {
+    let session = task.session;
+    session.map_or_else(ChangedBy::default, |session| {
+        changed_by(&notes.review, session)
+    })
 }
 
 /// The conversation that `task` was to go on from is gone, and nothing was done. So its block is given again as one that
@@ -107,7 +128,7 @@ fn write_the_end(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), 
 fn begin_anew(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), NotesRefusal> {
     match give_anew(notes, block.number, task) {
         Ok(_) => Ok(()),
-        Err(refusal) => set_state(notes, block, not_given_again(&refusal, task.ended_at)),
+        Err(refusal) => set_state(notes, block, not_given_again(&refusal, task.ended_at), 0),
     }
 }
 
@@ -125,10 +146,14 @@ fn not_given_again(refusal: &NotesRefusal, at: Option<SystemTime>) -> AskingStat
 }
 
 /// An agent that said nothing has no answer.
-fn write_the_answer(notes: &Notes, asked: BlockNumber, task: &Task) -> Result<(), NotesRefusal> {
+fn write_the_answer(
+    notes: &Notes,
+    asked: BlockNumber,
+    task: &Task,
+) -> Result<Option<BlockNumber>, NotesRefusal> {
     let text = text_of_a_block(&task.words);
     if text.is_empty() || list_now(notes)?.block(asked).is_none() {
-        return Ok(());
+        return Ok(None);
     }
     let author = task.session.map_or(Author::Person, Author::Session);
     let add = AddBlockRequest {
@@ -143,16 +168,41 @@ fn write_the_answer(notes: &Notes, asked: BlockNumber, task: &Task) -> Result<()
         depth: 0,
     };
     let made_by = MadeBy::Itself;
-    make_block(&notes.documents, &MakeBlockRequest { add, role, made_by })?;
-    Ok(())
+    let made = make_block(&notes.documents, &MakeBlockRequest { add, role, made_by })?;
+    Ok(Some(made.block.number))
 }
 
-fn set_state(notes: &Notes, block: &BlockListed, state: AskingState) -> Result<(), NotesRefusal> {
+/// Shows what was changed under `under`, folded away. What cannot be shown was counted all the same.
+fn show_the_code(
+    notes: &Notes,
+    under: BlockNumber,
+    code: Vec<CodeChanged>,
+) -> Result<(), NotesRefusal> {
+    let code = code.into_iter().map(|code| CodeToShow {
+        file: code.file,
+        node: code.node.map(HeldNode::of),
+    });
+    let request = ShowCodeUnderRequest {
+        document: notes_document()?,
+        under,
+        code: code.collect(),
+    };
+    Ok(show_code_under(&notes.documents, &request)?)
+}
+
+/// Has `block` say how far it is, and that its agent has `changed` so many definitions and files.
+fn set_state(
+    notes: &Notes,
+    block: &BlockListed,
+    state: AskingState,
+    changed: usize,
+) -> Result<(), NotesRefusal> {
     let Some(role) = block.role.as_ref() else {
         return Ok(());
     };
     let now = |asking: &Asking| Asking {
         state,
+        changed,
         ..asking.clone()
     };
     let kind = match &role.kind {
@@ -171,7 +221,7 @@ fn set_state(notes: &Notes, block: &BlockListed, state: AskingState) -> Result<(
 /// A block whose task is gone, as 20 newer ones ended while it was away, would say for good that an agent is at work.
 fn open_what_nobody_works_on(notes: &Notes) {
     for block in blocks_nobody_works_on(notes) {
-        drop(set_state(notes, &block, AskingState::Open));
+        drop(set_state(notes, &block, AskingState::Open, 0));
     }
 }
 

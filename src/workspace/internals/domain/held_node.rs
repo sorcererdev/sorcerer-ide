@@ -19,6 +19,20 @@ pub struct HeldNode {
     pub hash: HexStart,
 }
 
+impl HeldNode {
+    /// The node `id`, held with all of its version and its hash: what the core itself has read and asks for next.
+    pub fn of(id: NodeId) -> HeldNode {
+        let whole = |digits: String| {
+            HexStart::parse(&digits).expect("a version and a hash are written as 32 hex digits")
+        };
+        HeldNode {
+            position: id.position,
+            version: whole(id.version.to_string()),
+            hash: whole(id.hash.to_string()),
+        }
+    }
+}
+
 /// A place beside a node, for new code: directly above it, or directly below. `After` the held
 /// node `113@f5742195.5ba67b5e` is below the second test of `tests/clock.rs`.
 #[derive(Clone, Debug, PartialEq, Eq)]

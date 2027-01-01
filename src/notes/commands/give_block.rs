@@ -141,6 +141,8 @@ impl Given {
             state: AskingState::AtWork {
                 since: task.given_at,
             },
+            // What the one before it changed is not what this one does.
+            changed: 0,
             ..self.asking.clone()
         };
         match self.asked {

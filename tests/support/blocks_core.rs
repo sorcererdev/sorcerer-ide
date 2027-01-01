@@ -106,6 +106,7 @@ impl BlocksCore {
             Arc::clone(&tasks.core.workspace),
             Arc::clone(&tasks.core.documents),
             Arc::clone(&tasks.tasks),
+            Arc::clone(&review),
         );
         BlocksCore {
             tasks,
