@@ -83,6 +83,7 @@ fn files_found(
         IgnoredFiles::Found => FilePath::new(request.typed.trim()).ok(),
         IgnoredFiles::LeftOut => None,
     };
+    let whole_path = whole_path.filter(|path| !path.is_the_editors_own());
     let Some(path) = whole_path else {
         return found;
     };

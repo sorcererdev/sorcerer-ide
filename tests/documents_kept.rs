@@ -711,7 +711,7 @@ fn the_store_is_one_json_file() {
         "kind": "function_item", "first_line": FN_NOW,
         "hash": hash, "rank_of_the_hash": 1, "rank_of_the_label": 1
     });
-    let expected = json!({"format": 3, "documents": [
+    let expected = json!({"format": 4, "documents": [
         {"name": "main", "next_number": 2, "blocks": [block]}
     ]});
     assert_eq!(written, expected);
@@ -767,7 +767,7 @@ fn an_unreadable_store_is_set_aside(bytes: &[u8]) {
 
 /// A store with `blocks` in the document `name`, whose next block is number 3.
 fn a_store_with(name: &str, blocks: &[Value]) -> Vec<u8> {
-    let store = json!({"format": 3, "documents": [
+    let store = json!({"format": 4, "documents": [
         {"name": name, "next_number": 3, "blocks": blocks}
     ]});
     store.to_string().into_bytes()
@@ -808,8 +808,8 @@ fn a_store_of_a_format_that_never_was_is_set_aside() {
 #[test]
 fn a_store_of_a_later_format_is_left_where_it_is() {
     for bytes in [
-        &br#"{"format":4,"documents":[]}"#[..],
-        &br#"{"format":4,"pages":{}}"#[..],
+        &br#"{"format":5,"documents":[]}"#[..],
+        &br#"{"format":5,"pages":{}}"#[..],
     ] {
         let dir = repository();
         put_a_store(&dir, bytes);
@@ -827,7 +827,7 @@ fn a_store_of_a_later_format_is_left_where_it_is() {
 
 /// The core before this one wrote it. It has all that a block had then, so nobody loses their document.
 #[test]
-fn a_store_of_format_1_is_read_and_written_as_3_at_the_next_change() {
+fn a_store_of_format_1_is_read_and_written_as_4_at_the_next_change() {
     let dir = repository();
     let before = json!({"format": 1, "documents": [
         {"name": "main", "next_number": 3, "blocks": [a_kept_block(1, A_PATH)]}
@@ -841,7 +841,7 @@ fn a_store_of_format_1_is_read_and_written_as_3_at_the_next_change() {
 
     core.remove(1);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 3);
+    assert_eq!(written["format"], 4);
     assert_eq!(written["documents"][0]["next_number"], 3);
 }
 
@@ -989,7 +989,7 @@ fn a_store_with_a_role_that_is_not_known_is_set_aside() {
 
 /// The core before this one wrote it. Every block is there, with who brought it.
 #[test]
-fn a_store_of_format_2_is_read_and_written_as_3_at_the_next_change() {
+fn a_store_of_format_2_is_read_and_written_as_4_at_the_next_change() {
     let dir = repository();
     let mut block = a_kept_block(1, A_PATH);
     block["brought"] = json!({"by": "task 1  show the clock", "why": "says the time"});
@@ -1007,9 +1007,28 @@ fn a_store_of_format_2_is_read_and_written_as_3_at_the_next_change() {
     assert!(!set_aside_of(&dir).exists());
     core.add(A_PATH, FN_AT);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 3);
+    assert_eq!(written["format"], 4);
     let kept = &written["documents"][0]["blocks"][0];
     assert_eq!(kept["brought"], block["brought"]);
+}
+
+/// A core of format 3 has a time for each question that is done. One that is done at no known time it cannot read, so the
+/// store says another format, and such a core leaves it where it is.
+#[test]
+fn a_store_of_format_3_is_read_and_written_as_4_at_the_next_change() {
+    let dir = repository();
+    let role = a_kept_question(&json!({"done": {"at": 120}}));
+    let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
+    before["format"] = 3.into();
+    put_a_store(&dir, before.to_string().as_bytes());
+
+    let core = Core::serving(dir.path());
+
+    let done = AskingState::Done { at: Some(at(120)) };
+    assert_eq!(core.blocks()[0].role, Some(a_question(done)));
+    core.add(A_PATH, FN_AT);
+    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
+    assert_eq!(written["format"], 4);
 }
 
 #[test]
@@ -1047,7 +1066,7 @@ fn a_store_that_uses_a_number_twice_is_set_aside() {
 /// A name that this core does not know would be gone after its next write.
 #[test]
 fn a_store_that_says_more_than_is_known_is_set_aside() {
-    an_unreadable_store_is_set_aside(br#"{"format":3,"documents":[],"pages":[]}"#);
+    an_unreadable_store_is_set_aside(br#"{"format":4,"documents":[],"pages":[]}"#);
 }
 
 #[test]

@@ -117,7 +117,6 @@ cargo bench -p sorcerer-ide        # the time budgets of the kernel, of a key, o
 cargo bench -p sorcerer-ide-view   # those of breaking long lines into rows and of the tree of files (the same)
 ```
 
-
 and these on Linux:
 
 ```sh

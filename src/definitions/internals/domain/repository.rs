@@ -309,7 +309,8 @@ impl Repository {
         }
     }
 
-    /// Every row that there is of `what`, each with its place: that of its file, and its own among those of the file.
+    /// Every row that there is of `what`, each with its place: that of its file, and its own among those of the file. The
+    /// editor's own files are not among the files: a person reads those as the notes.
     fn rows(
         &self,
         what: What,
@@ -331,6 +332,7 @@ impl Repository {
         let ignored = places.zip(ignored);
         of_each_file
             .chain(ignored.map(|(place, path)| ((place, 0), Row::of_a_file(path, ToGit::Ignored))))
+            .filter(move |(_, row)| what != What::Files || !row.path.is_the_editors_own())
     }
 
     fn place_of(&self, path: &FilePath) -> Option<usize> {

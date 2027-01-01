@@ -96,6 +96,23 @@ fn a_file_that_git_ignores_is_found_and_said_to_be_one() {
     assert_eq!(found, [(".env", true)]);
 }
 
+/// Each block of the notes is a file there, and the person reads them as the notes. Without Git no file is ignored.
+#[test]
+fn the_files_of_the_notes_are_not_found_by_path_or_by_name() {
+    let (core, disk) = WatchedCore::in_memory_and_its_disk();
+    disk.write(".sorcerer-ide/blocks/1.md", "why\n");
+    disk.write(".sorcerer-ide/blocks/2.md", "how\n");
+    disk.ignore(".sorcerer-ide/blocks/1.md");
+    read_and_tell(&core);
+
+    let whole_paths = [".sorcerer-ide/blocks/1.md", ".sorcerer-ide/blocks/2.md"];
+    for typed in ["", "md", "blocks"].into_iter().chain(whole_paths) {
+        let (rows, _) = rows_of(answer(&core.protocol, find(WireWhat::Files, typed)));
+        let mut found = rows.iter().map(|row| &*row.file);
+        assert!(found.all(|file| file == A_PATH), "{typed}");
+    }
+}
+
 #[test]
 fn before_the_first_reading_an_answer_is_not_complete() {
     let core = WatchedCore::in_memory();
