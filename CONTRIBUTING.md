@@ -271,31 +271,36 @@ The list of what agents changed, and your notes, have keys of their own:
   window of fewer than 82 columns has room for one: it opens with the code, and `space v` says so.
 - A pane with nothing in it says what it is for and names its first keys. In empty notes `i`, `a` and `o` begin the first
   note. Until you write or ask something, no file is made for your notes.
-- In the notes `space o` makes a new block for a note, `space q` one for a question and `space t` one for a task, below where
+- In the notes `space o` makes a new block for a text, `space q` one for a question and `space t` one for a task, below where
   you are; an empty block becomes it. `backspace` in an empty block takes it out again, and `space x` takes out any.
   `enter` gives a question or a task to an agent, which is told that text and all that you have in the notes and in the code,
-  what is folded away too, but for code that Git ignores. Type
+  closed blocks too, but for code that Git ignores. What you ask on a question, a task or an answer goes on from that
+  conversation. Type
   on meanwhile: the header says `✦ question  since 15:40`, and then `● question  answered 15:52`, with the answer in a block
-  below. `✗` says that it failed, and why; `enter` gives it again. The agent of a question has only the tools that
+  right below. `✗` says that it failed, and why; `enter` gives it again. The agent of a question has only the tools that
   read. `enter` on a task that is done goes to the code that it changed.
-- `space a` in the notes finds a definition and puts it there, under the block that you are in. `space q` on it asks about it.
+- `space a` in the notes finds a definition and puts it there, below the block that you are in. `space q` on it asks about it.
   It is the code itself, so you can change it there, and `enter` on it goes to the same line in the code pane. To find one for
   the code pane instead, press `ctrl-h` first.
 
-- In the notes a block that is under another is drawn further in. `alt-j` and `alt-k` move a block down and up, with all that is
-  under it. `alt-l` puts it under the one above, and `alt-h` takes it out again. `tab` folds away what is under a block, which
-  then has `▸` in its header, and shows it again. `space x` takes out a block with all that is under it, and `u` undoes that and
-  each move. `backspace` leaves an empty block alone that has others under it.
+- The notes are one flat list. `alt-j` and `alt-k` move a block down and up, and a question or a task goes with its answer and the
+  code that it changed: these always stay together. `tab` closes a block to its header, which then has `▸`, and opens it again.
+  The cursor can be on a closed one: `enter`, and any key that begins to type, opens it, and no key changes what you do not see.
+  `u` undoes each move.
 - A question or a task that you have sent stays as it is, and so does an answer: the cursor is hollow there. You can read, search
-  and copy it, and `i`, `a` or `o` begins a note of your own below. One that failed or that you stopped can be changed and given
-  again. `space x` on a question or on its answer takes out both, with all that you asked on from there; your own notes stay.
+  and copy it, and `i`, `a` or `o` begins a text of your own below. One that failed or that you stopped can be changed and given
+  again. `space x` on a question or on its answer takes out both, and nothing else; on a piece of code that a task changed it
+  takes out that piece.
   `space X` clears the notes. What an agent is at work on stays, and one `u` brings all the rest back.
+- An agent that you ask in the editor never changes what the code pane shows. It offers: the header says `answer · 3 places`.
+  `enter` there shows them in the code pane, each with the agent's name and its reason, and goes to the first. One `u` there takes
+  them out. Places that you leave alone ask nothing of you.
 - `space q` in the code asks a question about what `space t` would give a task about. What you ask or give in the code stands
   at the end of your notes too, with its place: `✦ question  src/clock.rs:35  since 15:40`. The status row says when the
   answer to a question is there. `enter` on such a block, once it is done, goes to what was changed, or else to that place.
 - On the start page, where no code is shown, `space t` and `space q` are about none: type `show me the code of the start
-  page` and the agent brings the blocks. One `u` takes them all back. Its block in your notes has no place, and `enter` on
-  it, once the task is done, goes to what the agent changed, or else to the first block that it brought.
+  page` and the agent offers the places. Its block in your notes has no place. `enter` on it, once the task is done, shows what it
+  offers, or else what it changed. One `u` takes the blocks out again.
 
 These keys work outside typing. `u` after `space x` or `space d` brings the block back, and after `space X` all of them,
 but for one that is not found in its file by then. A block that is not found in

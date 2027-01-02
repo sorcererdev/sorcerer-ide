@@ -1,6 +1,6 @@
 # Flat notes
 
-2027-01-01. Status: **approved on 2027-01-01**, to be built by `../plans/2027-01-01-flat-notes.md`. It changes parts 2 and 4 of
+2027-01-01. Status: **approved and built on 2027-01-01** by `../plans/2027-01-01-flat-notes.md`. It changes parts 2 and 4 of
 `2026-12-31-buffer-of-blocks-design.md`, where blocks were nested. First of three: live progress and the sizes of the panes follow.
 
 ## 1. Why

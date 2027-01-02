@@ -71,6 +71,9 @@
 #   of a block is deleted, that nothing in `.sorcerer-ide/` is to review,
 #   that no tool of an agent takes a path in `.sorcerer-ide/`, and that a question is given only the tools that read and
 #   the two that list and show blocks.
+# - That an exchange stays in one piece (scry's `an-exchange-is-in-one-piece`): that only `Heads::with_order` has a document get
+#   another order or other blocks, and that only `old_depths.rs` reads a depth. And that an agent of the editor only offers
+#   (scry's `an-agent-of-the-editor-offers`): that nothing but a request of a window shows what it offered.
 # - How the list of the repository is read (scry's `the-list-is-swapped-in-then-told-of`): that a file's mark is asked
 #   for before the file is read, that nothing is read or searched under the list's lock, and that only
 #   `look_at_the_disk` asks for a reading.
