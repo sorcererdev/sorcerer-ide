@@ -44,7 +44,7 @@ fn with_it_moved(
     request: &MoveBlockRequest,
 ) -> Result<Changed<()>, DocumentsRefusal> {
     let moved = held.move_of(request.block, request.to)?;
-    let there = held.with_it_moved(moved.block, moved.to);
+    let there = held.with_it_moved(moved.head, moved.to);
     let there = there.ok_or(DocumentsRefusal::NoSuchBlock { block: moved.block })?;
     Ok(Changed {
         tells: vec![there.list_changed(&request.document, Vec::new())],

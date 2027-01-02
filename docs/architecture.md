@@ -823,7 +823,9 @@ what a block is. This is what parts 1, 3 and the core's half of part 4 built of 
 
   - **`move_block`** has a block change places with the block or the whole exchange above or below it, and all of its own exchange
     goes along (`moving.rs`). It is a step (`Step::Moved`), which remembers what it was behind and no place in the list (`Spot`),
-    so an undo is right also where an answer came meanwhile. At either end of the list it is refused as `NowhereToMove`.
+    so an undo is right also where an answer came meanwhile. It remembers the first block of the exchange too, and moves what
+    that one is in: a later task may have taken the code that the person named. At either end of the list it is refused as
+    `NowhereToMove`.
 
   - **`close_block`** closes a block with a role to its header, or opens it again (`Shut`). It is that one block, it is no step,
     and the store keeps it. A closed block is in every list with its text, and it is saved and reviewed as before. An undo and a
@@ -1888,7 +1890,9 @@ for the view's tests); the core never names them.
 
   **What an agent offers is shown by `give_block`.** The header of an answer says `3 places`, or that of the question or the task
   where there is no answer (`places_told_on` in `role_header.rs`). From any of them `show_offered` goes to the code, asks the core
-  to show the places, and lands on the line of the first. The status row says how many are gone by then.
+  to show the places, and lands on the line of the first. The status row says how many are gone by then. A task that changed
+  something and has an answer leads to its first change, and its answer to the places. One that failed or was stopped tells of
+  no places, as `give_block` gives it again.
 
 
   **A question is asked in the code as a task is given there.** `ask_question` opens the prompt of `give_task` with another

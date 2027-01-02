@@ -126,8 +126,13 @@ fn the_places_that_an_agent_offers_are_at_the_end() {
             "■ task  done 12-31 15:31 · 2 changed · 3 places",
         ),
         (
+            offers(1, is("question", "done", None)),
+            "● question  answered · 1 place",
+        ),
+        // `enter` gives these again, so it cannot lead to the places.
+        (
             offers(1, is("question", "failed", None)),
-            "✗ question  failed · 1 place",
+            "✗ question  failed",
         ),
     ];
     for (role, header) in said {

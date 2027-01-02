@@ -194,9 +194,7 @@ impl View {
             Some(role) if is_code(role) => {
                 Ok(WhatToDo::ShowItsCode(code_shown_by(block, head.byte)))
             }
-            Some(role) if role.state.as_deref() == Some("done") => {
-                self.what_came_of(block.number, role)
-            }
+            Some(role) if role.state.as_deref() == Some("done") => self.what_came_of(block, role),
             Some(role) if role.state.is_some() => Ok(WhatToDo::Give(block.number)),
             // The places stand in the header of an answer, and its question has them.
             Some(_) if places_told_on(block, self.blocks()) > 0 => Ok(WhatToDo::ShowItsCode(
@@ -209,11 +207,14 @@ impl View {
     /// Where `enter` leads on a block that is done: for a task to the first change that its agent made, while this core knows
     /// the task, and else to the place in the code that it was asked at. A question changed nothing, and one that was asked
     /// at no code has its answer below it and nothing more.
-    fn what_came_of(&self, block: u64, role: &WireRole) -> Result<WhatToDo, String> {
+    ///
+    /// The places that its agent offers come first. Only a task that changed something, and has an answer to tell of its
+    /// places, leads to its change before them.
+    fn what_came_of(&self, block: &WireBlock, role: &WireRole) -> Result<WhatToDo, String> {
         let is_a_question = role.kind == "question";
-        let offered = (role.offered > 0).then_some(AgentAction::ShowOffered(block));
+        let offered = (role.offered > 0).then_some(AgentAction::ShowOffered(block.number));
         let task = self
-            .task_of_the_block(block)
+            .task_of_the_block(block.number)
             .filter(|_| !is_a_question)
             .map(|task| AgentAction::CodeOfTask(task.number));
         let place = role.place.as_ref().map(code_asked_about);
@@ -222,8 +223,13 @@ impl View {
         } else {
             NOT_KNOWN_ANY_MORE
         };
-        let action = offered.or(task).or(place);
-        let action = action.ok_or_else(|| why_not.to_string())?;
+        let its_answer_has_the_places = places_told_on(block, self.blocks()) == 0;
+        let action = if its_answer_has_the_places && role.changed > 0 {
+            task.or(offered)
+        } else {
+            offered.or(task)
+        };
+        let action = action.or(place).ok_or_else(|| why_not.to_string())?;
         Ok(WhatToDo::ShowItsCode(action))
     }
 

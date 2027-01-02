@@ -65,7 +65,8 @@ pub(crate) fn is_closed(block: &WireBlock) -> bool {
 }
 
 /// How many places in the code the header of `block`, one of `blocks`, says that an agent offers. They are told of once: on the
-/// answer, or on the question or the task itself while it has none.
+/// answer, or on the question or the task itself while it has none. One that failed or was stopped tells of none, as `enter`
+/// there gives it again.
 pub(crate) fn places_told_on(block: &WireBlock, blocks: &[WireBlock]) -> usize {
     let Some(role) = block.role.as_deref() else {
         return 0;
@@ -73,7 +74,8 @@ pub(crate) fn places_told_on(block: &WireBlock, blocks: &[WireBlock]) -> usize {
     match role.of {
         Some(asked) if is_an_answer(role) => places_offered_for(asked, blocks),
         _ if has_an_answer(block.number, blocks) => 0,
-        _ => role.offered,
+        _ if role.state.as_deref() == Some("done") => role.offered,
+        _ => 0,
     }
 }
 

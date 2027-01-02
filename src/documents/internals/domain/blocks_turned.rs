@@ -263,12 +263,18 @@ impl BlocksTurned {
             Way::Undo => moved.from,
             Way::Redo => moved.to,
         };
-        let Some(document) = self.document.with_it_moved(moved.block, to) else {
+        let Some(document) = self.document.with_it_moved(moved.head, to) else {
             return self;
+        };
+        let is_still_in_it = document.exchange_of(moved.head).contains(&moved.block);
+        let goes_to = if is_still_in_it {
+            moved.block
+        } else {
+            moved.head
         };
         BlocksTurned {
             document,
-            shown: vec![moved.block],
+            shown: vec![goes_to],
             ..self
         }
     }

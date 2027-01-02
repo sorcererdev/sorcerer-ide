@@ -15,7 +15,7 @@ use sorcerer_ide::documents::{
     Shut,
 };
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use support::document_core::{FN_AT, FN_NOW, IMPL_CLOCK, file};
+use support::document_core::{FN_AT, FN_NOW, IMPL_CLOCK, assert_turned, file};
 use support::flat_core::{FlatCore, role_of};
 use support::{A_PATH, VERSION_A, held, told};
 
@@ -132,22 +132,38 @@ fn new_ones_and_those_that_go_there_are_in_the_order_given() {
 /// The code left the earlier exchange after that was moved. The undo of the move takes no code back.
 #[test]
 fn the_undo_of_an_earlier_move_leaves_the_code_with_the_later_task() {
-    let notes = notes("task answer/1 text task");
-    shows_as_of(&notes, 1, &[FN_AT, FN_NOW]);
-    notes.core.try_to_move(1, Direction::Down).unwrap();
+    for cursor_was_in in [1, 2, 5, 6] {
+        let notes = notes("task answer/1 text task");
+        shows_as_of(&notes, 1, &[FN_AT, FN_NOW]);
+        notes
+            .core
+            .try_to_move(cursor_was_in, Direction::Down)
+            .unwrap();
 
-    shows_as_of(&notes, 4, &[FN_NOW]);
-    notes.core.undo();
+        shows_as_of(&notes, 4, &[FN_NOW]);
+        let goes_to = if cursor_was_in == 6 { 1 } else { cursor_was_in };
+        assert_turned(&notes.core.undo(), &[goes_to], &[]);
 
-    let shown = [
-        "1 task",
-        "2 answer/1",
-        "5 code/1 -",
-        "3 text",
-        "4 task",
-        "6 code/4 -",
-    ];
-    assert_eq!(notes.words(), shown);
+        let shown = [
+            "1 task",
+            "2 answer/1",
+            "5 code/1 -",
+            "3 text",
+            "4 task",
+            "6 code/4 -",
+        ];
+        assert_eq!(notes.words(), shown, "{cursor_was_in}");
+        notes.core.redo();
+        let moved = [
+            "3 text",
+            "1 task",
+            "2 answer/1",
+            "5 code/1 -",
+            "4 task",
+            "6 code/4 -",
+        ];
+        assert_eq!(notes.words(), moved, "{cursor_was_in}");
+    }
 }
 
 #[test]

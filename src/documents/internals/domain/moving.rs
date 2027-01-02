@@ -26,7 +26,10 @@ pub struct Spot {
 /// A block that a person moved, for the undo and the redo of that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Moved {
+    /// The one that the person named.
     pub block: BlockNumber,
+    /// The first block of its exchange, which stays in it. A later task can take the code `block` from there.
+    pub head: BlockNumber,
     pub from: Spot,
     pub to: Spot,
 }
@@ -63,6 +66,7 @@ impl Document {
         let to = pieces.spot_towards(at, direction);
         Ok(Moved {
             block: number,
+            head: self.exchange_of(number)[0],
             from: pieces.spot_behind(at.checked_sub(1)),
             to: to.ok_or(DocumentsRefusal::NowhereToMove {
                 block: number,
