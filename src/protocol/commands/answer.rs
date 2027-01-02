@@ -45,6 +45,7 @@ use crate::notes::commands::make_here::{MakeHereRequest, make_here};
 use crate::notes::commands::open_blocks::open_blocks;
 use crate::notes::commands::put_code::{PutCodeRequest, put_code};
 use crate::notes::commands::save_notes::save_notes;
+use crate::notes::commands::show_offered_here::show_offered_here;
 use crate::notes::commands::write_answers::write_answers;
 use crate::notes::{NotesRefusal, ToMake, notes_document};
 use crate::protocol::commands::answer_history::{
@@ -427,6 +428,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             node,
             byte,
         } => put_the_code_here(protocol, at, &file, node.as_ref(), byte.as_ref()),
+        Request::ShowOffered { block } => show_what_was_offered(protocol, block),
         Request::LookAtTheDisk => {
             look_again(workspace).map_err(wire_refusal)?;
             ask_for_a_reading(&protocol.definitions);
@@ -754,6 +756,16 @@ fn put_the_code_here(
         block: wire_block(protocol, added.block),
         at: added.at,
         was_there: added.was_there,
+    })
+}
+
+/// `ShowOffered`: what an agent offered, shown in the document `main`. It is told of as in `add_a_block`.
+fn show_what_was_offered(protocol: &Protocol, block: u64) -> Result<Answer, Refused> {
+    let shown = show_offered_here(&protocol.notes, BlockNumber(block)).map_err(notes_refusal)?;
+    pass_told_on(protocol);
+    Ok(Answer::OfferedShown {
+        first: shown.first.map(|block| block.0),
+        gone: shown.gone,
     })
 }
 
@@ -1254,6 +1266,7 @@ fn notes_refusal(refusal: NotesRefusal) -> Refused {
         NotesRefusal::AsksForNothing => "asks_for_nothing",
         NotesRefusal::AtWork { .. } => "at_work",
         NotesRefusal::DoneAlready => "done_already",
+        NotesRefusal::NothingOffered => "nothing_offered",
     };
     refusal_of(reason, refusal.text())
 }
@@ -1306,6 +1319,8 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::NoWhy => "no_why",
         DocumentsRefusal::TooManyBlocks { .. } => "too_many_blocks",
         DocumentsRefusal::NoBlocksNamed => "no_blocks_named",
+        DocumentsRefusal::TooManyOffered { .. } => "too_many_offered",
+        DocumentsRefusal::OnlyThePerson => "only_the_person",
         DocumentsRefusal::PersonIsIn { .. } => "person_is_in",
         DocumentsRefusal::CursorNotKnown { .. } => "cursor_not_known",
         DocumentsRefusal::NotShownThere { .. } => "not_shown_there",
@@ -1421,6 +1436,7 @@ fn wire_role(role: Role, shut: Shut) -> WireRole {
         RoleKind::Code { .. } => ("code", None),
     };
     let changed = asking.as_ref().map_or(0, |it| it.changed);
+    let offered = asking.as_ref().map_or(0, |it| it.offered.len());
     let sent = asking.as_ref().and_then(|it| it.sent);
     let (state, place) = asking.map(|it| (it.state, it.place)).unzip();
     let (state, at, why) = state.map_or((None, None, None), wire_asking_state);
@@ -1436,6 +1452,7 @@ fn wire_role(role: Role, shut: Shut) -> WireRole {
             lines: place.lines,
         }),
         changed,
+        offered,
         sent: sent.map(|sent| WireSent {
             bytes: sent.bytes,
             at: in_seconds(sent.at),

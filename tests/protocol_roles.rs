@@ -15,7 +15,7 @@ use sorcerer_ide::protocol::commands::pass_told_on::pass_told_on;
 use sorcerer_ide::protocol::messages::{Answer, Message, Push, Reply, Request, WireBlock};
 use sorcerer_ide::workspace::FilePath;
 use support::A_PATH;
-use support::flat_core::{asking, role_of};
+use support::flat_core::{asking, offered, role_of};
 use support::watched_core::{WatchedCore, next};
 
 /// A question below another block, asked at `now` of version A.
@@ -69,6 +69,10 @@ fn a_role_on_the_wire() {
         changed: 2,
         ..asked_nowhere.clone()
     };
+    let that_offered_2 = Asking {
+        offered: vec![offered(A_PATH), offered("src/other.rs")],
+        ..asked_nowhere.clone()
+    };
     let that_was_sent = Asking {
         sent: Some(Sent {
             bytes: 5_120,
@@ -92,6 +96,10 @@ fn a_role_on_the_wire() {
         (
             a_task(that_changed_2),
             json!({"kind": "task", "state": "open", "changed": 2}),
+        ),
+        (
+            a_task(that_offered_2),
+            json!({"kind": "task", "state": "open", "offered": 2}),
         ),
         (
             a_task(that_was_sent),

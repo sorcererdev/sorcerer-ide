@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use crate::agents::ConversationId;
+use crate::documents::internals::adapters::json_offered::JsonOffered;
 use crate::documents::internals::domain::block::BlockNumber;
 use crate::documents::internals::domain::role::{
     Asking, AskingState, Begins, PlaceAsked, Role, RoleKind, Sent,
@@ -53,6 +54,9 @@ struct JsonAsking {
     /// Not in a store of format 1 to 7, nor of one that was never given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sent: Option<JsonSent>,
+    /// Not in a store of format 1 to 8, nor of one whose agent offered nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    offered: Vec<JsonOffered>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,10 +173,12 @@ impl JsonAsking {
             },
             changed: asking.changed,
             sent: asking.sent.as_ref().map(JsonSent::of),
+            offered: asking.offered.iter().map(JsonOffered::of).collect(),
         }
     }
 
     fn kept(self) -> Result<Asking, String> {
+        let offered = self.offered.into_iter().map(JsonOffered::kept);
         Ok(Asking {
             state: self.state.kept()?,
             place: self.place.map(JsonPlace::kept).transpose()?,
@@ -182,6 +188,7 @@ impl JsonAsking {
             },
             changed: self.changed,
             sent: self.sent.map(JsonSent::kept).transpose()?,
+            offered: offered.collect::<Result<_, _>>()?,
         })
     }
 }

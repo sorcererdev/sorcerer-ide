@@ -59,6 +59,10 @@ pub enum DocumentsRefusal {
     TooManyBlocks { most: usize },
     /// An agent named no block in its call.
     NoBlocksNamed,
+    /// An agent has offered `most` places already, and none more is kept.
+    TooManyOffered { most: usize },
+    /// An agent that was started in the editor is to take no block out.
+    OnlyThePerson,
     /// An agent is not to take `block` out: the cursor of a person is in it.
     PersonIsIn { block: BlockNumber },
     /// An agent is not to take `block` out: a window shows the document and has not told where its cursor is, which may be
@@ -123,6 +127,12 @@ impl DocumentsRefusal {
                 format!("one call names {most} blocks at most.")
             }
             DocumentsRefusal::NoBlocksNamed => "the call names no block.".to_string(),
+            DocumentsRefusal::TooManyOffered { most } => {
+                format!("{most} places are offered already, and that is the most.")
+            }
+            DocumentsRefusal::OnlyThePerson => {
+                "only the person takes blocks out of their buffer.".to_string()
+            }
             DocumentsRefusal::PersonIsIn { block } => {
                 format!("a person's cursor is in block {block}.")
             }

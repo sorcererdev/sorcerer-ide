@@ -5,10 +5,11 @@ use crate::documents::commands::add_block::AddBlockRequest;
 use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use crate::documents::commands::set_role::{SetRoleRequest, set_role};
 use crate::documents::commands::show_code_of::{CodeToShow, ShowCodeOfRequest, show_code_of};
+use crate::documents::commands::take_offered::take_offered;
 use crate::documents::queries::every_block::every_block;
 use crate::documents::{
     Asking, AskingState, BlockListed, BlockNumber, BlocksInside, DocumentsRefusal,
-    MOST_BLOCKS_IN_A_CALL, Place, Role, RoleKind, ShownOrAway,
+    MOST_BLOCKS_IN_A_CALL, Offered, Place, Role, RoleKind, ShownOrAway,
 };
 use crate::notes::commands::give_block::give_anew;
 use crate::notes::commands::open_blocks::{list_now, make_file};
@@ -42,6 +43,8 @@ use std::time::SystemTime;
 ///
 /// A question that was taken out keeps its end waiting until an undo shows it. Once a save has forgotten it there is nowhere
 /// to write, and the answer is with the task. Each end is written once, whoever calls this at the same time.
+///
+/// What the agent offered to show is kept on the block too, however it ended, and is shown nowhere (see `show_offered_here`).
 pub fn write_answers(notes: &Notes) {
     if !is_something_to_write(notes) {
         return;
@@ -104,7 +107,11 @@ fn write_the_end(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), 
     };
     let is_done = matches!(state, AskingState::Done { .. });
     let changed = what_it_changed(notes, task);
-    set_state(notes, block, state, changed.count)?;
+    let left = Left {
+        changed: changed.count,
+        offered: what_it_offered(notes, task),
+    };
+    set_state(notes, block, state, left)?;
     if is_done {
         write_the_answer(notes, block.number, task)?;
     }
@@ -119,12 +126,21 @@ fn what_it_changed(notes: &Notes, task: &Task) -> ChangedBy {
     })
 }
 
+/// The code that the agent of `task` offered to show. From here on it is on the block alone.
+fn what_it_offered(notes: &Notes, task: &Task) -> Vec<Offered> {
+    let session = task.session;
+    session.map_or_else(Vec::new, |session| take_offered(&notes.documents, session))
+}
+
 /// The conversation that `task` was to go on from is gone, and nothing was done. So its block is given again as one that
 /// begins anew, which cannot fail for this. The person hears of it only where that is refused.
 fn begin_anew(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), NotesRefusal> {
     match give_anew(notes, block.number, task) {
         Ok(_) => Ok(()),
-        Err(refusal) => set_state(notes, block, not_given_again(&refusal, task.ended_at), 0),
+        Err(refusal) => {
+            let state = not_given_again(&refusal, task.ended_at);
+            set_state(notes, block, state, Left::default())
+        }
     }
 }
 
@@ -187,19 +203,28 @@ fn show_the_code(
     Ok(show_code_of(&notes.documents, &request)?)
 }
 
-/// Has `block` say how far it is, and that its agent has `changed` so many definitions and files.
+/// What the agent of a task left behind for its block.
+#[derive(Default)]
+struct Left {
+    /// How many definitions and files it changed.
+    changed: usize,
+    offered: Vec<Offered>,
+}
+
+/// Has `block` say how far it is, and what its agent has `left`.
 fn set_state(
     notes: &Notes,
     block: &BlockListed,
     state: AskingState,
-    changed: usize,
+    left: Left,
 ) -> Result<(), NotesRefusal> {
     let Some(role) = block.role.as_ref() else {
         return Ok(());
     };
     let now = |asking: &Asking| Asking {
         state,
-        changed,
+        changed: left.changed,
+        offered: left.offered,
         ..asking.clone()
     };
     let kind = match &role.kind {
@@ -218,7 +243,7 @@ fn set_state(
 /// A block whose task is gone, as 20 newer ones ended while it was away, would say for good that an agent is at work.
 fn open_what_nobody_works_on(notes: &Notes) {
     for block in blocks_nobody_works_on(notes) {
-        drop(set_state(notes, &block, AskingState::Open, 0));
+        drop(set_state(notes, &block, AskingState::Open, Left::default()));
     }
 }
 

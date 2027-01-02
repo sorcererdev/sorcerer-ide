@@ -13,6 +13,7 @@ pub mod hold_file;
 pub mod insert_node;
 pub mod look_again;
 pub mod open_lines;
+pub mod open_marked;
 pub mod open_whole_file;
 pub mod rename_file;
 pub mod replace_node;

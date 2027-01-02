@@ -8,6 +8,7 @@ use crate::agents::ConversationId;
 use crate::workspace::FilePath;
 
 use super::block::BlockNumber;
+use super::offers::Offered;
 
 /// What a block is, and which block it belongs to. A block of the code buffer has no role.
 ///
@@ -116,6 +117,9 @@ pub struct Asking {
     pub changed: usize,
     /// How much its agent was told when it was last given. It stays once the agent has ended. `None` until it is given.
     pub sent: Option<Sent>,
+    /// The code that its agent offered to show, each place once and 20 at most. It is there once the agent has ended, also
+    /// where that failed, and shown in no buffer until the person asks.
+    pub offered: Vec<Offered>,
 }
 
 /// How much an agent was told, and when. With the time of the end it says how long an answer took. It is numbers alone and no

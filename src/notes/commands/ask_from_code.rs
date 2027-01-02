@@ -81,6 +81,7 @@ fn its_role(task: &Task) -> Role {
         place,
         begins: Begins::Anew,
         changed: 0,
+        offered: Vec::new(),
         sent: Some(sent_with(task)),
     };
     let kind = match task.asked {

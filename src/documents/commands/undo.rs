@@ -367,6 +367,7 @@ impl Turning {
         match self.group.step {
             Step::Deleted => BTreeSet::new(),
             Step::Typed
+            | Step::ShowedOffered
             | Step::TookOut
             | Step::PutBack
             | Step::Made
@@ -384,6 +385,7 @@ impl Turning {
         match self.group.step {
             Step::PutBack => followed.files_changed_unseen(shown),
             Step::Typed
+            | Step::ShowedOffered
             | Step::TookOut
             | Step::Deleted
             | Step::Made
@@ -399,6 +401,7 @@ fn gone_with_an_agent_s_step(group: &Group, blocks: &BlocksTurned) -> Vec<BlockN
     match group.step {
         Step::ByAnAgent(_) => blocks.gone_top_first(),
         Step::Typed
+        | Step::ShowedOffered
         | Step::TookOut
         | Step::Deleted
         | Step::PutBack

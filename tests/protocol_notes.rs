@@ -4,6 +4,8 @@
 mod support;
 
 use serde_json::json;
+use sorcerer_ide::documents::AgentNamed;
+use sorcerer_ide::documents::commands::offer_blocks::{OfferBlocksRequest, offer_blocks};
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::tell_the_ends::tell_the_ends;
 use sorcerer_ide::protocol::main::Watched;
@@ -12,7 +14,7 @@ use sorcerer_ide::protocol::messages::{
     WireToMake,
 };
 use support::A_PATH;
-use support::document_core::FN_NOW;
+use support::document_core::{FN_NOW, block_to_add};
 use support::task_core::{answers, connects, ticket_of};
 use support::watched_core::{WatchedCore, next};
 
@@ -133,6 +135,10 @@ fn the_requests_in_json() {
                 byte: None,
             },
             json!({"ask": "put_code_here", "at": 3, "file": A_PATH, "node": null, "byte": null}),
+        ),
+        (
+            Request::ShowOffered { block: 4 },
+            json!({"ask": "show_offered", "block": 4}),
         ),
         (
             Request::GiveBlock { block: 3 },
@@ -460,4 +466,49 @@ fn code_is_refused_where_a_part_of_it_is_there() {
     let why = format!("a part of it is in the notes already: `{FN_NOW}`");
     assert_eq!(refusal.text, why);
     assert_eq!(in_short(&blocks(&core)), ["1 text", "2 code"]);
+}
+
+/// Block 2, the answer, says what was offered as its question does: the number is on the question alone.
+#[test]
+fn what_was_offered_is_shown_in_the_code_and_told_of() {
+    let core = WatchedCore::in_memory();
+    core.while_serving(|| {
+        ok(&core, Request::OpenFlatNotes);
+        let question = make(&core, None, WireToMake::AQuestion);
+        types(&core, &question, "which clock?\n");
+        gives(&core, 1);
+        let request = OfferBlocksRequest {
+            agent: AgentNamed {
+                session: connects(&core.agents, ticket_of(&core.programs, 0)).unwrap(),
+                name: "task 1  which clock?".to_string(),
+            },
+            blocks: vec![block_to_add(A_PATH, None, "reads the time")],
+        };
+        offer_blocks(&core.documents, &request).unwrap();
+        core.programs.prints(0, answers("This one."));
+        core.programs.ends(0);
+        core.pass_on();
+        tell_the_ends(&core.protocol);
+        let role = blocks(&core)[0].role.clone().unwrap();
+        assert_eq!(role.offered, 1);
+        let watched = core.watching("main");
+
+        let shown = ok(&core, Request::ShowOffered { block: 2 });
+
+        let first = Some(1);
+        assert_eq!(shown, Answer::OfferedShown { first, gone: 0 });
+        let (order, told) = list_told(&watched);
+        assert_eq!((order, told[0].lines), (vec![1], (1, 38)));
+    });
+}
+
+#[test]
+fn a_block_for_which_nothing_was_offered_is_refused() {
+    let core = WatchedCore::in_memory();
+    begin_the_notes(&core);
+
+    for (block, reason) in [(1, "nothing_offered"), (9, "no_such_block")] {
+        let refusal = refused(&core, Request::ShowOffered { block });
+        assert_eq!(refusal.reason, reason);
+    }
 }

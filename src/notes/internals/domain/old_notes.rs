@@ -124,6 +124,7 @@ fn asked_and_answered(
             begins: Begins::Anew,
             changed: 0,
             sent: None,
+            offered: Vec::new(),
         }),
     };
     let answered = text_written_in(&without_the_blanks(&answer)).map(|text| OldBlock {

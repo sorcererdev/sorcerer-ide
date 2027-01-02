@@ -4,9 +4,11 @@
 use std::collections::BTreeSet;
 
 use crate::agents::queries::name_of_session::name_of_session;
+use crate::agents::queries::was_started_here::was_started_here;
 use crate::documents::commands::add_blocks::{
     AddBlocksRequest, AddedOrNot, BlockToAdd, add_blocks, refuse_none_and_too_many,
 };
+use crate::documents::commands::offer_blocks::{OfferBlocksRequest, OfferedOrNot, offer_blocks};
 use crate::documents::commands::remove_blocks::{RemoveBlocksRequest, each_once, remove_blocks};
 use crate::documents::queries::document_text::document_text;
 use crate::documents::{
@@ -55,6 +57,9 @@ pub struct CodeToShow {
 ///
 /// Session 3, which said no name, shows `now` with the reason `reads the time`. The new block is the last one, and
 /// says that `session 3` brought it.
+///
+/// An agent that was started in the editor changes nothing there, as the person is at work in it. What it names is offered: it
+/// is kept for the question or the task that it works on (see `offer_blocks`). It takes no block out.
 pub fn call_buffer_tool(tool_server: &ToolServer, request: &CallBufferToolRequest) -> BufferAnswer {
     let agent = agent_named(tool_server, request.session);
     let answered = match &request.asked {
@@ -103,21 +108,54 @@ fn show(
         .flatten()
         .map(|it| it.block.clone())
         .collect();
-    let added = if blocks.is_empty() {
-        Vec::new()
-    } else {
-        let request = AddBlocksRequest {
-            document: DocumentName::main(),
-            agent,
-            blocks,
-            place: Place::Bottom,
-        };
-        add_blocks(&tool_server.documents, &request)?
-    };
+    if was_started_here(&tool_server.agents, agent.session) {
+        let answers = offered(tool_server, agent, blocks)?;
+        let rows = rows_in_the_order_named(named, checked, answers);
+        return Ok(BufferAnswer::Offered(rows));
+    }
+    let answers = added(tool_server, agent, blocks)?;
     Ok(BufferAnswer::Shown {
-        rows: rows_in_the_order_named(named, checked, added),
+        rows: rows_in_the_order_named(named, checked, answers),
         in_the_buffer: blocks_for_an_agent(tool_server)?.len(),
     })
+}
+
+/// What the documents answered for one of the places that could be asked for.
+enum Answered {
+    Added(Box<AddedOrNot>),
+    Offered(OfferedOrNot),
+}
+
+fn added(
+    tool_server: &ToolServer,
+    agent: AgentNamed,
+    blocks: Vec<BlockToAdd>,
+) -> Result<Vec<Answered>, DocumentsRefusal> {
+    if blocks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let request = AddBlocksRequest {
+        document: DocumentName::main(),
+        agent,
+        blocks,
+        place: Place::Bottom,
+    };
+    let answers = add_blocks(&tool_server.documents, &request)?;
+    let answers = answers.into_iter().map(Box::new);
+    Ok(answers.map(Answered::Added).collect())
+}
+
+fn offered(
+    tool_server: &ToolServer,
+    agent: AgentNamed,
+    blocks: Vec<BlockToAdd>,
+) -> Result<Vec<Answered>, DocumentsRefusal> {
+    if blocks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let request = OfferBlocksRequest { agent, blocks };
+    let answers = offer_blocks(&tool_server.documents, &request)?;
+    Ok(answers.into_iter().map(Answered::Offered).collect())
 }
 
 /// One that may be shown, and whether its reason was cut.
@@ -155,19 +193,17 @@ fn path_for_an_agent(given: &str) -> Result<FilePath, Refusal> {
     Ok(path)
 }
 
-/// A row for each that was named. `added` has the answers for those that were `checked` well, in the same order.
+/// A row for each that was named. `answers` has one for each of those that were `checked` well, in the same order.
 fn rows_in_the_order_named(
     named: &[CodeToShow],
     checked: Vec<Result<Checked, WhyNotShown>>,
-    added: Vec<AddedOrNot>,
+    answers: Vec<Answered>,
 ) -> Vec<ShownRow> {
-    let mut added = added.into_iter();
+    let mut answers = answers.into_iter();
     let became = |checked: Result<Checked, WhyNotShown>| {
         let why_was_cut = checked?.why_was_cut;
-        match added.next() {
-            Some(AddedOrNot::Added(block)) => Ok(Shown::Added { block, why_was_cut }),
-            Some(AddedOrNot::ShownAlready(block)) => Ok(Shown::Already(block)),
-            Some(AddedOrNot::Refused(refusal)) => Err(refusal.into()),
+        match answers.next() {
+            Some(answered) => answered.became(why_was_cut),
             None => Err(DocumentsRefusal::NoBlocksNamed.into()),
         }
     };
@@ -183,6 +219,23 @@ fn rows_in_the_order_named(
         .collect()
 }
 
+impl Answered {
+    fn became(self, why_was_cut: WasCut) -> Result<Shown, WhyNotShown> {
+        match self {
+            Answered::Added(answer) => match *answer {
+                AddedOrNot::Added(block) => Ok(Shown::Added { block, why_was_cut }),
+                AddedOrNot::ShownAlready(block) => Ok(Shown::Already(block)),
+                AddedOrNot::Refused(refusal) => Err(refusal.into()),
+            },
+            Answered::Offered(answer) => match answer {
+                OfferedOrNot::Offered(place) => Ok(Shown::Offered { place, why_was_cut }),
+                OfferedOrNot::OfferedAlready(place) => Ok(Shown::OfferedAlready(place)),
+                OfferedOrNot::Refused(refusal) => Err(refusal.into()),
+            },
+        }
+    }
+}
+
 /// Takes out those that an agent is told of. Any other is refused as one that is not there, so that nothing says that the
 /// person has a block of, say, `.env`.
 fn take_out(
@@ -190,6 +243,9 @@ fn take_out(
     agent: AgentNamed,
     named: &[BlockNumber],
 ) -> Result<BufferAnswer, DocumentsRefusal> {
+    if was_started_here(&tool_server.agents, agent.session) {
+        return Err(DocumentsRefusal::OnlyThePerson);
+    }
     refuse_none_and_too_many(named.len())?;
     let told_of: BTreeSet<BlockNumber> = blocks_for_an_agent(tool_server)?
         .iter()

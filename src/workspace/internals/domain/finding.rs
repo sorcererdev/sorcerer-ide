@@ -342,6 +342,16 @@ fn own_among(nodes: &[&MarkedNode], mark: &NodeMark) -> usize {
         .unwrap_or(0)
 }
 
+/// The whole lines of the node of `file` that is most like `mark`: what a block whose edges are not known is found by.
+pub fn lines_most_like(
+    file: &SettledFile,
+    facts: &LineFacts,
+    mark: &NodeMark,
+) -> Option<WholeLines> {
+    let marked = MarkedNodes::of(file, facts);
+    most_like(&marked, mark).map(|node| WholeLines::of_node(file, node))
+}
+
 /// The node of the file with the kind and hash of `mark`; when no node has them, the one with its kind
 /// and first line. See [`one_of_the_alike`] for several.
 fn most_like<'a>(nodes: &'a MarkedNodes, mark: &NodeMark) -> Option<&'a MarkedNode> {

@@ -113,7 +113,7 @@ fn a_question_is_given_with_the_reading_tools_only() {
     let arguments = started[0].arguments.join(" ");
     assert!(arguments.contains("mcp__sorcerer__nodes"), "{arguments}");
     assert!(!arguments.contains("replace_node"), "{arguments}");
-    let shows_none = "Put no code in the person's buffer with `add_blocks`, unless the question asks you to show";
+    let shows_none = "`add_blocks` offers code to the person, and shows nothing by itself.";
     assert!(started[0].input.contains(shows_none));
 }
 

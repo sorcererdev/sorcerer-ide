@@ -58,6 +58,7 @@ fn each_mark_becomes_a_role() {
             place,
             begins,
             changed: 0,
+            offered: Vec::new(),
             sent: None,
         };
         assert_eq!(asking(&core, 0), expected, "{mark}");

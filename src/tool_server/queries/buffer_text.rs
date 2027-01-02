@@ -2,7 +2,7 @@
 //! in words for an agent.
 
 use crate::documents::{
-    BlockNow, BlockState, Brought, DocumentsRefusal, RemovedOrNot, WasCut, Why,
+    BlockNow, BlockState, Brought, DocumentsRefusal, Offered, RemovedOrNot, WasCut, Why,
 };
 use crate::tool_server::queries::tool_text::{each_on_a_line, refusal_text, shown};
 use crate::workspace::Refusal;
@@ -20,6 +20,8 @@ pub enum BufferAnswer {
         rows: Vec<ShownRow>,
         in_the_buffer: usize,
     },
+    /// What became of each that an agent named which was started in the editor. The buffer is as it was.
+    Offered(Vec<ShownRow>),
     /// The same for `remove_blocks`.
     TakenOut {
         rows: Vec<RemovedOrNot>,
@@ -46,6 +48,10 @@ pub enum Shown {
     },
     /// It was there before.
     Already(BlockNow),
+    /// The agent was started in the editor, so no block shows it until the person wants to see it.
+    Offered { place: Offered, why_was_cut: WasCut },
+    /// The agent had offered it before.
+    OfferedAlready(Offered),
 }
 
 /// Why one that `add_blocks` named is not shown.
@@ -75,7 +81,9 @@ impl BufferAnswer {
     pub fn is_refusal(&self) -> bool {
         match self {
             BufferAnswer::Listed(_) => false,
-            BufferAnswer::Shown { rows, .. } => rows.iter().all(|row| row.became.is_err()),
+            BufferAnswer::Shown { rows, .. } | BufferAnswer::Offered(rows) => {
+                rows.iter().all(|row| row.became.is_err())
+            }
             BufferAnswer::TakenOut { rows, .. } => rows
                 .iter()
                 .all(|row| matches!(row, RemovedOrNot::Refused(_))),
@@ -101,6 +109,7 @@ pub fn buffer_text(answer: &BufferAnswer) -> String {
             rows,
             in_the_buffer,
         } => with_the_count(rows.iter().map(shown_row_text), *in_the_buffer),
+        BufferAnswer::Offered(rows) => offered_text(rows),
         BufferAnswer::TakenOut {
             rows,
             in_the_buffer,
@@ -115,6 +124,13 @@ fn with_the_count(rows: impl Iterator<Item = String>, in_the_buffer: usize) -> S
         many => format!("The buffer has {many} blocks."),
     };
     each_on_a_line(rows.chain([count]))
+}
+
+/// The rows, and where a place is offered what comes of that, so that the agent does not say that it showed the code.
+fn offered_text(rows: &[ShownRow]) -> String {
+    let is_any = rows.iter().any(|row| row.became.is_ok());
+    let end = is_any.then(|| "offered: the person sees them when they want to".to_string());
+    each_on_a_line(rows.iter().map(offered_row_text).chain(end))
 }
 
 // --- blocks ---
@@ -167,23 +183,53 @@ fn place_text(block: &BlockNow) -> String {
 
 fn shown_row_text(row: &ShownRow) -> String {
     match &row.became {
-        Ok(Shown::Added {
-            block,
-            why_was_cut: WasCut::No,
-        }) => format!("{}: added", place_text(block)),
-        Ok(Shown::Added {
-            block,
-            why_was_cut: WasCut::Yes,
-        }) => format!(
-            "{}: added. Its `why` was cut to the first line and {} characters",
-            place_text(block),
-            Why::LONGEST
-        ),
-        Ok(Shown::Already(block)) => {
-            format!("{}: shown already, nothing was added", place_text(block))
-        }
+        Ok(became) => became_text(became),
         Err(why_not) => format!("{}: not added: {}", named_text(row), why_not_text(why_not)),
     }
+}
+
+/// The same for an agent that was started in the editor. What it may do is offer.
+fn offered_row_text(row: &ShownRow) -> String {
+    match &row.became {
+        Ok(became) => became_text(became),
+        Err(why_not) => format!(
+            "{}: not offered: {}",
+            named_text(row),
+            why_not_text(why_not)
+        ),
+    }
+}
+
+fn became_text(became: &Shown) -> String {
+    match became {
+        Shown::Added { block, why_was_cut } => {
+            format!("{}: added{}", place_text(block), cut_text(*why_was_cut))
+        }
+        Shown::Already(block) => {
+            format!("{}: shown already, nothing was added", place_text(block))
+        }
+        Shown::Offered { place, why_was_cut } => {
+            let cut = cut_text(*why_was_cut);
+            format!("{}: offered{cut}", offered_place_text(place))
+        }
+        Shown::OfferedAlready(place) => format!("{}: offered already", offered_place_text(place)),
+    }
+}
+
+fn cut_text(why_was_cut: WasCut) -> String {
+    match why_was_cut {
+        WasCut::No => String::new(),
+        WasCut::Yes => format!(
+            ". Its `why` was cut to the first line and {} characters",
+            Why::LONGEST
+        ),
+    }
+}
+
+/// `src/a.rs  lines 1-9`. It has no number, as no block shows it.
+fn offered_place_text(place: &Offered) -> String {
+    let (first, last) = place.lines;
+    format!("{}  lines {first}-{last}", shown(place.file.as_str()))
 }
 
 /// `src/a.rs, node 14@5613ed51.76887934`, or the path alone.
@@ -261,9 +307,12 @@ fn with_what_to_do(refusal: &DocumentsRefusal) -> String {
         DocumentsRefusal::NoSuchBlock { .. } => {
             format!("{} List the buffer with `blocks`.", refusal.text())
         }
-        DocumentsRefusal::PersonIsIn { .. } | DocumentsRefusal::CursorNotKnown { .. } => {
+        DocumentsRefusal::PersonIsIn { .. }
+        | DocumentsRefusal::CursorNotKnown { .. }
+        | DocumentsRefusal::OnlyThePerson => {
             format!("{} It stays: go on without that.", refusal.text())
         }
+        DocumentsRefusal::TooManyOffered { .. } => refusal.text(),
         DocumentsRefusal::BadName { .. }
         | DocumentsRefusal::NoSuchDocument { .. }
         | DocumentsRefusal::BlockNotShown { .. }

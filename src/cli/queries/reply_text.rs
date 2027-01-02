@@ -155,6 +155,7 @@ fn answer_text(answer: &Answer) -> String {
         Answer::TaskStopping => "the task is stopping".to_string(),
         Answer::TaskForgotten => "the task is forgotten".to_string(),
         Answer::NoteBlocksOpen => "the notes are open".to_string(),
+        Answer::OfferedShown { first, gone } => offered_shown_text(*first, *gone),
         Answer::Looking => "looking".to_string(),
         Answer::Stopped => "stopped".to_string(),
     }
@@ -428,6 +429,18 @@ fn block_added_text(block: &WireBlock, was_there: bool) -> String {
         "added block {}: {} lines {}-{}",
         block.number, block.file, block.lines.0, block.lines.1
     )
+}
+
+/// `shown from block 7; 2 of them are gone`.
+fn offered_shown_text(first: Option<u64>, gone: usize) -> String {
+    let Some(first) = first else {
+        return "all of them are gone".to_string();
+    };
+    match gone {
+        0 => format!("shown from block {first}"),
+        1 => format!("shown from block {first}; 1 of them is gone"),
+        gone => format!("shown from block {first}; {gone} of them are gone"),
+    }
 }
 
 /// `removed block 2 of main`.

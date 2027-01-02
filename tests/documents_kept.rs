@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use sorcerer_ide::agents::ConversationId;
+use sorcerer_ide::documents::Offered;
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::add_blocks::{AddBlocksRequest, AddedOrNot, add_blocks};
 use sorcerer_ide::documents::commands::catch_up::catch_up;
@@ -36,6 +37,7 @@ use sorcerer_ide::documents::{
     Brought, DocumentEvent, DocumentName, DocumentsRefusal, InGroup, Place, PlaceAsked, Role,
     RoleKind, Sent, Shut, Why,
 };
+use sorcerer_ide::kernel::hash::Hash;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
@@ -45,9 +47,9 @@ use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::{Author, FilePath, Refusal};
+use sorcerer_ide::workspace::{Author, FilePath, NodeMark, Rank, Refusal};
 use support::document_core::{block_to_add, first_agent};
-use support::flat_core::{asking, in_short, role_of};
+use support::flat_core::{asking, in_short, offered, role_of};
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, VERSION_A, held, told, told_after};
 use tempfile::TempDir;
@@ -923,6 +925,24 @@ fn a_store_with_roles_reads_as_it_is_written() {
         changed: 2,
         ..asked_nowhere.clone()
     };
+    let now = NodeMark {
+        kind: "function_item".to_string(),
+        first_line: FN_NOW.to_string(),
+        hash: Hash::from_digits(&"76887934".repeat(4)).unwrap(),
+        rank: Rank {
+            of_the_hash: 1,
+            of_the_label: 2,
+        },
+    };
+    let of_now = Offered {
+        mark: Some(now),
+        lines: (35, 37),
+        ..offered(A_PATH)
+    };
+    let that_offered_2 = Asking {
+        offered: vec![offered(A_PATH), of_now],
+        ..asked_nowhere.clone()
+    };
     let that_was_sent = Asking {
         sent: Some(Sent {
             bytes: 5_120,
@@ -944,6 +964,15 @@ fn a_store_with_roles_reads_as_it_is_written() {
         (
             of_kind(RoleKind::Task(that_was_sent)),
             json!({"kind": {"task": {"state": "open", "sent": {"bytes": 5_120, "at": 60}}}}),
+        ),
+        (
+            of_kind(RoleKind::Task(that_offered_2)),
+            json!({"kind": {"task": {"state": "open", "offered": [
+                {"file": A_PATH, "lines": [1, 38], "by": "task 1  show the clock", "why": "reads the time"},
+                {"file": A_PATH, "lines": [35, 37], "by": "task 1  show the clock", "why": "reads the time",
+                    "node": {"kind": "function_item", "first_line": FN_NOW,
+                        "hash": "76887934".repeat(4), "rank_of_the_hash": 1, "rank_of_the_label": 2}},
+            ]}}}),
         ),
         (
             of_kind(RoleKind::Task(that_changed_2)),

@@ -41,9 +41,12 @@ impl Document {
                 let is_kept = made.any(|number| self.may_be_typed_in(*number).is_err());
                 (!is_kept).then(|| Arc::clone(group))
             }
-            Step::TookOut | Step::Deleted | Step::PutBack | Step::Moved(_) | Step::ByAnAgent(_) => {
-                Some(Arc::clone(group))
-            }
+            Step::TookOut
+            | Step::ShowedOffered
+            | Step::Deleted
+            | Step::PutBack
+            | Step::Moved(_)
+            | Step::ByAnAgent(_) => Some(Arc::clone(group)),
         }
     }
 

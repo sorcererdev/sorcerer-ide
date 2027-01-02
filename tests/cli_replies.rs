@@ -208,6 +208,15 @@ fn looking_text() {
 }
 
 #[test]
+fn what_was_offered_and_is_shown() {
+    let text = |first, gone| reply_text(&Reply::Ok(Answer::OfferedShown { first, gone })).text;
+    assert_eq!(text(Some(7), 0), "shown from block 7");
+    assert_eq!(text(Some(7), 1), "shown from block 7; 1 of them is gone");
+    assert_eq!(text(Some(7), 2), "shown from block 7; 2 of them are gone");
+    assert_eq!(text(None, 2), "all of them are gone");
+}
+
+#[test]
 fn a_refusal_prints_its_text_and_fails() {
     let reply = Reply::Refused(refusal("node_gone", "the node is gone"));
 

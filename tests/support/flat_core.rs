@@ -10,7 +10,7 @@ use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, ma
 use sorcerer_ide::documents::queries::every_block::every_block;
 use sorcerer_ide::documents::{
     Asking, AskingState, Begins, BlockListed, BlockNow, BlockNumber, BlocksInside, DocumentEvent,
-    DocumentName, DocumentsRefusal, Place, Role, RoleKind, Shut,
+    DocumentName, DocumentsRefusal, Offered, Place, Role, RoleKind, Shut, Why,
 };
 use std::time::SystemTime;
 
@@ -153,7 +153,19 @@ pub fn asking(state: AskingState) -> Asking {
         place: None,
         begins: Begins::Anew,
         changed: 0,
+        offered: Vec::new(),
         sent: None,
+    }
+}
+
+/// The whole of `path`, lines 1 to 38, as the first task offered it.
+pub fn offered(path: &str) -> Offered {
+    Offered {
+        file: file(path),
+        mark: None,
+        lines: (1, 38),
+        by: "task 1  show the clock".to_string(),
+        why: Why::read("reads the time").unwrap().0,
     }
 }
 

@@ -294,6 +294,10 @@ pub enum Request {
     ///
     /// Only a window asks for this too.
     GiveBlock { block: u64 },
+    /// Show in the document `main` what the agent offered that worked on the block `block` of the notes, or whose answer that
+    /// block is. It is one step of `main`, which one `Undo` takes back. It is answered with `OfferedShown`, and refused as
+    /// `nothing_offered` where nothing was. Read as JSON: `{"ask":"show_offered","block":4}`.
+    ShowOffered { block: u64 },
     /// Have the agent of a task stop. What it changed stays. Read as JSON: `{"ask":"stop_task","task":2}`.
     StopTask { task: u64 },
     /// Take a task that is over out of the list. What its agent changed stays to review.
@@ -626,15 +630,18 @@ pub struct WireRole {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<WirePlaceAsked>,
     /// How many definitions and files its agent had changed when it ended. Left out where that is none.
-    #[serde(default, skip_serializing_if = "is_none_changed")]
+    #[serde(default, skip_serializing_if = "is_none")]
     pub changed: usize,
+    /// How many places in the code its agent offered to show. Left out where that is none. `ShowOffered` shows them.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub offered: usize,
     /// How much its agent was told when it was last given. Left out where it never was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<WireSent>,
 }
 
-fn is_none_changed(changed: &usize) -> bool {
-    *changed == 0
+fn is_none(count: &usize) -> bool {
+    *count == 0
 }
 
 /// The bytes of all that an agent was told, and when, in whole seconds since the start of 1970, UTC:
@@ -1175,6 +1182,12 @@ pub enum Answer {
     TaskForgotten,
     /// The document `notes` shows the person's notes now.
     NoteBlocksOpen,
+    /// What was offered is shown in the document `main`, as `ShowOffered` asked for. `first` is the block that shows the first
+    /// place, new or not, and `None` where no place is left. `gone` is how many places are.
+    OfferedShown {
+        first: Option<u64>,
+        gone: usize,
+    },
     /// The versions of a definition, for `History` and `HistoryOfLine`.
     History(Box<WireHistory>),
     /// The lines of a version, with how many more there are than these.

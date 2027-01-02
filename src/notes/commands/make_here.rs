@@ -104,6 +104,7 @@ fn kind_of(what: ToMake, begins: Begins) -> RoleKind {
         begins,
         changed: 0,
         sent: None,
+        offered: Vec::new(),
     };
     match what {
         ToMake::AText => RoleKind::Text,

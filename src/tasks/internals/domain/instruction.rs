@@ -33,17 +33,15 @@ The code may have changed since, by the person or by another agent: read it agai
 /// What an agent is told next that is to change something.
 const HOW_TO_CHANGE: &str = "\
 Change files only through these tools, and read the code before you change it. The person reviews each change that you \
-make, so change only what the task needs. Put no code in the person's buffer with `add_blocks`, and take none out with \
-`remove_blocks`, unless the task asks for it: they are at work there. When the task is to show code, show it and change \
-no file. When you need to know something, end with that question; else end with one or two sentences that say what you \
-did.";
+make, so change only what the task needs. `add_blocks` offers code to the person, and shows nothing by itself. Use it where \
+code says more than words. When the task is to show code, offer it and change no file. When you need to know something, \
+end with that question; else end with one or two sentences that say what you did.";
 
 /// The same for one that is to answer.
 const HOW_TO_ANSWER: &str = "\
-You were asked a question, so change no file: the tools that change one are refused. Put no code in the person's buffer \
-with `add_blocks`, unless the question asks you to show or to open some: they are at work there. Say in the answer where \
-the code is that it speaks of, by its file and its name. End with the answer, in plain text and short. It is written into \
-the person's notes.";
+You were asked a question, so change no file: the tools that change one are refused. `add_blocks` offers code to the \
+person, and shows nothing by itself. Use it where code says more than words. Say in the answer where the code is that it \
+speaks of, by its file and its name. End with the answer, in plain text and short. It is written into the person's notes.";
 
 /// What is said of the place of a task that was given at none.
 const NO_PLACE: &str = "- at no code: the person's buffer showed none\n";

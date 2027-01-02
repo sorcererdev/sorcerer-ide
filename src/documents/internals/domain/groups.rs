@@ -121,6 +121,8 @@ pub enum Step {
     Made,
     /// They moved a block, with its whole exchange.
     Moved(Moved),
+    /// They had the code shown that an agent had offered.
+    ShowedOffered,
     /// Not a person but the agent of this session showed blocks, or took some out, in one call or more.
     ByAnAgent(SessionNumber),
 }
@@ -311,6 +313,22 @@ impl Groups {
             step: Step::Moved(moved),
             changes: Vec::new(),
             away: BlocksAway::default(),
+        })
+    }
+
+    /// The groups once a person had the blocks `brought` shown that an agent had offered, and the blocks `went` made way for
+    /// them. An undo takes out the one and shows the other again.
+    pub fn showed_offered(self, brought: Vec<BlockNumber>, went: Vec<BlockNumber>) -> Groups {
+        let number = self.next_number();
+        self.with_one_more(Group {
+            number,
+            step: Step::ShowedOffered,
+            changes: Vec::new(),
+            away: BlocksAway {
+                once_made: went,
+                brought,
+                ..BlocksAway::default()
+            },
         })
     }
 
