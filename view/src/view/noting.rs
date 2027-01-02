@@ -1,9 +1,10 @@
-//! What a person does with the blocks of the notes: makes one, moves or closes one, gives one to an agent,
-//! goes to what came of it, and
-//! leaves an empty one.
+//! What a person does with the blocks of the notes: makes one, moves or closes one,
+//! gives one to an agent, goes to what
+//! came of it, and leaves an empty one.
 
 use sorcerer_ide::protocol::messages::{
-    WireBlock, WireDirection, WirePlaceAsked, WireReviewGroup, WireRole, WireTask, WireToMake,
+    WireBlock, WireDirection, WirePlaceAsked, WirePlaceShown, WireReviewGroup, WireRole, WireTask,
+    WireToMake,
 };
 
 use crate::actions::action::{Action, AgentAction, PaneAction};
@@ -13,7 +14,7 @@ use crate::arrange_step::ArrangeStep;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
 use crate::prompt::WantedOfAnAgent;
 use crate::review_step::{Decision, PlaceInAFile, ReviewStep};
-use crate::role_header::{is_closed, is_code};
+use crate::role_header::{is_closed, is_code, places_told_on};
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::tasks::given_for;
@@ -30,8 +31,13 @@ const ANSWERED_ALREADY: &str = "it is answered: the answer is below it";
 const NOT_KNOWN_ANY_MORE: &str =
     "what its agent changed is not known any more: space r has all that is to review";
 
+/// Shown when nothing is there any more of what an agent offered.
+const ALL_ARE_GONE: &str = "the places are all gone";
+
 /// What a key that gives a block has to do.
 enum WhatToDo {
+    /// Open the block with this number, which is closed, and nothing more: what it asks for is not on the screen.
+    Open(u64),
     /// Give the block with this number. The core refuses one that an agent is at work on.
     Give(u64),
     /// Go to the code, which this action does there.
@@ -53,6 +59,7 @@ impl View {
             AgentAction::Fold => self.close_or_open_the_block(),
             AgentAction::MoveBlock(to) => self.move_the_block(*to),
             AgentAction::CodeOfTask(task) => self.ask_for_the_code_of(*task),
+            AgentAction::ShowOffered(block) => self.ask_for_what_was_offered(*block),
             AgentAction::CodeAt { file, lines, line } => {
                 self.go_to_the_code_at(file, *lines, *line)
             }
@@ -149,6 +156,12 @@ impl View {
         }
         self.drop_what_waits();
         match self.what_to_do_with_the_block() {
+            Ok(WhatToDo::Open(block)) => {
+                let closed = false;
+                self.exchange
+                    .ask_to_arrange(ArrangeStep::Close { block, closed });
+                Ran::Pauses
+            }
             Ok(WhatToDo::Give(block)) => {
                 self.the_block_is_to_be_sent(block);
                 self.exchange
@@ -171,6 +184,9 @@ impl View {
         let only_a_text = || ONLY_A_TEXT.to_string();
         let head = self.first_head().ok_or_else(only_a_text)?;
         let block = self.block_number(head.block).ok_or_else(only_a_text)?;
+        if is_closed(block) {
+            return Ok(WhatToDo::Open(block.number));
+        }
         if let Some(why) = why_out_of_date(block) {
             return Err(why.refusal_text(&block.file));
         }
@@ -182,6 +198,10 @@ impl View {
                 self.what_came_of(block.number, role)
             }
             Some(role) if role.state.is_some() => Ok(WhatToDo::Give(block.number)),
+            // The places stand in the header of an answer, and its question has them.
+            Some(_) if places_told_on(block, self.blocks()) > 0 => Ok(WhatToDo::ShowItsCode(
+                AgentAction::ShowOffered(block.number),
+            )),
             _ => Err(only_a_text()),
         }
     }
@@ -191,6 +211,7 @@ impl View {
     /// at no code has its answer below it and nothing more.
     fn what_came_of(&self, block: u64, role: &WireRole) -> Result<WhatToDo, String> {
         let is_a_question = role.kind == "question";
+        let offered = (role.offered > 0).then_some(AgentAction::ShowOffered(block));
         let task = self
             .task_of_the_block(block)
             .filter(|_| !is_a_question)
@@ -201,7 +222,8 @@ impl View {
         } else {
             NOT_KNOWN_ANY_MORE
         };
-        let action = task.or(place).ok_or_else(|| why_not.to_string())?;
+        let action = offered.or(task).or(place);
+        let action = action.ok_or_else(|| why_not.to_string())?;
         Ok(WhatToDo::ShowItsCode(action))
     }
 
@@ -232,6 +254,37 @@ impl View {
         self.exchange
             .ask_about_the_review(ReviewStep::CodeOfTask(task));
         Ran::Pauses
+    }
+
+    /// Has the core show what the agent offered that worked on `block` of the notes.
+    fn ask_for_what_was_offered(&mut self, block: u64) -> Ran {
+        self.drop_what_waits();
+        self.exchange
+            .ask_about_the_review(ReviewStep::ShowOffered(block));
+        Ran::Pauses
+    }
+
+    /// Goes to the `first` place that was offered and says how many are `gone`. The document is read again, as the reply does
+    /// not say where the new blocks are.
+    pub(super) fn go_to_what_was_offered(&mut self, first: Option<&WirePlaceShown>, gone: usize) {
+        let Some(first) = first else {
+            return self.stop_reviewing_saying(ALL_ARE_GONE.to_string());
+        };
+        // A block that is new begins with the place.
+        let beginning = Position {
+            block: first.block,
+            byte: 0,
+        };
+        let shown = self.block_number(first.block).map(|block| {
+            let place = PlaceInAFile::on_a_line(&block.file, first.line, block.lines);
+            place.within(block)
+        });
+        self.read_again_and_go_to(shown.unwrap_or(beginning));
+        match gone {
+            0 => {}
+            1 => self.give_notice("1 of them is gone".to_string()),
+            gone => self.give_notice(format!("{gone} of them are gone")),
+        }
     }
 
     /// Goes to the first change of `task` in `groups`, the list as it is now. Where it has left none, a task that was given in

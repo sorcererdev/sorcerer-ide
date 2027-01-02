@@ -34,6 +34,8 @@ pub(crate) enum ReviewStep {
     GiveBlock(u64),
     /// The list, for the first change of this task.
     CodeOfTask(u64),
+    /// What an agent offered for this block of the notes, or for what the block is the answer to, to be shown here.
+    ShowOffered(u64),
     /// The list, for the changes that are marked where the cursor is, to be accepted or rejected.
     DecideHere {
         decision: Decision,
@@ -66,6 +68,7 @@ impl ReviewStep {
             | ReviewStep::CodeOfTask(_)
             | ReviewStep::DecideHere { .. } => Request::ToReview,
             ReviewStep::GiveBlock(block) => Request::GiveBlock { block: *block },
+            ReviewStep::ShowOffered(block) => Request::ShowOffered { block: *block },
             ReviewStep::StopTask(task) => Request::StopTask { task: *task },
             ReviewStep::ForgetTask(task) => Request::ForgetTask { task: *task },
             ReviewStep::Decide { decision, rows } => decision.request(document, rows.clone()),

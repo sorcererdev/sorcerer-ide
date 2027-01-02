@@ -27,10 +27,18 @@ pub struct ShowOfferedRequest {
 /// What the person sees now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OfferedShown {
-    /// The block that shows the first place that is there, new or not. `None` where none is.
-    pub first: Option<BlockNumber>,
+    /// The first place that is there, new or not. `None` where none is.
+    pub first: Option<PlaceShown>,
     /// How many places could not be shown, as their file or their node is gone.
     pub gone: usize,
+}
+
+/// Where a place is that was offered: `now` of version A in block 2, which shows the whole file, is at line 35.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlaceShown {
+    pub block: BlockNumber,
+    /// The first line of the place in its file as it is now, from 1. The block can begin above it.
+    pub line: usize,
 }
 
 /// The `show_offered` command: shows what an agent offered, as the person asks. Each place is a block below the others, with
@@ -85,8 +93,8 @@ fn with_all_that_is_there(
 ) -> Result<Changed<OfferedShown>, DocumentsRefusal> {
     let start = Showing {
         document: held.clone(),
-        place: Place::Bottom,
-        blocks: Vec::new(),
+        below: Place::Bottom,
+        places: Vec::new(),
     };
     let places = request.offered.iter().zip(opened);
     let showing = places.fold(start, |showing, (offered, opened)| {
@@ -120,9 +128,9 @@ fn still_there(
 struct Showing {
     document: Document,
     /// Where the next new block goes.
-    place: Place,
-    /// For each place that is there, the block that showed it when its turn came.
-    blocks: Vec<BlockNumber>,
+    below: Place,
+    /// Each place that is there, with the block that showed it when its turn came.
+    places: Vec<PlaceShown>,
 }
 
 impl Showing {
@@ -139,21 +147,22 @@ impl Showing {
             file.clone(),
             opened.lines.clone(),
             &opened.text,
-            self.place,
+            self.below,
             BlocksInside::GoAway,
         )?;
-        let (document, number, place) = match placed {
+        let (document, block, below) = match placed {
             Placed::New(document, number) => {
                 let document = document.with_brought(number, &brought(offered));
                 (document, number, Place::Below(number))
             }
-            Placed::ShownAlready(number) => (followed, number, self.place),
+            Placed::ShownAlready(number) => (followed, number, self.below),
         };
-        let blocks = self.blocks.iter().copied().chain([number]).collect();
+        let line = opened.lines.lines.0;
+        let places = self.places.iter().copied();
         Ok(Showing {
             document,
-            place,
-            blocks,
+            below,
+            places: places.chain([PlaceShown { block, line }]).collect(),
         })
     }
 
@@ -166,14 +175,14 @@ impl Showing {
     ) -> Result<Changed<OfferedShown>, DocumentsRefusal> {
         let shown_before = before.order();
         let shown_now = self.document.order();
-        let is_there = |number: &&BlockNumber| shown_now.contains(number);
+        let is_there = |number: &BlockNumber| shown_now.contains(number);
         let outcome = OfferedShown {
             first: self.first_of(&shown_now),
-            gone: request.offered.len() - self.blocks.len(),
+            gone: request.offered.len() - self.places.len(),
         };
-        let was_there = |number: &&BlockNumber| shown_before.contains(number);
-        let new = self.blocks.iter().filter(|number| !was_there(number));
-        let mut new: Vec<BlockNumber> = new.filter(is_there).copied().collect();
+        let blocks = self.places.iter().map(|place| place.block);
+        let new = blocks.filter(|number| !shown_before.contains(number));
+        let mut new: Vec<BlockNumber> = new.filter(is_there).collect();
         new.dedup();
         if new.is_empty() {
             return Ok(Changed {
@@ -193,16 +202,17 @@ impl Showing {
     }
 
     /// The block that shows the first place. One that a larger place took the place of is shown by that one.
-    fn first_of(&self, shown: &[BlockNumber]) -> Option<BlockNumber> {
-        let first = *self.blocks.first()?;
-        if shown.contains(&first) {
+    fn first_of(&self, shown: &[BlockNumber]) -> Option<PlaceShown> {
+        let first = *self.places.first()?;
+        if shown.contains(&first.block) {
             return Some(first);
         }
         let stands_for_it = |number: &&BlockNumber| {
             let block = self.document.block(**number);
-            block.is_ok_and(|block| block.stands_for().contains(&first))
+            block.is_ok_and(|block| block.stands_for().contains(&first.block))
         };
-        shown.iter().find(stands_for_it).copied()
+        let block = *shown.iter().find(stands_for_it)?;
+        Some(PlaceShown { block, ..first })
     }
 }
 

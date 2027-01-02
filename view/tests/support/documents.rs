@@ -10,7 +10,7 @@ use sorcerer_ide_view::keys::built_in::built_in;
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
 use sorcerer_ide_view::selections::hidden_indent::HiddenIndent;
 use sorcerer_ide_view::selections::indentation::Level;
-use sorcerer_ide_view::selections::text::{BlockText, LineStarts};
+use sorcerer_ide_view::selections::text::{BlockText, LineStarts, Shown};
 use sorcerer_ide_view::to_review::MarksOfABlock;
 use std::sync::LazyLock;
 
@@ -92,6 +92,7 @@ pub fn whole_file<'a>(number: u64, text: &'a str, line_starts: &'a LineStarts) -
     static NOTHING: LazyLock<HiddenIndent> = LazyLock::new(HiddenIndent::default);
     BlockText {
         number,
+        shown: Shown::ItsText,
         text,
         line_starts,
         hidden: &NOTHING,

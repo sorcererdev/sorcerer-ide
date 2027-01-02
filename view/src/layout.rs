@@ -24,7 +24,9 @@ use crate::selections::position::Position;
 use crate::selections::row_of_text::RowOfText;
 use crate::selections::row_starts::Room;
 use crate::selections::selection::Covered;
-use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after, rows_of_a_block};
+use crate::selections::text::{
+    BlockText, DocumentText, LineStarts, Shown, column_after, rows_of_a_block,
+};
 use crate::selections::through_the_list::first_line_of;
 use crate::to_review::{Margin, MarksOfABlock};
 
@@ -232,21 +234,8 @@ impl DocumentLayout {
 
     /// The text of `blocks`, the copy this layout was made from, for a motion to move in.
     pub fn text<'a>(&'a self, blocks: &'a [WireBlock]) -> DocumentText<'a> {
-        DocumentText::of(
-            blocks
-                .iter()
-                .zip(&self.blocks)
-                .map(|(block, layout)| BlockText {
-                    number: block.number,
-                    text: &block.text,
-                    line_starts: &layout.line_starts,
-                    hidden: &layout.hidden,
-                    level: layout.level,
-                    first_line_in_file: block.lines.0,
-                    matches: &layout.matches,
-                    marks: layout.marks_of(block, blocks),
-                }),
-        )
+        let each = blocks.iter().zip(&self.blocks);
+        DocumentText::of(each.map(|(block, layout)| layout.text_of(block, blocks)))
     }
 
     /// The colors that the first of the blocks is owed that were not asked for yet. Asked again, it gives
@@ -302,6 +291,7 @@ struct OnTheBlock<'a> {
 struct BlockLayout {
     from: LaidOutFrom,
     header: String,
+    shown: Shown,
     /// None for a block that this window never had a text of. An empty text has one line.
     line_starts: LineStarts,
     /// What is not drawn of each line.
@@ -334,6 +324,7 @@ impl BlockLayout {
             return BlockLayout {
                 from: LaidOutFrom::of(block),
                 header: String::new(),
+                shown: Shown::default(),
                 line_starts: LineStarts::default(),
                 level: level_before.unwrap_or_else(|| Level::of("", &hidden, &block.file)),
                 hidden,
@@ -348,6 +339,7 @@ impl BlockLayout {
         BlockLayout {
             from: LaidOutFrom::of(block),
             header: String::new(),
+            shown: Shown::default(),
             line_starts: LineStarts::of(&block.text),
             level: still
                 .level
@@ -386,6 +378,11 @@ impl BlockLayout {
     ) -> BlockLayout {
         BlockLayout {
             header: header_text(block, blocks, time),
+            shown: if is_closed(block) {
+                Shown::ItsHeaderAlone
+            } else {
+                Shown::ItsText
+            },
             ..self
         }
     }
@@ -445,7 +442,25 @@ impl BlockLayout {
     }
 
     fn row_count(&self) -> usize {
-        rows_of_a_block(self.line_starts.rows().count())
+        rows_of_a_block(self.shown, self.line_starts.rows().count())
+    }
+
+    /// The text of `block`, one of `blocks`, which this lays out.
+    fn text_of<'a>(&'a self, block: &'a WireBlock, blocks: &[WireBlock]) -> BlockText<'a> {
+        match self.shown {
+            Shown::ItsHeaderAlone => BlockText::closed(block.number, self.level, block.lines.0),
+            Shown::ItsText => BlockText {
+                number: block.number,
+                shown: Shown::ItsText,
+                text: &block.text,
+                line_starts: &self.line_starts,
+                hidden: &self.hidden,
+                level: self.level,
+                first_line_in_file: block.lines.0,
+                matches: &self.matches,
+                marks: self.marks_of(block, blocks),
+            },
+        }
     }
 
     /// What is to review in `block`, whose text this lays out and which is one of `blocks`.
@@ -459,9 +474,12 @@ impl BlockLayout {
         let Some(index) = row.checked_sub(1) else {
             return self.header_row(block, on_it.columns, on_it.cursor.is_some());
         };
-        let row = self
-            .line_starts
-            .row(block.number, &block.text, index, &self.hidden);
+        let row = match self.shown {
+            Shown::ItsHeaderAlone => None,
+            Shown::ItsText => self
+                .line_starts
+                .row(block.number, &block.text, index, &self.hidden),
+        };
         let Some(row) = row else {
             return Row::Gap;
         };

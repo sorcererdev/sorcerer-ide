@@ -9,8 +9,9 @@ use sorcerer_ide::cli::queries::reply_text::{
 use sorcerer_ide::protocol::messages::{
     Answer, LinkError, Reply, WireAgent, WireBlock, WireBrought, WireByteInFile, WireDefinition,
     WireDefinitionInside, WireDocument, WireEntry, WireEvent, WireFileInside, WireFolder,
-    WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow, WireRefusal,
-    WireReviewGroup, WireReviewRow, WireRowIs, WireSavedFile, WireSession, WireUnsaved,
+    WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow,
+    WirePlaceShown, WireRefusal, WireReviewGroup, WireReviewRow, WireRowIs, WireSavedFile,
+    WireSession, WireUnsaved,
 };
 use sorcerer_ide::tool_server::ToolsLinkError;
 use sorcerer_ide::workspace::FilePath;
@@ -209,7 +210,10 @@ fn looking_text() {
 
 #[test]
 fn what_was_offered_and_is_shown() {
-    let text = |first, gone| reply_text(&Reply::Ok(Answer::OfferedShown { first, gone })).text;
+    let text = |first: Option<u64>, gone| {
+        let first = first.map(|block| WirePlaceShown { block, line: 35 });
+        reply_text(&Reply::Ok(Answer::OfferedShown { first, gone })).text
+    };
     assert_eq!(text(Some(7), 0), "shown from block 7");
     assert_eq!(text(Some(7), 1), "shown from block 7; 1 of them is gone");
     assert_eq!(text(Some(7), 2), "shown from block 7; 2 of them are gone");

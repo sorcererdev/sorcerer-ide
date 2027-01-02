@@ -6,10 +6,12 @@ use sorcerer_ide::documents::commands::offer_blocks::{
     OfferBlocksRequest, OfferedOrNot, offer_blocks,
 };
 use sorcerer_ide::documents::commands::show_offered::{
-    OfferedShown, ShowOfferedRequest, show_offered,
+    PlaceShown, ShowOfferedRequest, show_offered,
 };
 use sorcerer_ide::documents::commands::take_offered::take_offered;
-use sorcerer_ide::documents::{BlockNumber, DocumentName, DocumentsRefusal, MOST_OFFERED, Offered};
+use sorcerer_ide::documents::{
+    BlockNumber, DocumentName, DocumentsRefusal, MOST_OFFERED, Offered, Place,
+};
 use support::document_core::{
     Core, FN_AT, FN_NOW, IMPL_CLOCK, block_to_add, first_agent, second_agent,
 };
@@ -40,16 +42,37 @@ fn offered(core: &Core, first_lines: &[&str]) -> Vec<Offered> {
     take_offered(&core.documents, first_agent().session)
 }
 
-fn shows(core: &Core, offered: Vec<Offered>) -> OfferedShown {
+fn shows(core: &Core, offered: Vec<Offered>) -> (Option<BlockNumber>, usize) {
     let document = DocumentName::main();
     let request = ShowOfferedRequest { document, offered };
-    show_offered(&core.documents, &request).unwrap()
+    let shown = show_offered(&core.documents, &request).unwrap();
+    (shown.first.map(|first| first.block), shown.gone)
 }
 
-fn shown(first: Option<u64>, gone: usize) -> OfferedShown {
-    OfferedShown {
-        first: first.map(BlockNumber),
-        gone,
+fn shown(first: Option<u64>, gone: usize) -> (Option<BlockNumber>, usize) {
+    (first.map(BlockNumber), gone)
+}
+
+/// The block may show more than the place, so the line says where in the file that begins.
+#[test]
+fn the_line_of_the_first_place_is_told_also_in_a_block_of_the_whole_file() {
+    for shows_the_file in [false, true] {
+        let core = empty();
+        if shows_the_file {
+            core.try_to_add(A_PATH, None, Place::Bottom).unwrap();
+        }
+        let request = ShowOfferedRequest {
+            document: DocumentName::main(),
+            offered: offered(&core, &[FN_NOW]),
+        };
+
+        let shown = show_offered(&core.documents, &request).unwrap();
+
+        let first = PlaceShown {
+            block: BlockNumber(1),
+            line: 35,
+        };
+        assert_eq!(shown.first, Some(first), "{shows_the_file}");
     }
 }
 

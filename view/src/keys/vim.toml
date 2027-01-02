@@ -342,6 +342,16 @@ keys."A" = { do = ["insert_note", "set mode insert"], name = "write a note below
 keys."o" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
 keys."O" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
 
+# In a block that is closed to its header: what begins to type opens it, and then does what it does in an open one.
+[[layer]]
+when = "buffer == notes and text == closed and mode == normal and waiting == nothing and prompt == closed"
+keys."i" = { do = ["fold", "set mode insert", "cancel"], name = "open this, and type" }
+keys."a" = { do = ["fold", "set mode insert", "cancel", "move past_the_character"], name = "open this, and type" }
+keys."I" = { do = ["fold", "set mode insert", "cancel", "move first_non_blank_or_line_end"], name = "open this, and type" }
+keys."A" = { do = ["fold", "set mode insert", "cancel", "move line_end"], name = "open this, and type" }
+keys."o" = { do = ["fold", "open_line below", "set mode insert"], name = "open this, and type" }
+keys."O" = { do = ["fold", "open_line above", "set mode insert"], name = "open this, and type" }
+
 # The lists of definitions, of files and of lines, whose line is the prompt's: the keys above are their keys too.
 [[layer]]
 when = "list == open"

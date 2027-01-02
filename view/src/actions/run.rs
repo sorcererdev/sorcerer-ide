@@ -170,7 +170,10 @@ pub(crate) fn could_run(action: &Action, view: &View) -> bool {
         }
         Action::Panel(action) => view.has_the_panel_open_for(*action),
         Action::Agent(
-            AgentAction::CodeOfTask(_) | AgentAction::CodeAt { .. } | AgentAction::AskQuestion,
+            AgentAction::CodeOfTask(_)
+            | AgentAction::ShowOffered(_)
+            | AgentAction::CodeAt { .. }
+            | AgentAction::AskQuestion,
         ) => view.prompt().is_none() && view.buffer() == Buffer::Code,
         Action::Agent(AgentAction::KeepHere | AgentAction::TakeBackHere) => {
             has_a_cursor && view.prompt().is_none()

@@ -155,7 +155,9 @@ fn answer_text(answer: &Answer) -> String {
         Answer::TaskStopping => "the task is stopping".to_string(),
         Answer::TaskForgotten => "the task is forgotten".to_string(),
         Answer::NoteBlocksOpen => "the notes are open".to_string(),
-        Answer::OfferedShown { first, gone } => offered_shown_text(*first, *gone),
+        Answer::OfferedShown { first, gone } => {
+            offered_shown_text(first.as_ref().map(|first| first.block), *gone)
+        }
         Answer::Looking => "looking".to_string(),
         Answer::Stopped => "stopped".to_string(),
     }

@@ -157,6 +157,7 @@ fn one_of_every_action() -> Vec<Action> {
             AgentAction::MoveBlock(WireDirection::Up),
             AgentAction::MoveBlock(WireDirection::Down),
             AgentAction::CodeOfTask(3),
+            AgentAction::ShowOffered(4),
             AgentAction::CodeAt {
                 file: "src/a file.rs".to_string(),
                 lines: (35, 37),

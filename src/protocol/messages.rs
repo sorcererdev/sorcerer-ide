@@ -660,6 +660,14 @@ pub struct WirePlaceAsked {
     pub lines: (usize, usize),
 }
 
+/// Where a place is shown that was offered: `{"block":2,"line":35}`. The line is that of its file as it is now, from 1, and the
+/// block can begin above it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WirePlaceShown {
+    pub block: u64,
+    pub line: usize,
+}
+
 /// A document: its name and its blocks, top first.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireDocument {
@@ -1182,10 +1190,10 @@ pub enum Answer {
     TaskForgotten,
     /// The document `notes` shows the person's notes now.
     NoteBlocksOpen,
-    /// What was offered is shown in the document `main`, as `ShowOffered` asked for. `first` is the block that shows the first
-    /// place, new or not, and `None` where no place is left. `gone` is how many places are.
+    /// What was offered is shown in the document `main`, as `ShowOffered` asked for. `first` says where the first
+    /// place is, new or not, and is `None` where none is left. `gone` is how many places are.
     OfferedShown {
-        first: Option<u64>,
+        first: Option<WirePlaceShown>,
         gone: usize,
     },
     /// The versions of a definition, for `History` and `HistoryOfLine`.

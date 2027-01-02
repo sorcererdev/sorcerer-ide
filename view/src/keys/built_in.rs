@@ -24,6 +24,8 @@ pub(crate) const BUFFER: &str = "buffer";
 pub(crate) const TEXT: &str = "text";
 pub(crate) const TO_CHANGE: &str = "to_change";
 pub(crate) const TO_READ: &str = "to_read";
+/// Its value in a block that can be changed once it is open: it is closed to its header, and shows no text.
+pub(crate) const CLOSED_TEXT: &str = "closed";
 
 /// The mapping built into the program of that name, or `None`. Only `vim` is.
 pub fn built_in(name: &str) -> Option<Mapping> {
@@ -50,7 +52,7 @@ pub fn editor_contexts() -> Vec<DeclaredContext> {
         declared("list", ["closed", "open"].into_iter()),
         declared(PANEL, panels.into_iter()),
         declared(BUFFER, buffers.into_iter()),
-        declared(TEXT, [TO_CHANGE, TO_READ].into_iter()),
+        declared(TEXT, [TO_CHANGE, TO_READ, CLOSED_TEXT].into_iter()),
     ]
 }
 

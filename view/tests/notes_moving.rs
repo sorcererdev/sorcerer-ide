@@ -7,7 +7,9 @@ use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireBlock, WireDi
 use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::frame::Row;
+use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
+use sorcerer_ide_view::keys::key::{KeyPress, Modifiers};
 use sorcerer_ide_view::sorcerer_ide;
 use sorcerer_ide_view::view::View;
 use support::by_hand::{answered, refused_by_an_older_core, role};
@@ -71,6 +73,26 @@ fn a_block_is_moved_with_its_exchange_and_one_undo_takes_it_back() {
         assert_eq!(order(&two), "a b c d", "{keys}");
         two.press("ctrl-r");
         assert_eq!(order(&two), moved, "{keys}");
+    }
+}
+
+/// With Option a Mac's `j` types `∆` and its `k` types `˚`.
+#[test]
+fn what_a_mac_types_with_the_key_goes_into_no_text() {
+    for (name, typed, moved) in [("j", '∆', "a d b c"), ("k", '˚', "b c a d")] {
+        let mut two = on_c();
+
+        two.buffers.take(Input::Key(KeyPress {
+            name: name.to_string(),
+            modifiers: Modifiers {
+                option: true,
+                ..Modifiers::default()
+            },
+            typed: Some(typed),
+        }));
+        two.settle();
+
+        assert_eq!(order(&two), moved, "{name}");
     }
 }
 

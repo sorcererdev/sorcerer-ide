@@ -60,9 +60,9 @@ use crate::protocol::messages::{
     WireBlockEdit, WireBrought, WireByteInFile, WireDefinition, WireDefinitionInside,
     WireDirection, WireDocument, WireEdit, WireEntry, WireEvent, WireFileInside, WireFolder,
     WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow,
-    WireNodeToAdd, WirePlace, WirePlaceAsked, WireRefusal, WireReviewGroup, WireReviewRow,
-    WireRole, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSent, WireSession,
-    WireToMake, WireUnsaved, WireWhat,
+    WireNodeToAdd, WirePlace, WirePlaceAsked, WirePlaceShown, WireRefusal, WireReviewGroup,
+    WireReviewRow, WireRole, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSent,
+    WireSession, WireToMake, WireUnsaved, WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -764,7 +764,10 @@ fn show_what_was_offered(protocol: &Protocol, block: u64) -> Result<Answer, Refu
     let shown = show_offered_here(&protocol.notes, BlockNumber(block)).map_err(notes_refusal)?;
     pass_told_on(protocol);
     Ok(Answer::OfferedShown {
-        first: shown.first.map(|block| block.0),
+        first: shown.first.map(|place| WirePlaceShown {
+            block: place.block.0,
+            line: place.line,
+        }),
         gone: shown.gone,
     })
 }

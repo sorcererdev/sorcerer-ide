@@ -239,8 +239,8 @@ fn it_is_shown_from_the_task_and_from_its_answer() {
     let of_the_answer = show_offered_here(&core.notes, BlockNumber(3)).unwrap();
 
     assert_eq!(
-        (of_the_task.first, of_the_task.gone),
-        (Some(BlockNumber(3)), 0)
+        (of_the_task.first.unwrap().block, of_the_task.gone),
+        (BlockNumber(3), 0)
     );
     assert_eq!(of_the_answer, of_the_task);
     assert_eq!(core.tasks.core.order(), [3]);

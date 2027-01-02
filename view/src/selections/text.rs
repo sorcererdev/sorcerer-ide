@@ -3,6 +3,7 @@
 //! wide a character is drawn, and which row a place is on.
 
 use std::ops::{Range, RangeInclusive};
+use std::sync::LazyLock;
 
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
@@ -300,7 +301,7 @@ pub(crate) fn column_after(column: usize, character: char) -> usize {
 
 /// The text of a document, as lines counted from 0 at its first block that shows its text. A block
 /// that shows none has no line, so a motion counted in lines never stops at one. One that is shown
-/// and empty has one empty line.
+/// and empty has one empty line, and so has one that is closed (see [`BlockText::closed`]).
 ///
 /// With version A of `fixed_clock.rs` alone in the document, line 0 is on row 1, below the header,
 /// and `line_count()` is 38.
@@ -313,6 +314,7 @@ pub struct DocumentText<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct BlockText<'a> {
     pub number: u64,
+    pub shown: Shown,
     pub text: &'a str,
     /// Those of `text`, or none for a block that shows no text.
     pub line_starts: &'a LineStarts,
@@ -327,6 +329,36 @@ pub struct BlockText<'a> {
     pub marks: MarksOfABlock<'a>,
 }
 
+impl BlockText<'_> {
+    /// Block `number` while it is closed, whatever text it has: nothing of that is there to go to, to change, to copy or to
+    /// find. Its one empty line is on the row of its header, so a cursor can stand on it.
+    pub(crate) fn closed(number: u64, level: Level, first_line_in_file: usize) -> Self {
+        static ONE_EMPTY_LINE: LazyLock<LineStarts> = LazyLock::new(|| LineStarts::of(""));
+        static NOTHING_HIDDEN: LazyLock<HiddenIndent> = LazyLock::new(HiddenIndent::default);
+        BlockText {
+            number,
+            shown: Shown::ItsHeaderAlone,
+            text: "",
+            line_starts: &ONE_EMPTY_LINE,
+            hidden: &NOTHING_HIDDEN,
+            level,
+            first_line_in_file,
+            matches: &[],
+            marks: MarksOfABlock::default(),
+        }
+    }
+}
+
+/// What the rows of a block are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shown {
+    /// Its header, and below that its text.
+    #[default]
+    ItsText,
+    /// Its header alone, as it is closed.
+    ItsHeaderAlone,
+}
+
 /// A stretch of the text of one block, and where it starts.
 pub(crate) struct Piece<'a> {
     pub(crate) at: Position,
@@ -336,6 +368,7 @@ pub(crate) struct Piece<'a> {
 /// One block, and what stands above it in the document.
 struct BlockInDocument<'a> {
     number: u64,
+    shown: Shown,
     text: &'a str,
     line_starts: &'a LineStarts,
     hidden: &'a HiddenIndent,
@@ -349,18 +382,34 @@ struct BlockInDocument<'a> {
     first_line: usize,
 }
 
+impl BlockInDocument<'_> {
+    /// The row of its first line.
+    fn first_row_of_its_text(&self) -> usize {
+        self.first_row + self.rows_above_its_text()
+    }
+
+    fn rows_above_its_text(&self) -> usize {
+        match self.shown {
+            Shown::ItsText => 1,
+            Shown::ItsHeaderAlone => 0,
+        }
+    }
+}
+
 impl<'a> DocumentText<'a> {
     /// The text of `blocks`, top first. A block that shows no text is given with no line starts.
     pub fn of(blocks: impl Iterator<Item = BlockText<'a>>) -> DocumentText<'a> {
         let blocks = blocks
             .scan((0, 0), |above, block| {
                 let (first_row, first_line) = *above;
+                let rows = block.line_starts.rows().count();
                 *above = (
-                    first_row + rows_of_a_block(block.line_starts.rows().count()),
+                    first_row + rows_of_a_block(block.shown, rows),
                     first_line + block.line_starts.count(),
                 );
                 Some(BlockInDocument {
                     number: block.number,
+                    shown: block.shown,
                     text: block.text,
                     line_starts: block.line_starts,
                     hidden: block.hidden,
@@ -648,7 +697,7 @@ impl<'a> DocumentText<'a> {
             return None;
         }
         let index = block.line_starts.rows().index_of(position.byte)?;
-        Some(block.first_row + 1 + index)
+        Some(block.first_row_of_its_text() + index)
     }
 
     /// The first row of the line `number`.
@@ -660,10 +709,16 @@ impl<'a> DocumentText<'a> {
     /// The text on `row`. `None` on a header, in a gap and past the last row.
     pub fn text_row(&self, row: usize) -> Option<RowOfText<'a>> {
         let block = self.block_on_or_above_row(row)?;
-        let index = (row - block.first_row).checked_sub(1)?;
+        let index = row.checked_sub(block.first_row_of_its_text())?;
         block
             .line_starts
             .row(block.number, block.text, index, block.hidden)
+    }
+
+    /// Whether `row` is a header that stands for the text of its block, as that of a closed one does.
+    pub(crate) fn is_a_header_with_text(&self, row: usize) -> bool {
+        let block = self.block_on_or_above_row(row);
+        block.is_some_and(|block| block.first_row == row && block.first_row_of_its_text() == row)
     }
 
     /// `row` where it has text; for a header row or a gap the first row below it that has, and past the last such row,
@@ -686,18 +741,20 @@ impl<'a> DocumentText<'a> {
         let has_text = |block: &&BlockInDocument| block.line_starts.count() > 0;
         let first = self.blocks.iter().find(has_text)?;
         let last = self.blocks.iter().rfind(has_text)?;
+        let rows_of_the_last = last.line_starts.rows().count();
         Some((
-            first.first_row + 1,
-            last.first_row + last.line_starts.rows().count(),
+            first.first_row_of_its_text(),
+            last.first_row_of_its_text() + rows_of_the_last - 1,
         ))
     }
 
     /// The rows that show `position`: its own, and the one above it. The first row of a window is always a
-    /// header, so text is seen only below it. In version A, byte 0 is on row 1 and gives `0..=1`.
+    /// header, so text is seen only below it. In version A, byte 0 is on row 1 and gives `0..=1`. A closed block is its header,
+    /// and has that row alone.
     pub fn rows_showing(&self, position: Position) -> Option<RangeInclusive<usize>> {
         let row = self.row_at(position)?;
-        // A header is above every line, so no line is on row 0.
-        Some(row - 1..=row)
+        let rows_above = self.block_of(position)?.rows_above_its_text();
+        Some(row - rows_above..=row)
     }
 
     fn block_of(&self, position: Position) -> Option<&BlockInDocument<'a>> {
@@ -731,7 +788,11 @@ impl<'a> DocumentText<'a> {
 }
 
 /// The rows that a block takes whose lines take `rows`: its header, those, and the gap before the block below.
-/// The last block of a document has none below it, and so no gap. A block of 3 short lines takes 5 rows.
-pub(crate) fn rows_of_a_block(rows: usize) -> usize {
-    1 + rows + 1
+/// The last block of a document has none below it, and so no gap. A block of 3 short lines takes 5 rows, and one that is
+/// closed 2, whatever text it has.
+pub(crate) fn rows_of_a_block(shown: Shown, rows: usize) -> usize {
+    match shown {
+        Shown::ItsText => 1 + rows + 1,
+        Shown::ItsHeaderAlone => 1 + 1,
+    }
 }

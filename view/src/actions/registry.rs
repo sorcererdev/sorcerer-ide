@@ -307,6 +307,11 @@ static REGISTRY: &[Entry] = &[
         "Goes to the first change to review that the agent of the task with this number made.",
     ),
     entry(
+        "show_offered",
+        "<block>",
+        "Shows the code that an agent offers for the block of the notes with this number.",
+    ),
+    entry(
         "code_at",
         "<line> of <first>-<last> <file>",
         "Goes to a line of these lines of a file, such as 36 of 35-37 src/a.rs.",

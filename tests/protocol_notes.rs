@@ -10,8 +10,8 @@ use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::tell_the_ends::tell_the_ends;
 use sorcerer_ide::protocol::main::Watched;
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, Request, WireBlock, WireDirection, WireRefusal, WireTask,
-    WireToMake,
+    Answer, Message, Push, Reply, Request, WireBlock, WireDirection, WirePlaceShown, WireRefusal,
+    WireTask, WireToMake,
 };
 use support::A_PATH;
 use support::document_core::{FN_NOW, block_to_add};
@@ -495,7 +495,7 @@ fn what_was_offered_is_shown_in_the_code_and_told_of() {
 
         let shown = ok(&core, Request::ShowOffered { block: 2 });
 
-        let first = Some(1);
+        let first = Some(WirePlaceShown { block: 1, line: 1 });
         assert_eq!(shown, Answer::OfferedShown { first, gone: 0 });
         let (order, told) = list_told(&watched);
         assert_eq!((order, told[0].lines), (vec![1], (1, 38)));
