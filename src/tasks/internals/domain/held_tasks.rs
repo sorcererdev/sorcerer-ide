@@ -153,7 +153,7 @@ impl<Program: Clone> HeldTasks<Program> {
     ) -> Option<ToStop<Program>> {
         let held = self.tasks.get_mut(&number)?;
         match tool {
-            ToolCalled::OfTheCore(tool) => {
+            ToolCalled::OfTheCore { tool, .. } => {
                 held.is_at_work(Some(short_name(tool)), session);
                 None
             }

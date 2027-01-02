@@ -193,6 +193,7 @@ impl Hearing {
         let number = self.number;
         let session = session_of_ticket(&self.agents, &self.ticket);
         match said {
+            ProgramSaid::Thinks | ProgramSaid::BeginsToSpeak | ProgramSaid::Piece(_) => {}
             ProgramSaid::Words(words) => {
                 self.shared.change(|held| held.said(number, words, session));
             }
