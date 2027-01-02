@@ -97,7 +97,7 @@ impl DocumentLayout {
             layout
                 .in_columns(columns, block)
                 .with_the_header_of(block, blocks, time)
-                .with_the_progress(progress.below(block), block, columns, colors)
+                .with_the_progress(progress.below(block, blocks), block, columns, colors)
         });
         DocumentLayout {
             blocks: laid_out.collect(),
@@ -274,7 +274,8 @@ impl DocumentLayout {
     ) -> DocumentLayout {
         let each = self.blocks.into_iter().zip(blocks);
         let laid_out = each.map(|(layout, block)| {
-            layout.with_the_progress(told.below(block), block, self.columns, colors)
+            let below = told.below(block, blocks);
+            layout.with_the_progress(below, block, self.columns, colors)
         });
         DocumentLayout {
             blocks: laid_out.collect(),

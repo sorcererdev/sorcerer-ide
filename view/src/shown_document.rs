@@ -14,6 +14,7 @@ use crate::kept_blocks::KeptBlocks;
 use crate::layout::{Arrival, DocumentLayout};
 use crate::local_time::LocalTime;
 use crate::progress::ProgressTold;
+use crate::role_header::the_answer_to;
 use crate::scroll::Scroll;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
@@ -442,7 +443,7 @@ impl ShownDocument {
     pub(crate) fn hold(&mut self, at: SeenAt, rows_above: usize) -> Held {
         let row = match at {
             SeenAt::Text(position) => self.text().row_at(position),
-            SeenAt::OfAnAnswer { asked, byte } => self.layout.row_in_an_answer(asked, byte),
+            SeenAt::OfAnAnswer { asked, byte } => self.row_of_an_answer(asked, byte),
         };
         let Some(row) = row else {
             return Held::IsGone;
@@ -452,6 +453,14 @@ impl ShownDocument {
             .scroll
             .beginning_at(row.saturating_sub(rows_above), total);
         Held::IsWhereItWas
+    }
+
+    /// The row with `byte` of the answer to the block `asked`: of its words while they are written, and then of its block.
+    fn row_of_an_answer(&self, asked: u64, byte: usize) -> Option<usize> {
+        self.layout.row_in_an_answer(asked, byte).or_else(|| {
+            let block = the_answer_to(asked, self.blocks())?.number;
+            self.text().row_at(Position { block, byte })
+        })
     }
 
     /// Has the window begin at the last row of the text of the block `number`, below the header on the top row.

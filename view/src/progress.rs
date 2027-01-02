@@ -7,7 +7,8 @@ use sorcerer_ide::kernel::words::text_of_words;
 use sorcerer_ide::protocol::messages::{WireBlock, WireTask};
 
 use crate::doing::doing_text;
-use crate::role_header::{is_at_work, is_closed};
+use crate::role_header::{has_an_answer, is_closed};
+use crate::tasks::is_over;
 
 /// What an agent at work does now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,25 +22,29 @@ pub(crate) enum Progress {
 }
 
 impl Progress {
-    fn of(task: &WireTask) -> Progress {
-        let Some(doing) = &task.doing else {
-            return Progress::Begins;
-        };
-        let words = match doing.is.as_str() {
-            "says" => text_of_words(&task.words),
-            _ => String::new(),
-        };
-        if words.is_empty() {
-            Progress::Does(doing_text(doing))
-        } else {
-            Progress::Says(words)
+    /// What is known from `task`. `None` for one whose agent is gone and has no answer. One that is done has its words until
+    /// the block of its answer is there.
+    fn of(task: &WireTask) -> Option<Progress> {
+        match &task.doing {
+            Some(doing) if doing.is == "says" => {
+                Progress::of_words(&task.words).or_else(|| Some(Progress::Does(doing_text(doing))))
+            }
+            Some(doing) => Some(Progress::Does(doing_text(doing))),
+            None if task.state == "done" => Progress::of_words(&task.words),
+            // A core from before this news says of no agent what it does.
+            None => (!is_over(task)).then_some(Progress::Begins),
         }
+    }
+
+    fn of_words(words: &str) -> Option<Progress> {
+        let text = text_of_words(words);
+        (!text.is_empty()).then_some(Progress::Says(text))
     }
 }
 
 /// What the agents of the tasks do, by the number of the block that each was given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ProgressTold(BTreeMap<u64, Progress>);
+pub(crate) struct ProgressTold(BTreeMap<u64, Option<Progress>>);
 
 impl ProgressTold {
     /// That of `tasks`, oldest first. A block that was given again has that of its newest task.
@@ -48,10 +53,26 @@ impl ProgressTold {
         ProgressTold(tasks.iter().filter_map(of_a_block).collect())
     }
 
-    /// What stands below `block`. `None` for one that no agent works on, and for one that is closed to its header.
-    pub(crate) fn below(&self, block: &WireBlock) -> Option<&Progress> {
-        let is_at_work = block.role.as_deref().is_some_and(is_at_work);
-        let has_it = is_at_work && !is_closed(block);
-        has_it.then(|| self.0.get(&block.number).unwrap_or(&Progress::Begins))
+    /// What stands below `block`, one of `blocks`. `None` for one that no agent works on, and for one that is closed to its
+    /// header.
+    ///
+    /// The core tells that a question is done before it tells of the answer. Until that is there its words stay.
+    pub(crate) fn below(&self, block: &WireBlock, blocks: &[WireBlock]) -> Option<&Progress> {
+        if is_closed(block) {
+            return None;
+        }
+        match block.role.as_deref()?.state.as_deref()? {
+            "at_work" => match self.0.get(&block.number) {
+                Some(told) => told.as_ref(),
+                None => Some(&Progress::Begins),
+            },
+            "done" if !has_an_answer(block.number, blocks) => self.words_of(block.number),
+            _ => None,
+        }
+    }
+
+    fn words_of(&self, asked: u64) -> Option<&Progress> {
+        let told = self.0.get(&asked)?.as_ref();
+        told.filter(|told| matches!(told, Progress::Says(_)))
     }
 }

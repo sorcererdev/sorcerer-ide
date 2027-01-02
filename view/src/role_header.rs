@@ -86,9 +86,16 @@ fn places_offered_for(asked: u64, blocks: &[WireBlock]) -> usize {
     role.map_or(0, |role| role.offered)
 }
 
-fn has_an_answer(asked: u64, blocks: &[WireBlock]) -> bool {
-    let mut roles = blocks.iter().filter_map(|block| block.role.as_deref());
-    roles.any(|role| is_an_answer(role) && role.of == Some(asked))
+pub(crate) fn has_an_answer(asked: u64, blocks: &[WireBlock]) -> bool {
+    the_answer_to(asked, blocks).is_some()
+}
+
+/// The block among `blocks` that answers the question or the task in the block `asked`.
+pub(crate) fn the_answer_to(asked: u64, blocks: &[WireBlock]) -> Option<&WireBlock> {
+    blocks.iter().find(|block| {
+        let role = block.role.as_deref();
+        role.is_some_and(|role| is_an_answer(role) && role.of == Some(asked))
+    })
 }
 
 fn is_an_answer(role: &WireRole) -> bool {

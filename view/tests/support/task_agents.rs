@@ -37,6 +37,24 @@ impl TaskAgents {
         self.prints(program, &message_of(&json!({"type": "text", "text": text})));
     }
 
+    /// The agent writes `words`, which come in pieces of 40 letters. It has not ended them.
+    pub fn writes(&self, program: usize, words: &str) {
+        let begins = json!({"type": "text", "text": ""});
+        self.prints(
+            program,
+            &part_of_a_message(
+                &json!({"type": "content_block_start", "index": 0, "content_block": begins}),
+            ),
+        );
+        let letters: Vec<char> = words.chars().collect();
+        for piece in letters.chunks(40) {
+            let piece: String = piece.iter().collect();
+            let delta = json!({"type": "text_delta", "text": piece});
+            let goes_on = json!({"type": "content_block_delta", "index": 0, "delta": delta});
+            self.prints(program, &part_of_a_message(&goes_on));
+        }
+    }
+
     /// The agent has answered with `words`, and its program ends.
     pub fn is_done(&self, program: usize, words: &str) {
         self.prints(
@@ -62,6 +80,10 @@ impl TaskAgents {
         let (_, rest) = servers.unwrap().split_once(r#""--task",""#).unwrap();
         Ticket::read(&rest[..32]).unwrap()
     }
+}
+
+fn part_of_a_message(event: &Value) -> Value {
+    json!({"type": "stream_event", "event": event, "parent_tool_use_id": null})
 }
 
 fn message_of(content: &Value) -> Value {
