@@ -6,15 +6,16 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use sorcerer_ide::kernel::sought::Sought;
-use sorcerer_ide::protocol::messages::WireBlock;
+use sorcerer_ide::protocol::messages::{WireBlock, WireRole};
 
 use crate::below::{AnswerSoFar, Below};
 use crate::brought::brought_beside;
 use crate::choosing::WHOLE_FILE;
+use crate::clock::{WithAClock, clock_text};
 use crate::color::carried::{carried, replaced_stretch};
 use crate::color::colors::{Color, Colors, Span};
 use crate::effect::ColorsOwed;
-use crate::frame::{Row, Run};
+use crate::frame::{AtWork, Row, Run};
 use crate::input::Colored;
 use crate::local_time::LocalTime;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
@@ -30,6 +31,7 @@ use crate::selections::text::{
     BlockText, DocumentText, LineStarts, Shown, column_after, rows_of_a_block,
 };
 use crate::selections::through_the_list::first_line_of;
+use crate::star::STAR;
 use crate::to_review::{Margin, MarksOfABlock};
 
 /// The bytes of a block's text from which on it is not colored at once, as a key would wait for that. A
@@ -199,7 +201,8 @@ impl DocumentLayout {
     /// `count` rows from row `top` on, or fewer at the end. `blocks` is the copy this layout was
     /// made from, and `covered` is what the selections cover, for each row to say which of its
     /// columns are selected. The matches are those of [`DocumentLayout::looking_for`], and the one that
-    /// `cursor` is in is told from the others.
+    /// `cursor` is in is told from the others. `now` is the time, in seconds since the start of 1970, for how long an agent
+    /// works.
     pub fn rows(
         &self,
         blocks: &[WireBlock],
@@ -207,7 +210,12 @@ impl DocumentLayout {
         count: usize,
         covered: &[Covered],
         cursor: Option<Position>,
+        now: Option<u64>,
     ) -> Vec<Row> {
+        let window = WindowTold {
+            columns: self.columns,
+            now,
+        };
         let text = self.text(blocks);
         let below_the_top = top.saturating_add(1)..top.saturating_add(count).min(self.total_rows());
         let mut rows = Vec::new();
@@ -217,7 +225,7 @@ impl DocumentLayout {
             let cursor = cursor.filter(|cursor| cursor.block == block.number);
             if (first_row_of_block..end).contains(&top) {
                 let row = top - first_row_of_block;
-                rows.push(layout.header_on_top(block, row, self.columns, cursor.is_some()));
+                rows.push(layout.header_on_top(block, row, window, cursor.is_some()));
             }
             let wanted = below_the_top.start.max(first_row_of_block)..below_the_top.end.min(end);
             if !wanted.is_empty() {
@@ -228,7 +236,7 @@ impl DocumentLayout {
                     selected: selected.collect(),
                     cursor: cursor.map(|cursor| cursor.byte),
                     marks: layout.marks_of(block, blocks),
-                    columns: self.columns,
+                    window,
                 };
                 rows.extend(wanted.map(|row| layout.row(block, row - first_row_of_block, &on_it)));
             }
@@ -344,8 +352,16 @@ struct OnTheBlock<'a> {
     /// The first head, when it is in the block.
     cursor: Option<usize>,
     marks: MarksOfABlock<'a>,
-    /// Those of the window, once it has told them: a header ends at the last.
+    window: WindowTold,
+}
+
+/// What the window has told that a header goes by.
+#[derive(Clone, Copy)]
+struct WindowTold {
+    /// How many columns it has: a header ends at the last.
     columns: Option<usize>,
+    /// What time it is, in seconds since the start of 1970.
+    now: Option<u64>,
 }
 
 /// The header text, where each line and each row starts, and the color of one block.
@@ -542,7 +558,7 @@ impl BlockLayout {
     /// shows of the selections.
     fn row(&self, block: &WireBlock, row: usize, on_it: &OnTheBlock) -> Row {
         let Some(index) = row.checked_sub(1) else {
-            return self.header_row(block, on_it.columns, on_it.cursor.is_some());
+            return self.header_row(block, on_it.window, on_it.cursor.is_some());
         };
         if self.shown == Shown::ItsHeaderAlone {
             return Row::Gap;
@@ -552,7 +568,7 @@ impl BlockLayout {
             .row(block.number, &block.text, index, &self.hidden);
         let Some(row) = text_row else {
             let below = index.saturating_sub(self.rows_of_the_text());
-            return self.below.row(below, block.number, on_it.columns);
+            return self.below.row(below, block.number, on_it.window.columns);
         };
         let matches = self.matches_in(row.bytes());
         // Each match is what is drawn of it and touches the row, so each has its columns.
@@ -580,15 +596,48 @@ impl BlockLayout {
     }
 
     /// The header of `block`, which this lays out, in a window of so many `columns`.
-    fn header_row(&self, block: &WireBlock, columns: Option<usize>, has_the_cursor: bool) -> Row {
-        let text = self.header.clone();
-        let brought = block.brought.as_deref();
-        let has_a_star = block.role.as_deref().is_some_and(is_at_work);
+    fn header_row(&self, block: &WireBlock, window: WindowTold, has_the_cursor: bool) -> Row {
+        let role = block.role.as_deref().filter(|role| is_at_work(role));
+        match role {
+            Some(role) => self.header_at_work(block, role, window, has_the_cursor),
+            None => {
+                let brought = block.brought.as_deref();
+                Row::Header {
+                    brought: brought
+                        .and_then(|brought| brought_beside(&self.header, brought, window.columns)),
+                    text: self.header.clone(),
+                    star: None,
+                    has_the_cursor,
+                    block: block.number,
+                    at_work: None,
+                }
+            }
+        }
+    }
+
+    /// The same for a block that an agent works on, which no agent has brought. The clock counts from when its `role` began.
+    fn header_at_work(
+        &self,
+        block: &WireBlock,
+        role: &WireRole,
+        window: WindowTold,
+        has_the_cursor: bool,
+    ) -> Row {
+        let times = role.at.zip(window.now);
+        let with_a_clock = times.map(|(since, now)| {
+            WithAClock::of(&self.header, &clock_text(since, now), window.columns)
+        });
+        let (text, clock) = match with_a_clock {
+            Some(WithAClock { header, clock }) => (header, Some(clock)),
+            None => (self.header.clone(), None),
+        };
         Row::Header {
-            brought: brought.and_then(|brought| brought_beside(&text, brought, columns)),
+            brought: None,
+            star: text.starts_with(STAR).then_some(0),
             text,
-            star: has_a_star.then_some(0),
             has_the_cursor,
+            block: block.number,
+            at_work: Some(AtWork { clock }),
         }
     }
 
@@ -598,12 +647,12 @@ impl BlockLayout {
         &self,
         block: &WireBlock,
         row: usize,
-        columns: Option<usize>,
+        window: WindowTold,
         has_the_cursor: bool,
     ) -> Row {
         match self.answer_on(row) {
-            Some((answer, _)) => answer.layout.header_row(&answer.block, columns, false),
-            None => self.header_row(block, columns, has_the_cursor),
+            Some((answer, _)) => answer.layout.header_row(&answer.block, window, false),
+            None => self.header_row(block, window, has_the_cursor),
         }
     }
 
@@ -634,7 +683,7 @@ impl BlockLayout {
             selected: Vec::new(),
             cursor: None,
             marks: MarksOfABlock::default(),
-            columns,
+            window: WindowTold { columns, now: None },
         };
         self.row(block, row, &nothing_on_it)
     }

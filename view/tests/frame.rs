@@ -110,6 +110,8 @@ fn a_window_of_20_rows_shows_the_header_and_19_lines() {
             star: None,
             brought: None,
             has_the_cursor: true,
+            block: 1,
+            at_work: None,
         }
     );
     assert_eq!(line_numbers(&frame), (1..=19).collect::<Vec<_>>());
@@ -415,7 +417,7 @@ fn asking_the_layout_for_the_most_rows_from_below_the_top_gives_the_rest() {
     let blocks = vec![block("src/a.rs", "a\nb\n")];
     let layout = layout_of(&blocks);
 
-    let rows = layout.rows(&blocks, 1, usize::MAX, &[], None);
+    let rows = layout.rows(&blocks, 1, usize::MAX, &[], None, None);
 
     assert_eq!(rows.len(), 2);
 }

@@ -14,7 +14,7 @@ use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::{Input, Pointer};
 use sorcerer_ide_view::view::View;
 use support::by_hand::{list_changed, role};
-use support::{Chance, block, document_at, press, view_of_blocks_with_mapping};
+use support::{Chance, block, document_at, press, rows_drawn, view_of_blocks_with_mapping};
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 
@@ -527,12 +527,12 @@ fn the_block_of_the_answer_takes_the_place_of_the_words() {
     for order in orders {
         let blocks = vec![asked.clone(), block(9, &lines("mine", 5))];
         let mut view = view_of(30, blocks, vec![task.clone()]);
-        let before = view.frame();
-        assert!(rows_of(&before).contains(&"let a = 1;".to_string()));
+        assert!(texts(&view).contains(&"let a = 1;".to_string()));
+        let before = rows_drawn(&view.frame());
 
         for push in order {
             view.take(push);
-            assert_eq!(view.frame().rows[1..], before.rows[1..]);
+            assert_eq!(rows_drawn(&view.frame())[1..], before[1..]);
         }
         assert_eq!(view.blocks().len(), 3);
     }
@@ -550,13 +550,16 @@ fn the_row_that_is_read_is_the_same_in_the_block() {
     let before = view.frame();
     assert!(text_of(&before.rows[1]).starts_with("read"));
 
-    view.take(list_changed(1, &[1, 9], vec![now("done", &asked)]));
-    assert_eq!(view.frame().rows, before.rows);
-    view.take(list_changed(2, &[1, 2, 9], vec![answer(2, 1, &words)]));
-    assert_eq!(view.frame().rows, before.rows);
-    view.take(told(vec![over("done", &task)]));
-    assert_eq!(view.frame().rows, before.rows);
-    assert_eq!(view.frame().scrolled, before.scrolled);
+    let pushes = [
+        list_changed(1, &[1, 9], vec![now("done", &asked)]),
+        list_changed(2, &[1, 2, 9], vec![answer(2, 1, &words)]),
+        told(vec![over("done", &task)]),
+    ];
+    for push in pushes {
+        view.take(push);
+        assert_eq!(rows_drawn(&view.frame()), rows_drawn(&before));
+        assert_eq!(view.frame().scrolled, before.scrolled);
+    }
 }
 
 #[test]
@@ -564,7 +567,7 @@ fn code_behind_the_answer_moves_nothing_above_it() {
     let asked = question(1, "why\n");
     let blocks = vec![asked.clone(), block(9, &lines("mine", 5))];
     let mut view = view_of(30, blocks, vec![task(1, says(), SAID)]);
-    let before = view.frame();
+    let before = rows_drawn(&view.frame());
     let end_of_the_words = row_of(&view, "let a = 1;");
 
     let code = closed(WireBlock {
@@ -578,7 +581,7 @@ fn code_behind_the_answer_moves_nothing_above_it() {
     view.take(list_changed(1, &[1, 2, 3, 9], blocks));
 
     let rows = 1..=end_of_the_words;
-    assert_eq!(view.frame().rows[rows.clone()], before.rows[rows]);
+    assert_eq!(rows_drawn(&view.frame())[rows.clone()], before[rows]);
 }
 
 /// Whatever was there goes at once, and the cursor in the text below stays on its row.

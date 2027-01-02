@@ -13,6 +13,7 @@ use crate::actions::run::{
 };
 use crate::buffers::Neighbor;
 use crate::changes::{Changes, Record};
+use crate::clock::clock_text;
 use crate::color::colors::Colors;
 use crate::composition::{Composition, PressWould};
 use crate::core_wait::Waits;
@@ -123,6 +124,8 @@ pub struct View {
     pub(super) not_told_yet: NotToldYet,
     /// How often the stars have moved on.
     pub(super) star_step: u32,
+    /// What time it is, in seconds since the start of 1970, as the window told it last. `None` until it has.
+    pub(super) now: Option<u64>,
     /// What is waited for of the core, and which of it has lasted long.
     pub(super) waits: Waits,
     /// What the pointer or the wheel did, while the actions bound to it run.
@@ -168,6 +171,8 @@ pub(super) enum LastTyped {
 struct StatusText {
     text: String,
     star: Option<usize>,
+    /// Whether it has a clock that counts.
+    counts: bool,
 }
 
 impl View {
@@ -207,6 +212,7 @@ impl View {
             knows_its_blocks: false,
             not_told_yet: NotToldYet::default(),
             star_step: 0,
+            now: None,
             waits: Waits::default(),
             keys: KeyState::at_the_start(mapping).in_the_buffer(to_show.buffer()),
             to_show,
@@ -323,6 +329,7 @@ impl View {
             Input::AMomentPassed => self.read_what_waited_a_moment(),
             Input::BecameActive => self.have_the_disk_looked_at(),
             Input::StarsMoveOn => self.move_the_stars_on(),
+            Input::TimeIs { seconds } => self.now = Some(seconds),
             Input::CoreWaitedFor(wait) => self.take_a_long_wait(wait),
             Input::LinkClosed => self.take_the_close_of_the_link(),
             Input::LinkOpened => self.open_again(),
@@ -592,6 +599,7 @@ impl View {
                 cursor: None,
                 status: self.status().into_owned(),
                 status_star: None,
+                is_at_work: false,
                 panel: Some(panel),
                 ..self.frame_of_the_document()
             },
@@ -605,7 +613,7 @@ impl View {
         Frame {
             rows: self
                 .document
-                .rows_in_the_window(&self.covered(), self.first_head()),
+                .rows_in_the_window(&self.covered(), self.first_head(), self.now),
             scrolled: self.document.scrolled(),
             cursor: self.cursor().filter(|_| !self.has_the_tree_open()),
             status: status.text,
@@ -623,11 +631,13 @@ impl View {
             side: self.frame_of_the_tree(),
             start_page: self.start_page(),
             has_the_keys: true,
+            is_at_work: status.counts && prompt.is_none(),
         }
     }
 
     /// The status, and behind it how many places in the blocks shown are to review, and how many tasks agents are at work
-    /// on: `main  1 block  5 to review  ✦ 1 at work`. Last is where the answer to a question is. A question to the person
+    /// on and since when: `main  1 block  5 to review  ✦ 1 at work 0:04`, with two the time of the one that began first. Last
+    /// is where the answer to a question is. A question to the person
     /// stands alone.
     fn status_with_what_is_to_review(&self) -> StatusText {
         let status = self.status().into_owned();
@@ -635,16 +645,24 @@ impl View {
             return StatusText {
                 text: status,
                 star: None,
+                counts: false,
             };
         }
         let places = self.text().places_to_review().len();
         let to_review = (places > 0).then(|| format!("{places} to review"));
         let before = side_by_side([Some(status), to_review]);
         let at_work = self.tasks.at_work();
-        let working = (at_work > 0).then(|| format!("{STAR} {at_work} at work"));
+        let times = self.tasks.at_work_since().zip(self.now);
+        let clock = times.map(|(since, now)| format!(" {}", clock_text(since, now)));
+        let clock = clock.filter(|_| at_work > 0);
+        let working = (at_work > 0).then(|| {
+            let counted = clock.as_deref().unwrap_or_default();
+            format!("{STAR} {at_work} at work{counted}")
+        });
         StatusText {
             star: working.as_ref().map(|_| before.len() + APART.len()),
             text: side_by_side([Some(before), working, self.tasks.where_the_answer_is()]),
+            counts: clock.is_some(),
         }
     }
 

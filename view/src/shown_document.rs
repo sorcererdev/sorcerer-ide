@@ -216,11 +216,13 @@ impl ShownDocument {
     }
 
     /// The rows in the window, `covered` being what the selections cover. A window of 20 rows over
-    /// 39 gives the header and lines 1 to 19; a window of no rows gives none.
+    /// 39 gives the header and lines 1 to 19; a window of no rows gives none. `now` is the time, in seconds since the start
+    /// of 1970.
     pub(crate) fn rows_in_the_window(
         &self,
         covered: &[Covered],
         cursor: Option<Position>,
+        now: Option<u64>,
     ) -> Vec<Row> {
         self.layout.rows(
             self.copy.blocks(),
@@ -228,6 +230,7 @@ impl ShownDocument {
             self.scroll.rows_shown(),
             covered,
             cursor,
+            now,
         )
     }
 

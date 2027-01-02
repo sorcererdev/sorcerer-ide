@@ -5,6 +5,7 @@ use sorcerer_ide::protocol::messages::{
 };
 use sorcerer_ide_view::actions::action::Action;
 use sorcerer_ide_view::color::colors::NoColors;
+use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::built_in;
 use sorcerer_ide_view::keys::read_mapping::read_mapping;
@@ -139,4 +140,15 @@ pub fn head(view: &View) -> usize {
 /// The bytes the first selection's anchor and head are at.
 pub fn anchor_and_head(view: &View) -> (usize, usize) {
     (view.selections()[0].anchor().byte, head(view))
+}
+
+/// The rows of `frame` without what is not drawn of them: the number of the block of each header is 0.
+pub fn rows_drawn(frame: &Frame) -> Vec<Row> {
+    let mut rows = frame.rows.clone();
+    for row in &mut rows {
+        if let Row::Header { block, .. } = row {
+            *block = 0;
+        }
+    }
+    rows
 }

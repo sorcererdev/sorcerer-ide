@@ -618,6 +618,6 @@ fn a_block_that_has_not_changed_is_not_searched_again() {
     let after = DocumentLayout::after(layout, &never_searched, Arrival::FromElsewhere, &NoColors)
         .looking_for(sought, &never_searched);
 
-    let rows = after.rows(&never_searched, 0, 2, &[], None);
+    let rows = after.rows(&never_searched, 0, 2, &[], None, None);
     assert!(matches!(&rows[1], Row::Line { found, .. } if *found == [0..2, 3..5]));
 }

@@ -7,8 +7,8 @@ use sorcerer_ide_view::buffers::Buffer;
 use sorcerer_ide_view::frame::{Frame, Row};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
-use support::TestCore;
 use support::two_buffers::{NOTES, TwoBuffers};
+use support::{TestCore, rows_drawn};
 
 /// More rows than any of these answers has.
 const ALL_ROWS: usize = 2_000;
@@ -45,14 +45,14 @@ fn with_the_words(words: &str, last: &str) -> TwoBuffers {
 /// the question where the window has it.
 #[track_caller]
 fn ends_and_no_row_moves(two: &mut TwoBuffers, words: &str) {
-    let before = notes_shown(two).rows;
+    let before = rows_drawn(&notes_shown(two));
     let without_the_question = usize::from(text_of(&before[0]).contains("question"));
     two.core.task_agents.is_done(0, words);
     while !two.has_heard_that_the_tasks_are_over() {
         let message = two.notes.next_soon();
         two.buffers
             .take_for(Buffer::Notes, Input::FromCore(message));
-        let rows = notes_shown(two).rows;
+        let rows = rows_drawn(&notes_shown(two));
         assert_eq!(rows[without_the_question..], before[without_the_question..]);
     }
     two.settle();

@@ -5,6 +5,7 @@ pub mod brought;
 pub mod buffers;
 pub mod changes;
 pub mod choosing;
+pub mod clock;
 pub mod code_of_a_task;
 pub mod columns;
 pub mod composition;

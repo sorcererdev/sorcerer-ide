@@ -4,10 +4,11 @@ mod support;
 
 use sorcerer_ide::protocol::messages::{WireBlock, WirePlaceAsked, WireRole};
 use sorcerer_ide_view::frame::Row;
+use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::local_time::LocalTime;
 use sorcerer_ide_view::view::View;
 use support::by_hand::{list_changed, pushed, replacing, role};
-use support::{block, document_at, view_of_blocks_with_mapping};
+use support::{block, document_at, press, view_of_blocks_with_mapping};
 
 /// 2026-12-31 15:31 in UTC.
 const AT: u64 = 1_798_731_060;
@@ -52,11 +53,8 @@ fn a_header_says_what_its_block_is_and_how_far() {
         (role("answer"), "answer"),
         (is("question", "open", None), "○ question"),
         (is("task", "open", None), "□ task"),
-        (
-            is("question", "at_work", Some(AT)),
-            "✦ question  since 15:31",
-        ),
-        (is("task", "at_work", Some(AT)), "✦ task  since 15:31"),
+        (is("question", "at_work", Some(AT)), "✦ question"),
+        (is("task", "at_work", Some(AT)), "✦ task"),
         (
             is("question", "done", Some(AT)),
             "● question  answered 12-31 15:31",
@@ -199,11 +197,11 @@ fn what_this_window_does_not_know_is_its_word() {
 
 #[test]
 fn the_times_are_those_of_the_person() {
-    let role = is("task", "at_work", Some(AT));
+    let role = is("task", "done", Some(AT));
     let mut view = view_of(Vec::new()).with_local_time(LocalTime::east_of_utc(|_| -18_000));
     view.take(document_at(0, vec![with(block(1, "one\n"), role)]));
 
-    assert_eq!(headers(&view), ["✦ task  since 10:31"]);
+    assert_eq!(headers(&view), ["■ task  done 12-31 10:31"]);
 }
 
 #[test]
@@ -233,7 +231,7 @@ fn a_state_that_changes_changes_the_header_and_no_row_of_the_text() {
     let at_work = with(asked, is("question", "at_work", Some(AT)));
     view.take(list_changed(1, &[1], vec![at_work]));
 
-    assert_eq!(headers(&view), ["✦ question  since 15:31"]);
+    assert_eq!(headers(&view), ["✦ question"]);
     assert_eq!(view.frame().rows[1..3], rows[1..]);
     assert!(matches!(&view.frame().rows[3..], [Row::Doing { .. }]));
 }
@@ -248,7 +246,7 @@ fn a_role_is_taken_from_a_push_with_an_older_text() {
     let at_work = with(asked, is("question", "at_work", Some(AT)));
     view.take(list_changed(1, &[1], vec![at_work]));
 
-    assert!(headers(&view)[0].starts_with("✦ question  since 15:31"));
+    assert!(headers(&view)[0].starts_with("✦ question"));
     assert_eq!(view.blocks()[0].text, "xone\n");
 }
 
@@ -267,4 +265,96 @@ fn a_role_is_taken_from_a_push_with_no_text() {
 
     assert_eq!(headers(&view), ["● question  answered  lost"]);
     assert_eq!(view.blocks()[0].text, "one\n");
+}
+
+// --- The clock ------------------------------------------------------------------------------------
+
+/// A question that was asked in the code, `state` since `AT`.
+fn asked_in_the_code(state: &str) -> WireRole {
+    WireRole {
+        place: Some(WirePlaceAsked {
+            file: "src/clock.rs".to_string(),
+            lines: (35, 37),
+        }),
+        ..is("question", state, Some(AT))
+    }
+}
+
+/// What stands at the end of the header on row 0, with the blanks before it. `None` with no agent at work.
+fn clock(view: &View) -> Option<String> {
+    let Row::Header { at_work, .. } = view.frame().rows.swap_remove(0) else {
+        panic!("row 0 is no header");
+    };
+    at_work.and_then(|at_work| at_work.clock)
+}
+
+/// The header on row 0 as it is drawn, with its clock.
+fn drawn(view: &View) -> String {
+    headers(view).swap_remove(0) + &clock(view).unwrap_or_default()
+}
+
+fn at_work_in(columns: usize) -> View {
+    let mut view = view_of(vec![with(block(1, "why\n"), asked_in_the_code("at_work"))]);
+    view.take(Input::Width { columns });
+    view.take(Input::TimeIs { seconds: AT + 4 });
+    view
+}
+
+#[test]
+fn a_clock_at_the_last_column_counts_how_long_an_agent_works() {
+    let mut view = at_work_in(80);
+    let counts = [(0, "0:04"), (1, "0:05"), (746, "12:30"), (3_746, "1:02:30")];
+    for (later, clock) in counts {
+        let seconds = AT + 4 + later;
+        view.take(Input::TimeIs { seconds });
+
+        let header = drawn(&view);
+        assert!(
+            header.starts_with("✦ question  src/clock.rs:35  "),
+            "{header}"
+        );
+        assert!(header.ends_with(&format!("  {clock}")), "{header}");
+        assert_eq!(header.chars().count(), 80);
+    }
+}
+
+#[test]
+fn a_header_that_is_too_long_is_cut_before_the_clock() {
+    assert_eq!(drawn(&at_work_in(24)), "✦ question  src/c…  0:04");
+    for columns in 0..10 {
+        // No header of a window so narrow can be read, and none takes a letter that is not there.
+        assert!(drawn(&at_work_in(columns)).ends_with("0:04"));
+    }
+}
+
+/// The window has not told the time, or the core does not know since when the agent works.
+#[test]
+fn with_no_time_there_is_no_clock() {
+    let untold = view_of(vec![with(block(1, "one\n"), asked_in_the_code("at_work"))]);
+    assert_eq!(drawn(&untold), "✦ question  src/clock.rs:35");
+
+    let mut unknown = view_of(vec![with(block(1, "one\n"), is("task", "at_work", None))]);
+    unknown.take(Input::TimeIs { seconds: AT });
+    assert_eq!(drawn(&unknown), "✦ task  at work");
+}
+
+#[test]
+fn at_the_end_the_clock_gives_way_to_when_that_was() {
+    let mut view = at_work_in(80);
+
+    let done = with(block(1, "why\n"), asked_in_the_code("done"));
+    view.take(list_changed(1, &[1], vec![done]));
+
+    let header = "● question  src/clock.rs:35  answered 12-31 15:31";
+    assert_eq!(drawn(&view), header);
+    assert_eq!(clock(&view), None);
+}
+
+/// The time is no key, so the next key goes on from the one before.
+#[test]
+fn the_time_ends_nothing_that_has_begun() {
+    let mut view = at_work_in(80);
+    press(&mut view, "g");
+    view.take(Input::TimeIs { seconds: AT + 5 });
+    assert_eq!(view.pending_keys(), "g");
 }

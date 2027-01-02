@@ -48,6 +48,12 @@ impl Tasks {
         self.at_work
     }
 
+    /// When the first of those at work was given, in seconds since the start of 1970.
+    pub(crate) fn at_work_since(&self) -> Option<u64> {
+        let at_work = self.listed.iter().filter(|task| !is_over(task));
+        at_work.map(|task| task.given_at).min()
+    }
+
     // --- Questions that were asked in the code ---
 
     pub(crate) fn await_the_answer_to(&mut self, number: u64) {

@@ -11,7 +11,7 @@ use crate::star::STAR;
 /// |---|---|
 /// | text, answer | `text`, `answer` |
 /// | open | `○ question`, `□ task` |
-/// | at work | `✦ question  since 15:40` |
+/// | at work | `✦ question`, and a clock at the end of the row |
 /// | done | `● question  answered 12-31 15:31`, `■ task  done 12-31 15:52` |
 /// | failed | `✗ task  failed 12-31 15:52: claude ended with no answer` |
 ///
@@ -127,11 +127,10 @@ fn state_text(role: &WireRole, state: &str, time: LocalTime) -> Option<String> {
     };
     let text = match state {
         "open" => return None,
-        // It began in this run of the core, and mostly minutes ago.
-        "at_work" => match role.at {
-            Some(at) => format!("since {}", time.hour_and_minute(at)),
-            None => "at work".to_string(),
-        },
+        // A clock at the end of the header counts how long by now.
+        // Where nobody knows since when, a word says it.
+        "at_work" if role.at.is_some() => return None,
+        "at_work" => "at work".to_string(),
         "done" if role.kind == "question" => ended("answered"),
         "done" => ended("done"),
         "failed" => match &role.why {

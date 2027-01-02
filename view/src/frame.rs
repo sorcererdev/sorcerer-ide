@@ -33,6 +33,10 @@ pub enum Row {
         brought: Option<String>,
         /// Whether the head of the first selection is in this block.
         has_the_cursor: bool,
+        /// The number of the block. It is 0 for the answer that an agent still writes, which is no block yet.
+        block: u64,
+        /// That an agent works on the block now.
+        at_work: Option<AtWork>,
     },
     /// One row of a line of a block. A line that fits the window has one, and a longer one several.
     Line {
@@ -56,6 +60,14 @@ pub enum Row {
     /// The one row below the text of `block` that says what its agent does now: `reading src/clock.rs`. It is cut at the
     /// last column of the window. No cursor goes there.
     Doing { block: u64, text: String },
+}
+
+/// What the header says of an agent at work on its block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AtWork {
+    /// How long it works by now, to stand behind the text of the header. It begins with the blanks that are between, so that
+    /// it ends at the last column of the window: `      0:04`. `None` while nobody has told the time.
+    pub clock: Option<String>,
 }
 
 /// What the window shows: the rows of the document that fit it, the cursor, and the status row's
@@ -115,6 +127,9 @@ pub struct Frame {
     /// Whether what is typed goes here. It is `false` for one of two panes, and then no cursor is drawn, in an open prompt
     /// neither.
     pub has_the_keys: bool,
+    /// Whether the status row counts how long an agent works, so that it has another text with the next second. It does not
+    /// while a prompt is there in its place.
+    pub is_at_work: bool,
 }
 
 impl Frame {

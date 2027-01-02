@@ -42,9 +42,10 @@ impl View {
         self.star_step = self.star_step.wrapping_add(1);
     }
 
-    /// The same with its stars at the step of those of `other`, so that they turn bright together.
+    /// The same with its stars at the step of those of `other`, so that they turn bright together, and with the time of that.
     pub(crate) fn with_the_stars_of(mut self, other: &View) -> View {
         self.star_step = other.star_step;
+        self.now = other.now;
         self
     }
 }
