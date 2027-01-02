@@ -244,14 +244,17 @@ impl ShownDocument {
         })
     }
 
-    /// The place in the text nearest to `pointer`, or `None` where no text is shown.
+    /// The place in the text nearest to `pointer`. `None` where no text is shown, and on what an agent at work does or writes:
+    /// that is no text, and the nearest can be many windows away.
     pub(crate) fn position_nearest_to(&self, pointer: Pointer) -> Option<Position> {
         // Over the header of an open block it goes to what is below that.
         let row = self.scroll.top().saturating_add(pointer.row);
-        self.text().nearest_to_place(Place {
-            row: row.max(self.first_row_with_a_line()),
-            column: pointer.column,
-        })
+        let row = row.max(self.first_row_with_a_line());
+        if self.layout.is_of_no_block(row) {
+            return None;
+        }
+        let column = pointer.column;
+        self.text().nearest_to_place(Place { row, column })
     }
 
     /// The rows of the window, those of an open list too.
@@ -515,6 +518,18 @@ impl ShownDocument {
     pub(crate) fn has_in_the_window(&self, position: Position) -> bool {
         let place = self.text().place_of(position);
         place.is_some_and(|place| self.shows_the_line_on(place.row))
+    }
+
+    /// Whether some words that an agent still writes are in the window.
+    pub(crate) fn has_words_in_the_window(&self) -> bool {
+        let mut seen = self.first_row_with_a_line()..self.scroll.top() + self.scroll.rows_shown();
+        seen.any(|row| self.layout.place_in_an_answer(row).is_some())
+    }
+
+    /// The start of the first row of text in the window, or `None` where there is none in it.
+    pub(crate) fn first_text_in_the_window(&self) -> Option<Position> {
+        let (position, _) = self.first_row_seen()?;
+        self.has_in_the_window(position).then_some(position)
     }
 
     /// Whether the line on `row` is seen. The first row of the window shows a header in place of the top row, so

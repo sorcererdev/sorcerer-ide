@@ -130,6 +130,9 @@ pub struct View {
     pub(super) waits: Waits,
     /// What the pointer or the wheel did, while the actions bound to it run.
     pub(super) pointed: Option<Pointed>,
+    /// Whether the last click was on the text. A drag from the words that an agent writes selects nothing, as no cursor went
+    /// there.
+    was_pressed_on_the_text: bool,
     /// The composition that is open: text drawn at the cursor and not yet typed.
     pub(super) composition: Option<Composition>,
     /// The rejects made here, for the status row to name one that is taken back.
@@ -225,6 +228,7 @@ impl View {
             listed_keys: None,
             listed_lines: None,
             pointed: None,
+            was_pressed_on_the_text: true,
             composition: None,
             rejects: Vec::new(),
             local_time: LocalTime::default(),
@@ -301,11 +305,13 @@ impl View {
             Input::Click(pointer) => {
                 self.give_up_the_composition();
                 let place = self.document.position_nearest_to(pointer);
+                self.was_pressed_on_the_text = place.is_some();
                 self.take_in_turn(InLine::Pointed(Pointed::Click(place)));
             }
             Input::Drag(pointer) => {
                 self.give_up_the_composition();
                 let place = self.document.position_nearest_to(pointer);
+                let place = place.filter(|_| self.was_pressed_on_the_text);
                 self.take_in_turn(InLine::Pointed(Pointed::Drag(place)));
             }
             Input::ClickBeside { row } => {

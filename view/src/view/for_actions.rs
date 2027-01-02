@@ -181,8 +181,41 @@ impl View {
         };
         let steps = Steps::of_a_move(count, settings.selection);
         let ground = self.document.ground_for(target, count, steps);
-        self.selections = self.selections.moved(target, &ground, &settings);
+        let moved = self.selections.moved(target, &ground, &settings);
+        let was_in_sight = self.has_the_head_in_sight(&self.selections);
         self.document.move_the_window_with(target, count);
+        let sees_text = self.document.first_text_in_the_window().is_some();
+        let goes_by_what_is_seen =
+            !was_in_sight && sees_text || self.document.has_words_in_the_window();
+        self.selections = if target.is_a_half_window() && goes_by_what_is_seen {
+            self.heads_after_a_half_window(moved, &settings)
+        } else {
+            moved
+        };
+    }
+
+    /// Where the heads are once the window has moved by a half, where the first one was out of sight or words that an agent
+    /// writes are seen. They are where a half window has `moved` them, if that is in sight. Else they stay if they are in
+    /// sight, and else go to the first text that is. Where only words are seen there is none, and the heads stay behind: so a
+    /// person reads through 60 lines of words with the cursor at the question above them.
+    fn heads_after_a_half_window(&self, moved: SelectionSet, settings: &InForce) -> SelectionSet {
+        if self.has_the_head_in_sight(&moved) {
+            return moved;
+        }
+        if self.has_the_head_in_sight(&self.selections) {
+            return self.selections.clone();
+        }
+        let seen = self.document.first_text_in_the_window();
+        let there = self
+            .selections
+            .with_heads_where(|_| seen, settings, &self.text());
+        there.without_repeats()
+    }
+
+    /// Whether the first head of `selections` is in the window.
+    fn has_the_head_in_sight(&self, selections: &SelectionSet) -> bool {
+        let first = selections.first();
+        first.is_some_and(|first| self.document.has_in_the_window(first.head()))
     }
 
     /// Where `target` is a place to review and there is none on that side of the first selection, says so.
@@ -239,6 +272,17 @@ impl View {
         if let Some(selection) = self.selections.first() {
             self.document.show(selection.head());
         }
+    }
+
+    /// Whether `action` has moved the window by a half and left the first head out of sight, as
+    /// [`View::heads_after_a_half_window`] says. Then the window does not go back to that.
+    pub(crate) fn has_left_the_head_behind(&self, action: &Action) -> bool {
+        let (Action::Move(target) | Action::Extend(target)) = action else {
+            return false;
+        };
+        target.is_a_half_window()
+            && self.document.has_words_in_the_window()
+            && !self.has_the_head_in_sight(&self.selections)
     }
 
     /// The same after an edit has put the head there. The person typed and did not scroll, so the rows that the window

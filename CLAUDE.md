@@ -364,9 +364,11 @@ The rules above are the core's. The two other crates have their own, short:
   stars (`STAR_STEP`), and only while one was painted, the window is the active one and movement is on.
 - **What an agent does now stands below its question, and is no text.** `view/src/below.rs` draws one line there (`Row::Doing`), or
   the words so far, laid out as the block that the answer will be (`text_of_words` of `kernel/words.rs` makes both), so no row
-  moves when it comes. No cursor goes there and nothing copies it. What comes leaves the row of the cursor where it is, or with the
+  moves when it comes. No cursor goes there and nothing copies it: half a window goes through it with the cursor left behind, and a
+  click there moves nothing. What comes leaves the row of the cursor where it is, or with the
   cursor out of sight the first row seen. A clock counts in the header and in the status row; the window tells the view the time
   (`Input::TimeIs`).
+
 - **Two things move by themselves: the stars, and what shows an agent at work.** The light over a header that glows, a line that
   pushes out the one before (`lines_pushed.rs`) and a glow that fades (`glowing.rs`) ask for each frame of the display while they
   are seen, and the clock has one timer, which goes off with each second while one was painted. All of it runs only while the

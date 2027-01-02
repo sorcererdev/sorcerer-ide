@@ -1767,8 +1767,12 @@ for the view's tests); the core never names them.
     nothing copies them. The words are made into a text by the kernel (`words.rs`), as the core does with the answer, and are laid
     out as a block, so that no row moves when that comes. They stay until it is there. A task that failed or was stopped has
     nothing there, and a closed block shows its header alone. What comes leaves the row of the cursor where it is, or with the
-    cursor out of sight the first row seen. The header says how long the agent works (`0:04`), and the status row the time of the
+    cursor out of sight the first row seen. Half a window goes through the words as through any text. The cursor stays behind at
+    the question, and comes along once text is in sight again (`heads_after_a_half_window`). With the cursor out of sight half a
+    window goes on from what is seen, in any text. A click on these rows gives the pane the keys and moves nothing, and a drag from
+    there selects nothing. The header says how long the agent works (`0:04`), and the status row the time of the
     one that began first. The window tells the time (`Input::TimeIs`); until it has, no clock is shown;
+
   - the **keys** (`keys/`): a **mapping** is a TOML file of layers, each with a condition, bindings
     and settings (`read_mapping.rs` reads and checks it whole, `mapping.rs`, `condition.rs`). A key
     is its typed character, or its name with modifiers (`key.rs`). `lookup.rs` finds the action of

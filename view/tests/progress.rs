@@ -334,15 +334,131 @@ fn a_search_finds_none_of_the_words() {
     assert!(!view.frame().rows.iter().any(is_found));
 }
 
-/// A click on a gap goes to the first line below it, and so does one on the words.
+/// They are no text, and can be far from any. So who reads them stays where they read.
 #[test]
-fn a_click_on_the_words_goes_where_one_on_a_gap_does() {
+fn a_click_on_the_words_moves_nothing() {
+    for (blocks, said) in [
+        (vec![], 60),
+        (vec![block(2, &lines("below", 40))], 60),
+        (vec![], 3),
+    ] {
+        let mut view = with_a_long_answer(blocks, said);
+        view.take(Input::Wheel { rows: 20 });
+        let (seen, selections) = (texts(&view), view.selections().to_vec());
+        let row = row_of(&view, &format!("said {}", said.min(25)));
+
+        view.take(Input::Click(Pointer { row, column: 1 }));
+        view.take(Input::Drag(Pointer {
+            row: row - 1,
+            column: 1,
+        }));
+
+        assert_eq!(texts(&view), seen);
+        assert_eq!(view.selections(), selections);
+    }
+}
+
+/// The press was on no text, so what is dragged over from there is none either, also where text is under the pointer.
+#[test]
+fn a_drag_from_the_words_selects_nothing() {
     let mut view = with_words_between();
-    let row = row_of(&view, "two");
+    let selections = view.selections().to_vec();
+    let (words, below) = (row_of(&view, "two"), row_of(&view, "below"));
 
-    view.take(Input::Click(Pointer { row, column: 1 }));
+    view.take(Input::Click(Pointer {
+        row: words,
+        column: 1,
+    }));
+    view.take(Input::Drag(Pointer {
+        row: below,
+        column: 3,
+    }));
+    assert_eq!(view.selections(), selections);
 
-    assert_eq!(at_the_cursor(&view.frame()).1, "below");
+    view.take(Input::Click(Pointer {
+        row: below,
+        column: 1,
+    }));
+    view.take(Input::Drag(Pointer {
+        row: below,
+        column: 3,
+    }));
+    assert_ne!(view.selections()[0].anchor(), view.selections()[0].head());
+}
+
+// --- It is read by keys ----------------------------------------------------------------------------
+
+/// A window of 10 rows over a question with `said` lines of words below it, and then `blocks`.
+fn with_a_long_answer(blocks: Vec<WireBlock>, said: usize) -> View {
+    let asked = vec![question(1, "why\n")];
+    let all = asked.into_iter().chain(blocks).collect();
+    view_of(10, all, vec![task(1, says(), &lines("said", said))])
+}
+
+/// Presses `key` until it changes nothing more, and gives the number of each line of the words that was seen, in the order in
+/// which they came into sight.
+fn lines_read_with(key: &str, view: &mut View) -> Vec<usize> {
+    let mut read = Vec::new();
+    loop {
+        let seen = texts(view);
+        for line in seen.iter().filter_map(|row| row.strip_prefix("said ")) {
+            let line = line.parse().unwrap();
+            if !read.contains(&line) {
+                read.push(line);
+            }
+        }
+        press(view, key);
+        if texts(view) == seen {
+            return read;
+        }
+    }
+}
+
+#[test]
+fn half_windows_go_through_the_words() {
+    let all: Vec<usize> = (1..=60).collect();
+    for blocks in [vec![], vec![block(2, &lines("below", 40))]] {
+        let is_last = blocks.is_empty();
+        let mut view = with_a_long_answer(blocks, 60);
+
+        assert_eq!(lines_read_with("ctrl-d", &mut view), all);
+        let last = if is_last { "said 60" } else { "below 40" };
+        assert_eq!(texts(&view)[9], last);
+
+        let back = lines_read_with("ctrl-u", &mut view);
+        assert_eq!(back.len(), 60, "{back:?}");
+        assert_eq!(at_the_cursor(&view.frame()).1, "why");
+    }
+}
+
+/// The cursor comes along where there is text in sight again.
+#[test]
+fn the_cursor_is_in_the_text_below_once_that_is_seen() {
+    let mut view = with_a_long_answer(vec![block(2, &lines("below", 40))], 60);
+    while !texts(&view).contains(&"below 1".to_string()) {
+        press(&mut view, "ctrl-d");
+    }
+
+    assert!(at_the_cursor(&view.frame()).1.starts_with("below"));
+}
+
+/// The answer comes while it is read by keys. The next key goes on from there, and not from the cursor at the question.
+#[test]
+fn a_half_window_goes_on_from_what_is_read_once_the_block_is_there() {
+    let mut view = with_a_long_answer(vec![], 60);
+    press(&mut view, "ctrl-d ctrl-d ctrl-d");
+    let first_line = |view: &View| texts(view)[1].clone();
+    assert_eq!(first_line(&view), "said 13");
+
+    let words = lines("said", 60);
+    let blocks = vec![now("done", &question(1, "why\n")), answer(3, 1, &words)];
+    view.take(list_changed(1, &[1, 3], blocks));
+    view.take(told(vec![over("done", &task(1, says(), &words))]));
+    assert_eq!(first_line(&view), "said 13");
+    press(&mut view, "ctrl-d");
+
+    assert_eq!(first_line(&view), "said 18");
+    assert!(view.frame().cursor.is_some());
 }
 
 // --- The rows stay where they are ------------------------------------------------------------------

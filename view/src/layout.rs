@@ -307,6 +307,14 @@ impl DocumentLayout {
         Some((layout.from.number, answer.byte_on(row)?))
     }
 
+    /// Whether `row` is of no block, as what an agent at work does or writes stands there.
+    pub(crate) fn is_of_no_block(&self, row: usize) -> bool {
+        self.each_with_its_first_row().any(|(layout, first_row)| {
+            let first_below = first_row + layout.rows_above_what_is_below();
+            (first_below..first_below + layout.below.row_count()).contains(&row)
+        })
+    }
+
     /// The row with `byte` of the words below the block `asked`. `None` where there are none, or not so many.
     pub(crate) fn row_in_an_answer(&self, asked: u64, byte: usize) -> Option<usize> {
         let mut each = self.each_with_its_first_row();
