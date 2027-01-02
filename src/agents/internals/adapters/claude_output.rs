@@ -14,7 +14,8 @@ const LONGEST_LINE: usize = 16 * 1024 * 1024;
 /// The output of one program, read as it comes, in pieces of any size.
 ///
 /// Three kinds of line count: `assistant`, with what the agent said and the tools it called, `stream_event`, with a part of
-/// that as it is written, and `result`, with how it ended./// Any other is skipped, also one that is no JSON. Of the first line of all only that it came is kept, as it names folders and
+/// that as it is written, and `result`, with how it ended.
+/// Any other is skipped, also one that is no JSON. Of the first line of all only that it came is kept, as it names folders and
 /// the kind of the person's account.
 #[derive(Default)]
 pub struct ClaudeOutput {

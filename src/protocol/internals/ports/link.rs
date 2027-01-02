@@ -37,14 +37,18 @@ pub trait Link: Send + Sync {
     /// gives `NoCore`.
     fn send(&self, request: &Request) -> Result<Reply, LinkError>;
 
-    /// Opens a connection that stays open, and sends `Watch { document }` on it. The reply is the
+    /// Opens a connection that stays open, and sends `Watch { document }` on it, which says that it hears progress. The reply is the
     /// first [`Watching::next`]. With no core serving it gives `NoCore`.
     fn watch(&self, document: &str) -> Result<Box<dyn Watching>, LinkError>;
 
-    /// Tells `push` to every connection open on this core that it is for: `Push::is_for_a_watcher_of`. It is the
+    /// Tells `push` to every connection open on this core that it is for: `Push::is_for`. It is the
     /// core's end that calls it, on the link it listens on. It returns once the push is on its way to
     /// each queue, and never waits for a client.
     fn push(&self, push: &Push);
+
+    /// Tells `progress` to every connection that it is for, and `whole` in its place to every other one that watches: a
+    /// window from before such pushes could not read one. Like `push` it waits for no client.
+    fn push_progress(&self, progress: &Push, whole: &Push);
 
     /// Closes every connection open on this core that watches a document. It is the core's end that
     /// calls it, as with `push`, and like that it never waits for a client. Each client can read what

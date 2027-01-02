@@ -10,6 +10,10 @@ use crate::theme_list::Themes;
 
 /// One thing for the view to take: a message from the core, or something the window saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an input is taken as it comes, and no long list of them is kept"
+)]
 pub enum Input {
     /// A reply, in the order the requests were sent, or a push between two of them.
     FromCore(Message),

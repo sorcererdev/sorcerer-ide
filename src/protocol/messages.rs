@@ -57,7 +57,13 @@ pub enum Request {
     Sessions,
     /// Open the document `document`, made empty when it does not exist, and answer with it.
     /// Read as JSON: `{"ask":"watch","document":"main"}`.
-    Watch { document: String },
+    Watch {
+        document: String,
+        /// Whether the connection can read a `progress` push. A window from before those leaves it out, and would close its
+        /// connection on one.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        progress: bool,
+    },
     /// The document `document` as it is now; `main` is always there, any other name is refused
     /// until it was opened.
     DocumentText { document: String },
@@ -781,6 +787,9 @@ pub struct WireTask {
     pub why: Option<String>,
     /// The last that the agent said, 8 KiB of it at most. It is empty until it said something.
     pub words: String,
+    /// What the agent does now. It is left out once the task is over, and a core from before the progress never says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doing: Option<WireDoing>,
     /// The agent's session, once it is known.
     pub session: Option<u64>,
     /// Whether it stands in the person's notes, on the line whose mark has its number. What became of it is written below
@@ -791,6 +800,45 @@ pub struct WireTask {
     /// below. A core from before the notes had blocks leaves it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_block: Option<u64>,
+}
+
+/// What the agent of a task does now. One that reads a file is `{"is":"calls","tool":"read_node","about":"src/clock.rs"}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireDoing {
+    /// `thinks`, `calls` or `says`.
+    pub is: String,
+    /// The tool that it calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// The file, the name or the text that the call names, in 200 characters at most. It comes once the whole call is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+}
+
+/// What is new of a task whose agent is at work.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireProgress {
+    pub task: u64,
+    pub doing: WireDoing,
+    /// The words are those of before up to this byte, and then `text`.
+    pub from: usize,
+    pub text: String,
+}
+
+impl WireTask {
+    /// The task once `progress` was told of it. With the words `A clock can` and `{"from":7,"text":" is"}` they are
+    /// `A clock is`. `None` where that does not fit, as it is of other words: the next list has all of them.
+    pub fn after(&self, progress: &WireProgress) -> Option<WireTask> {
+        let kept = self.words.get(..progress.from)?;
+        let calls = self.state == "working" && progress.doing.is == "calls";
+        let called = calls.then(|| progress.doing.tool.clone()).flatten();
+        Some(WireTask {
+            doing: Some(progress.doing.clone()),
+            tool: called.or_else(|| self.tool.clone()),
+            words: [kept, &progress.text].concat(),
+            ..self.clone()
+        })
+    }
 }
 
 /// The versions of one definition, or of one file. That there is none is an answer too, and `why` says why.
@@ -1253,7 +1301,7 @@ impl Reply {
     ///
     /// ```
     /// use sorcerer_ide::protocol::messages::{Answer, Reply, Request, WireDocument};
-    /// let watch = Request::Watch { document: "main".to_string() };
+    /// let watch = Request::Watch { document: "main".to_string(), progress: true };
     /// let main = WireDocument { name: "main".to_string(), list: 0, blocks: vec![] };
     /// assert!(Reply::Ok(Answer::Document(main.clone())).keeps_the_connection_open(&watch));
     /// let text = Request::DocumentText { document: "main".to_string() };
@@ -1337,6 +1385,11 @@ pub enum Push {
         working: usize,
         tasks: Vec<WireTask>,
     },
+    /// What the agents at work do now, and what they wrote since the last push of the tasks: `{"push":"progress","tasks":
+    /// [{"task":2,"doing":{"is":"says"},"from":12,"text":" back"}]}`. Only the tasks with something new are in it. It goes to
+    /// every connection that said in its `Watch` that it hears progress, and any other is pushed `tasks` in its place. It
+    /// fits the list that was pushed last with each `progress` since.
+    Progress { tasks: Vec<WireProgress> },
     /// Other files or other definitions can be found than before, so the answer to a `Find` may be another. It goes to
     /// every connection that watches, whichever document it watches: `{"push":"list_read","what":"definitions"}`. It is
     /// told once the new list is there, also at the end of the first reading. `definitions` says that the lines may be others
@@ -1345,17 +1398,31 @@ pub enum Push {
 }
 
 impl Push {
-    /// Whether a connection that watches `document` is told of it: only of that document, and whatever it watches of
-    /// what is to review, of the tasks and of the list of the repository.
-    pub fn is_for_a_watcher_of(&self, document: &str) -> bool {
+    /// Whether the connection of `who` is told of it: only of the document that it watches, and whatever that is of what is
+    /// to review, of the tasks and of the list of the repository. Of what an agent writes only one that hears progress is.
+    pub fn is_for(&self, who: &WhoWatches) -> bool {
         match self {
-            Push::BlockChanged { document: of, .. }
-            | Push::FileSaved { document: of, .. }
-            | Push::BlockLost { document: of, .. }
-            | Push::BlocksChanged { document: of, .. } => of == document,
+            Push::BlockChanged { document, .. }
+            | Push::FileSaved { document, .. }
+            | Push::BlockLost { document, .. }
+            | Push::BlocksChanged { document, .. } => *document == who.document,
             Push::ToReview { .. } | Push::Tasks { .. } | Push::ListRead { .. } => true,
+            Push::Progress { .. } => who.progress,
         }
     }
+
+    /// The one of the two that the connection of `who` is told: this one where it is for that, and else `whole`.
+    pub fn or_instead<'a>(&'a self, whole: &'a Push, who: &WhoWatches) -> &'a Push {
+        if self.is_for(who) { self } else { whole }
+    }
+}
+
+/// What a connection said of itself in its `Watch`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WhoWatches {
+    pub document: String,
+    /// Whether it can read a `progress` push.
+    pub progress: bool,
 }
 
 /// One line from the core on a connection that stays open: a push, or the reply to a request. In JSON

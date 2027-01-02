@@ -715,7 +715,9 @@ impl View {
     /// again once the core has answered.
     pub(super) fn take_push(&mut self, push: &Push) {
         self.have_the_tree_follow(push);
-        if self.exchange.is_deleting() && !matches!(push, Push::Tasks { .. }) {
+        if self.exchange.is_deleting()
+            && !matches!(push, Push::Tasks { .. } | Push::Progress { .. })
+        {
             return;
         }
         match push {
@@ -744,6 +746,7 @@ impl View {
                 marks: Marks { lines, taken_out },
             }),
             Push::Tasks { working, tasks } => self.hear_of_the_tasks(*working, tasks),
+            Push::Progress { tasks } => self.hear_of_progress(tasks),
             Push::ListRead { what } => self.hear_of_another_list(*what),
         }
         self.note_the_line_again();

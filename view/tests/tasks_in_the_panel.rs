@@ -4,8 +4,8 @@
 mod support;
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Request, WireAgent, WireHunk, WireReviewGroup, WireReviewRow, WireRowIs,
-    WireRowSeen, WireTask,
+    Answer, Message, Push, Request, WireAgent, WireDoing, WireHunk, WireProgress, WireReviewGroup,
+    WireReviewRow, WireRowIs, WireRowSeen, WireTask,
 };
 use sorcerer_ide::workspace::SessionNumber;
 use sorcerer_ide_view::frame::{Frame, PanelRowIs};
@@ -41,6 +41,7 @@ fn task(number: u64, title: &str) -> WireTask {
         tool: None,
         why: None,
         words: String::new(),
+        doing: None,
         session: None,
         noted: false,
         in_block: None,
@@ -70,6 +71,22 @@ fn told(tasks: &[WireTask]) -> Input {
         working: tasks.iter().filter(is_at_work).count(),
         tasks: tasks.to_vec(),
     }))
+}
+
+/// What the core tells of task `number` alone: its agent calls `tool`, and wrote ` on` behind byte `from` of its words.
+fn progress(number: u64, tool: &str, from: usize) -> Input {
+    let doing = WireDoing {
+        is: "calls".to_string(),
+        tool: Some(tool.to_string()),
+        about: None,
+    };
+    let news = WireProgress {
+        task: number,
+        doing,
+        from,
+        text: " on".to_string(),
+    };
+    Input::FromCore(Message::Push(Push::Progress { tasks: vec![news] }))
 }
 
 fn agent(session: u64, client: &str) -> WireAgent {
@@ -250,6 +267,21 @@ fn the_header_goes_through_its_states() {
             ["nothing to review", &format!("▸ {star}task 1  go  {state}")]
         );
         assert_eq!(row_of_the_cursor(&view), Some(0));
+    }
+}
+
+/// Task 2 is not among those that were told, and the words of task 1 have no byte 99. Neither changes anything.
+#[test]
+fn the_header_goes_with_the_progress_that_fits() {
+    let mut view = view_with(&[working(1, "go")], vec![]);
+    let nodes_since = "▸ ✦ task 1  go  working since 14:05: nodes    s stops it";
+
+    view.take(progress(1, "nodes", 0));
+    assert_eq!(read(&view)[1], nodes_since);
+
+    for does_not_fit in [progress(2, "find", 0), progress(1, "find", 99)] {
+        view.take(does_not_fit);
+        assert_eq!(read(&view)[1], nodes_since);
     }
 }
 

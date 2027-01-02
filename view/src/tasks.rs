@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use sorcerer_ide::protocol::messages::WireTask;
+use sorcerer_ide::protocol::messages::{WireProgress, WireTask};
 
 /// The tasks of the core, and those that the person had it forget. A connection begins with none.
 #[derive(Debug, Default)]
@@ -21,6 +21,17 @@ impl Tasks {
         let is_kept = |task: &&WireTask| !self.forgotten.contains(&task.number);
         self.listed = listed.iter().filter(is_kept).cloned().collect();
         self.at_work = working;
+    }
+
+    /// The core told what the agents at work do now, and what they wrote on. What does not fit the task here is left: the next
+    /// list has all of it.
+    pub(crate) fn take_progress(&mut self, progress: &[WireProgress]) {
+        for task in &mut self.listed {
+            let its_own = progress.iter().find(|news| news.task == task.number);
+            if let Some(after) = its_own.and_then(|news| task.after(news)) {
+                *task = after;
+            }
+        }
     }
 
     /// The core has forgotten task `number`. It never gives the number again.

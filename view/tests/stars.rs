@@ -59,6 +59,7 @@ fn task(number: u64, state: &str) -> WireTask {
         tool: None,
         why: None,
         words: String::new(),
+        doing: None,
         session: None,
         noted: false,
         in_block: None,

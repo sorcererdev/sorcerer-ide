@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::protocol::internals::adapters::message_queue::MessageQueue;
-use crate::protocol::messages::Push;
+use crate::protocol::messages::{Push, WhoWatches};
 
 /// The connections open now that watch a document, each with its queue.
 #[derive(Debug, Default)]
@@ -14,7 +14,7 @@ pub struct Watchers {
 
 #[derive(Debug)]
 struct Watcher {
-    document: String,
+    who: WhoWatches,
     queue: Arc<MessageQueue>,
 }
 
@@ -23,8 +23,16 @@ impl Watchers {
     pub fn tell(&self, push: &Push) {
         self.locked()
             .iter()
-            .filter(|watcher| push.is_for_a_watcher_of(&watcher.document))
+            .filter(|watcher| push.is_for(&watcher.who))
             .for_each(|watcher| watcher.queue.push(push.clone()));
+    }
+
+    /// Puts `progress` in the queue of each connection that it is for, and `whole` in that of each other, and returns.
+    pub fn tell_progress(&self, progress: &Push, whole: &Push) {
+        self.locked().iter().for_each(|watcher| {
+            let push = progress.or_instead(whole, &watcher.who);
+            watcher.queue.push(push.clone());
+        });
     }
 
     /// Finishes the queue of each connection, and returns. The thread that writes to a connection closes
@@ -35,12 +43,12 @@ impl Watchers {
             .for_each(|watcher| watcher.queue.finish());
     }
 
-    /// Counts a connection among those that watch `document`, until what it gives is dropped. From
-    /// now on every push about the document goes in its queue, behind the first reply.
-    pub fn add(&self, document: &str) -> AmongTheWatchers<'_> {
+    /// Counts a connection among those that watch, until what it gives is dropped. From now on every push that is for it
+    /// goes in its queue, behind the first reply.
+    pub fn add(&self, who: WhoWatches) -> AmongTheWatchers<'_> {
         let queue = Arc::new(MessageQueue::default());
         self.locked().push(Watcher {
-            document: document.to_string(),
+            who,
             queue: Arc::clone(&queue),
         });
         AmongTheWatchers {

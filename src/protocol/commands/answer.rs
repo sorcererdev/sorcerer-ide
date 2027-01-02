@@ -52,7 +52,7 @@ use crate::protocol::commands::answer_history::{
     bring_a_version_back, in_seconds, lines_of_a_version, versions_of,
 };
 use crate::protocol::commands::pass_told_on::pass_told_on;
-use crate::protocol::commands::push_tasks::{push_tasks, wire_task};
+use crate::protocol::commands::push_tasks::{push_every_task, wire_task};
 use crate::protocol::commands::tell_to_review::tell_to_review;
 use crate::protocol::main::Protocol;
 use crate::protocol::messages::{
@@ -253,7 +253,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
                 .map(wire_session)
                 .collect(),
         )),
-        Request::Watch { document } => watch(protocol, &document),
+        Request::Watch { document, .. } => watch(protocol, &document),
         Request::DocumentText { document } => document_of(protocol, &document),
         Request::AddBlock {
             document,
@@ -451,9 +451,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
 fn watch(protocol: &Protocol, document: &str) -> Result<Answer, Refused> {
     let name = document_name(document)?;
     let now = open_document(&protocol.documents, &name).map_err(documents_refusal)?;
-    if !tasks_now(&protocol.tasks).is_empty() {
-        push_tasks(protocol);
-    }
+    push_every_task(protocol);
     Ok(Answer::Document(wire_document(protocol, now)))
 }
 

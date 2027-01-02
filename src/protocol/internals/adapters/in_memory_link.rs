@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use crate::protocol::internals::adapters::message_queue::{Ended, MessageQueue};
 use crate::protocol::internals::ports::link::{Link, OneClient, RequestListener, Watching};
-use crate::protocol::messages::{LinkError, Message, Push, Reply, Request};
+use crate::protocol::messages::{LinkError, Message, Push, Reply, Request, WhoWatches};
 
 /// The number of one connection between a client and the core, different for each connection
 /// made on one link.
@@ -33,6 +33,8 @@ enum Call {
     Close { connection: ConnectionNumber },
     /// Something to tell the connections that watch its document.
     Push(Push),
+    /// What agents write, and the whole list for the connections that do not hear that.
+    PushProgress { progress: Push, whole: Push },
     /// Every connection that watches a document is to be closed.
     CloseTheWatching,
 }
@@ -95,12 +97,20 @@ impl Link for InMemoryLink {
     fn watch(&self, document: &str) -> Result<Box<dyn Watching>, LinkError> {
         let watch = Request::Watch {
             document: document.to_string(),
+            progress: true,
         };
         Ok(Box::new(self.connect(&watch)?))
     }
 
     fn push(&self, push: &Push) {
         self.call_if_a_core_listens(Call::Push(push.clone()));
+    }
+
+    fn push_progress(&self, progress: &Push, whole: &Push) {
+        self.call_if_a_core_listens(Call::PushProgress {
+            progress: progress.clone(),
+            whole: whole.clone(),
+        });
     }
 
     fn close_the_watching(&self) {
@@ -246,12 +256,12 @@ impl InMemoryListener {
             } => {
                 let client = meet();
                 let reply = client.answer(request.clone());
-                let watched = document_watched(&request, &reply);
+                let watches = who_watches(&request, &reply);
                 let serving = self.send(&replies, reply);
                 // One that watches no document is closed after its one reply: its end is dropped here.
-                if let Some(document) = watched {
+                if let Some(who) = watches {
                     let watcher = Watcher {
-                        document,
+                        who,
                         replies,
                         client,
                     };
@@ -272,6 +282,10 @@ impl InMemoryListener {
             }
             Call::Push(push) => {
                 watchers.tell(&push);
+                Serving::GoesOn
+            }
+            Call::PushProgress { progress, whole } => {
+                watchers.tell_progress(&progress, &whole);
                 Serving::GoesOn
             }
             Call::CloseTheWatching => {
@@ -305,12 +319,15 @@ impl Drop for InMemoryListener {
     }
 }
 
-/// The document that a connection watches after `reply` to its first request: only a `Watch` answered
-/// `Ok` watches one.
-fn document_watched(first: &Request, reply: &Reply) -> Option<String> {
+/// What a connection said of itself, where `reply` to its first request has it watch: only a `Watch` answered
+/// with `Ok` has the connection watch.
+fn who_watches(first: &Request, reply: &Reply) -> Option<WhoWatches> {
     match first {
-        Request::Watch { document } if reply.keeps_the_connection_open(first) => {
-            Some(document.clone())
+        Request::Watch { document, progress } if reply.keeps_the_connection_open(first) => {
+            Some(WhoWatches {
+                document: document.clone(),
+                progress: *progress,
+            })
         }
         _ => None,
     }
@@ -322,7 +339,7 @@ fn document_watched(first: &Request, reply: &Reply) -> Option<String> {
 struct KeptOpen<'a>(HashMap<ConnectionNumber, Watcher<'a>>);
 
 struct Watcher<'a> {
-    document: String,
+    who: WhoWatches,
     replies: CoresEnd,
     client: Box<dyn OneClient + 'a>,
 }
@@ -333,8 +350,21 @@ impl<'a> KeptOpen<'a> {
     fn tell(&mut self, push: &Push) {
         self.0
             .values()
-            .filter(|watcher| push.is_for_a_watcher_of(&watcher.document))
+            .filter(|watcher| push.is_for(&watcher.who))
             .for_each(|watcher| watcher.replies.0.push(push.clone()));
+        self.close_the_slow();
+    }
+
+    /// Tells `progress` to each connection that it is for, and `whole` to each other.
+    fn tell_progress(&mut self, progress: &Push, whole: &Push) {
+        self.0.values().for_each(|watcher| {
+            let push = progress.or_instead(whole, &watcher.who);
+            watcher.replies.0.push(push.clone());
+        });
+        self.close_the_slow();
+    }
+
+    fn close_the_slow(&mut self) {
         self.0
             .retain(|_, watcher| !watcher.replies.0.takes_no_more());
     }

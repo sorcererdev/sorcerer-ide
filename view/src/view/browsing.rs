@@ -252,7 +252,7 @@ impl View {
                 blocks.iter().map(|block| block.file.clone()).collect()
             }
             Push::ListRead { .. } => return self.tree.have_all_read(),
-            Push::FileSaved { .. } | Push::Tasks { .. } => return,
+            Push::FileSaved { .. } | Push::Tasks { .. } | Push::Progress { .. } => return,
         };
         for file in files {
             self.tree.hear_of_a_file(&file);

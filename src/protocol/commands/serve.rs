@@ -51,9 +51,9 @@ impl OneClient for Client<'_> {
 impl Client<'_> {
     fn answer_as_a_window(&self, request: Request) -> Reply {
         match request {
-            Request::Watch { document } => {
-                self.count_as_a_window(&document);
-                answer(self.protocol, Request::Watch { document })
+            Request::Watch { ref document, .. } => {
+                self.count_as_a_window(document);
+                answer(self.protocol, request)
             }
             Request::CursorIn { document, block } => {
                 let window = self.window.get().copied();

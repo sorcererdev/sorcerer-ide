@@ -11,11 +11,11 @@ use crate::documents::{
     Asking, AskingState, BlockListed, BlockNumber, BlocksInside, DocumentsRefusal,
     MOST_BLOCKS_IN_A_CALL, Offered, Place, Role, RoleKind, ShownOrAway,
 };
+use crate::kernel::words::text_of_words;
 use crate::notes::commands::give_block::give_anew;
 use crate::notes::commands::open_blocks::{list_now, make_file};
 use crate::notes::internals::domain::places::notes_document;
 use crate::notes::internals::domain::refusal::NotesRefusal;
-use crate::notes::internals::domain::told::text_of_a_block;
 use crate::notes::main::Notes;
 use crate::review::queries::changed_by::changed_by;
 use crate::review::{ChangedBy, CodeChanged};
@@ -159,7 +159,7 @@ fn not_given_again(refusal: &NotesRefusal, at: Option<SystemTime>) -> AskingStat
 
 /// An agent that said nothing has no answer.
 fn write_the_answer(notes: &Notes, asked: BlockNumber, task: &Task) -> Result<(), NotesRefusal> {
-    let text = text_of_a_block(&task.words);
+    let text = text_of_words(&task.words);
     if text.is_empty() || list_now(notes)?.block(asked).is_none() {
         return Ok(());
     }

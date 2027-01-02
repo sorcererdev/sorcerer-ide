@@ -91,6 +91,7 @@ fn said(push: &Push) -> String {
         Push::BlocksChanged { order, .. } => format!("the blocks are {order:?}"),
         Push::ToReview { file, lines, .. } => format!("to review in {file}: {lines:?}"),
         Push::Tasks { working, .. } => format!("{working} tasks at work"),
+        Push::Progress { tasks } => format!("news of {} tasks at work", tasks.len()),
         Push::ListRead { what } => format!("the list of the {what:?} was read"),
     }
 }

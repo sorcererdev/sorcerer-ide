@@ -17,6 +17,7 @@ use crate::platform::ports::core_sockets::CoreSockets;
 use crate::protocol::internals::adapters::in_memory_link::InMemoryLink;
 use crate::protocol::internals::adapters::socket_link::SocketLink;
 use crate::protocol::internals::ports::link::{Link, RequestListener, Watching};
+use crate::protocol::messages::WireTask;
 use crate::review::main::Review;
 use crate::tasks::main::Tasks;
 use crate::workspace::main::Workspace;
@@ -39,7 +40,8 @@ pub struct Protocol {
     pub(super) notes: Notes,
     /// The history of what is done to the files, which only a core that serves has anything in.
     pub(super) history: Option<Arc<History>>,
-    telling: Mutex<()>,
+    /// The tasks as they were pushed last, behind the lock of whoever tells.
+    telling: Mutex<Vec<WireTask>>,
     // The ports, each filled by `real` and `in_memory` below.
     pub(super) link: Arc<dyn Link>,
 }
@@ -129,8 +131,9 @@ impl Protocol {
     /// Held by whoever reads what is to review, or the tasks, and pushes it, from the reading to the last push. Otherwise another
     /// thread could push something newer in between, and the older one would be the last that a window is told.
     ///
-    /// It is taken before the review's lock and the tasks', and after that of `tell`.
-    pub(super) fn one_telling_at_a_time(&self) -> MutexGuard<'_, ()> {
+    /// It is taken before the review's lock and the tasks', and after that of `tell`. It gives the tasks as they were pushed
+    /// last: whoever pushes them puts those of now there.
+    pub(super) fn one_telling_at_a_time(&self) -> MutexGuard<'_, Vec<WireTask>> {
         self.telling.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
