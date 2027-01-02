@@ -1345,6 +1345,19 @@ The rules behind it are in [the design](superpowers/specs/2026-12-29-work-with-a
   `push_tasks` after each news. A new `watch` has the list pushed only when there are tasks, so a window begins each
   connection with none. Whoever reads the list and pushes it holds the lock of `protocol` that `tell_to_review` takes, so
   the last list told is never an older one.
+- **What an agent does now** (`Doing`) is that it thinks, calls a tool or says something. The program prints its messages in parts
+  (`--include-partial-messages`), so a tool is known once its call begins, and what it is about once the call is whole. That is the
+  file, or the name or the text that is looked for, in 200 characters at most; no other argument is read, as it is code. The words
+  are those of the last saying. They stay until the next one has a letter.
+- **News has a pace.** `news_due` has it 100 ms after the news before at the earliest, and at once for the end of a task. So an
+  agent that writes a word at a time gives 10 pushes in a second at most. A clock that was set back delays none by more than that.
+- **A small push says what is new.** `{"push":"progress","tasks":[{"task":2,"doing":{"is":"says"},"from":12,"text":" back"}]}` has the
+  words from the first byte that is another, and only the tasks with something new. It goes out where nothing else of the list
+  changed, to a connection that said `"progress":true` in its `watch`. Any other gets the whole list, as an older window closes its
+  link on a push that it cannot read. One that does not fit what a window has is left out there: the next list has all of it.
+- **What is told of an agent at work is never on the disk.** It is in no log, no store and no file. The answer becomes a block only
+  once it is whole.
+
 - **Nothing private is told.** The ticket and what the program says of a fault are in no message, no log and no file. The
   conversation is in no message and no log, and in one file: the store of the documents, in the Git folder. Why a task failed is
   one of seven texts of the core's own, such as `not logged in: run claude in a terminal`.
@@ -1664,8 +1677,10 @@ The rules behind it are in section 1 of [the design](superpowers/specs/2026-12-2
 ## The view and the window
 
 Two more crates sit beside the core, in the same Cargo workspace. They rest on the core as a
-library (for its message types, for the kernel's matching of a text that is looked for, and to build one in memory
+library (for its message types, for the kernel's matching of a text that is looked for and its making of a text from words,
+and to build one in memory
 for the view's tests); the core never names them.
+
 
 - **The view's one rule: no I/O outside `view/src/link/`.** Everything else in the view takes its
   input as a value and gives a frame as a value: there is no toolkit type in it and no clock
@@ -1747,6 +1762,13 @@ for the view's tests); the core never names them.
     stays empty. An edit from one block into the next is one edit where the two are neighbors in the file, and
     leaves one line of the two; with more of the file between them it is two (`over_blocks.rs`). Copied text goes
     without the hidden indentation. Only actions that work are in the registry;
+  - **what an agent at work does** (`progress.rs`, `below.rs`, `doing.rs`, `clock.rs`): below a question or a task that is at work
+    stands one line, such as `reading src/clock.rs`, or the words so far. These are rows of no block: no cursor goes there and
+    nothing copies them. The words are made into a text by the kernel (`words.rs`), as the core does with the answer, and are laid
+    out as a block, so that no row moves when that comes. They stay until it is there. A task that failed or was stopped has
+    nothing there, and a closed block shows its header alone. What comes leaves the row of the cursor where it is, or with the
+    cursor out of sight the first row seen. The header says how long the agent works (`0:04`), and the status row the time of the
+    one that began first. The window tells the time (`Input::TimeIs`); until it has, no clock is shown;
   - the **keys** (`keys/`): a **mapping** is a TOML file of layers, each with a condition, bindings
     and settings (`read_mapping.rs` reads and checks it whole, `mapping.rs`, `condition.rs`). A key
     is its typed character, or its name with modifiers (`key.rs`). `lookup.rs` finds the action of
@@ -2381,8 +2403,8 @@ for the view's tests); the core never names them.
   - **The start page** (`start_page.rs`) is painted on the rows that the view gives it, with the widest of its lines in the
     middle of the window. Its rows are in their places, as those of a list are: it is no text, so nothing slides as it
     comes or goes.
-  - **The stars** (`messages.rs`, `follow_the_stars`) are the one thing that moves by itself: those of the start page, that
-    of an agent at work and that of a wait for the core. One timer gives the view one
+  - **The stars** (`messages.rs`, `follow_the_stars`) are one of the two things that move by themselves: those of the start page,
+    that of an agent at work and that of a wait for the core. One timer gives the view one
     input per step (`Input::StarsMoveOn`, every 700 ms: `STAR_STEP`), only while a star was painted last
     (`Frame::has_a_star_in_sight`: a list can cover the drawing, and a low window has none), the window is the
     active one and movement is on. This is looked at after each paint, and when the window becomes the active one or
@@ -2390,6 +2412,18 @@ for the view's tests); the core never names them.
     view has no clock: it counts the steps, and the page follows from their number. Each turns one star of the page bright
     and another faint, and after 8 steps all is as it was. All other stars are bright and faint together
     (`Frame::stars_are`). A step is painted once and asks for no frame of the display.
+
+
+  - **What shows an agent at work** (`glowing.rs`, `lines_pushed.rs`) moves by itself too. The header of what it works on has a
+    band and letters in the accent color of the theme, and a light goes over it once in 2.6 s (`LIGHT`). A new line of what it does
+    pushes the one before up and out of its row in 220 ms (`LINE_PUSH`), and both are cut to that row. Once it has ended the glow
+    fades in 500 ms (`GLOW_FADE`). `PaneMotion` keeps, by the number of the block, the line and the glow that were painted last. So
+    what was not on the screen neither pushes nor fades, and a line that was cut to another width pushes nothing. While one of
+    these is seen each frame of the display is asked for, only in the active window and with movement on. A key takes as long as
+    without them (see [what a key costs while an agent works](measurements/2027-01-01-agent-at-work.md)).
+  - **The clock** is the view's text and the window's time. The window tells the time with each second (`Input::TimeIs`, `A_SECOND`)
+    while a header or a status row that counts was painted last and it is the active one, also with movement off. Before each
+    paint it looks at the time, so none shows a clock that is behind.
   - **The wait for the core** (`messages.rs`, `follow_the_waits`). Most answers take milliseconds, and a sign that comes and
     goes at once is a flicker. So nothing is shown of a wait for 250 ms (`CORE_WAIT`). The view names what it waits for
     (`View::core_waits`, `core_wait.rs`): an answer, by the number of its request; the versions for the history, by the

@@ -275,10 +275,11 @@ The list of what agents changed, and your notes, have keys of their own:
   you are; an empty block becomes it. `backspace` in an empty block takes it out again, and `space x` takes out any.
   `enter` gives a question or a task to an agent, which is told that text and all that you have in the notes and in the code,
   closed blocks too, but for code that Git ignores. What you ask on a question, a task or an answer goes on from that
-  conversation. Type
-  on meanwhile: the header says `✦ question  since 15:40`, and then `● question  answered 15:52`, with the answer in a block
-  right below. `✗` says that it failed, and why; `enter` gives it again. The agent of a question has only the tools that
-  read. `enter` on a task that is done goes to the code that it changed.
+  conversation. Type on meanwhile: the header glows and counts how long it takes, and one line below says what the agent does,
+  such as `reading src/clock.rs`. Its answer is written there as it comes. Then the header says `● question  answered 15:52`,
+  with the answer in a block right below. `✗` says that it failed, and why; `enter` gives it again. The agent of a question has
+  only the tools that read. `enter` on a task that is done goes to the code that it changed.
+
 - `space a` in the notes finds a definition and puts it there, below the block that you are in. `space q` on it asks about it.
   It is the code itself, so you can change it there, and `enter` on it goes to the same line in the code pane. To find one for
   the code pane instead, press `ctrl-h` first.
@@ -296,8 +297,10 @@ The list of what agents changed, and your notes, have keys of their own:
   `enter` there shows them in the code pane, each with the agent's name and its reason, and goes to the first. One `u` there takes
   them out. Places that you leave alone ask nothing of you.
 - `space q` in the code asks a question about what `space t` would give a task about. What you ask or give in the code stands
-  at the end of your notes too, with its place: `✦ question  src/clock.rs:35  since 15:40`. The status row says when the
-  answer to a question is there. `enter` on such a block, once it is done, goes to what was changed, or else to that place.
+  at the end of your notes too, with its place: `✦ question  src/clock.rs:35`. The status row counts how long an agent has been
+  at work, and says when the answer to a question is there. `enter` on such a block, once it is done, goes to what was changed,
+  or else to that place.
+
 - On the start page, where no code is shown, `space t` and `space q` are about none: type `show me the code of the start
   page` and the agent offers the places. Its block in your notes has no place. `enter` on it, once the task is done, shows what it
   offers, or else what it changed. One `u` takes the blocks out again.
