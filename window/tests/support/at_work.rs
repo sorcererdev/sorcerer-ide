@@ -11,7 +11,7 @@ use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::link::in_process_core_link::InProcessCoreLink;
 use sorcerer_ide_view::link::reading::FromTheLink;
 use sorcerer_ide_view::sorcerer_ide::protocol::messages::{
-    Answer, Message, Push, Reply, WireBlock, WireDocument, WireRole, WireTask,
+    Answer, Message, Push, Reply, WireBlock, WireDocument, WireDoing, WireRole, WireTask,
 };
 use sorcerer_ide_view::view::View;
 use sorcerer_ide_window::document_window::DocumentWindow;
@@ -169,7 +169,52 @@ pub fn are_now(list: u64, blocks: Vec<WireBlock>, link: &TestLink, cx: &mut Visu
 
 /// The core tells the window of one task, number `number`, which is at work.
 pub fn is_told_of_the_task(number: u64, link: &TestLink, cx: &mut VisualTestContext) {
+    tell_of(task(number), link, cx);
+}
+
+/// The agent that works on block `block` calls `read_node` in `file`, and has said nothing.
+pub fn reads(block: u64, file: &str, link: &TestLink, cx: &mut VisualTestContext) {
+    let doing = WireDoing {
+        is: "calls".to_string(),
+        tool: Some("read_node".to_string()),
+        about: Some(file.to_string()),
+    };
     let task = WireTask {
+        doing: Some(doing),
+        in_block: Some(block),
+        ..task(block)
+    };
+    tell_of(task, link, cx);
+}
+
+/// The agent that works on block `block` has written `words`.
+pub fn says(block: u64, words: &str, link: &TestLink, cx: &mut VisualTestContext) {
+    let doing = WireDoing {
+        is: "says".to_string(),
+        tool: None,
+        about: None,
+    };
+    let task = WireTask {
+        doing: Some(doing),
+        words: words.to_string(),
+        in_block: Some(block),
+        ..task(block)
+    };
+    tell_of(task, link, cx);
+}
+
+fn tell_of(task: WireTask, link: &TestLink, cx: &mut VisualTestContext) {
+    let told = Push::Tasks {
+        working: 1,
+        tasks: vec![task],
+    };
+    link.tell(FromTheLink::Message(Box::new(Message::Push(told))));
+    cx.run_until_parked();
+}
+
+/// A task that is at work, of which nothing more is known.
+fn task(number: u64) -> WireTask {
+    WireTask {
         number,
         title: "why".to_string(),
         file: "src/a.rs".to_string(),
@@ -184,11 +229,5 @@ pub fn is_told_of_the_task(number: u64, link: &TestLink, cx: &mut VisualTestCont
         session: None,
         noted: false,
         in_block: None,
-    };
-    let told = Push::Tasks {
-        working: 1,
-        tasks: vec![task],
-    };
-    link.tell(FromTheLink::Message(Box::new(Message::Push(told))));
-    cx.run_until_parked();
+    }
 }

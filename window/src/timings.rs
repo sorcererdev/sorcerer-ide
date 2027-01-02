@@ -48,3 +48,9 @@ pub const LIGHT: Duration = Duration::from_millis(2_600);
 
 /// How often the clock of an agent at work has another text.
 pub const A_SECOND: Duration = Duration::from_secs(1);
+
+/// How long a new line of what an agent does takes to push the one before out of its row.
+pub const LINE_PUSH: Duration = Duration::from_millis(220);
+
+/// How long the glow of a header takes to fade once its agent has ended.
+pub const GLOW_FADE: Duration = Duration::from_millis(500);

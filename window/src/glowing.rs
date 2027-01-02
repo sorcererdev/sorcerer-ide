@@ -1,20 +1,23 @@
 #![cfg(target_os = "macos")]
-//! What shows that an agent works: the light that goes over the header of what it was asked, and the time of day, by which
+//! What shows that an agent works: the light that goes over the header of what it was asked, the glow of that header, which
+//! fades once the agent has ended, and the time of day, by which
 //! the view counts how long it works. With nobody at work in sight, and while the window is not in front, nothing here runs.
 
+use std::collections::BTreeMap;
 use std::f32::consts::PI;
 use std::ops::Range;
 use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{
-    Bounds, ContentMask, Context, Hsla, Pixels, Task, Window, fill, linear_color_stop,
+    App, Bounds, ContentMask, Context, Hsla, Pixels, Task, Window, fill, linear_color_stop,
     linear_gradient, point, px, size,
 };
+use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::input::Input;
 
 use crate::document_window::DocumentWindow;
 use crate::messages::change;
-use crate::timings::{A_SECOND, LIGHT};
+use crate::timings::{A_SECOND, GLOW_FADE, LIGHT};
 
 /// How wide the light is, as a part of the header.
 const WIDTH_OF_THE_LIGHT: f32 = 0.45;
@@ -60,6 +63,73 @@ pub(crate) fn paint_the_light(
             window.paint_quad(fill(covered, linear_gradient(TO_THE_RIGHT, begins, ends)));
         }
     });
+}
+
+/// Now, for what moves to show that an agent works. `None` where nothing of it is to move: in a window that is not in front,
+/// and with the movement off.
+pub(crate) fn moment_of_the_movement(window: &Window, cx: &App) -> Option<Instant> {
+    let moves = window.is_window_active() && !cx.reduce_motion();
+    moves.then(|| cx.background_executor().now())
+}
+
+/// The headers of a pane that glowed as they were painted last, by the number of their block.
+#[derive(Default)]
+pub(crate) struct GlowsShown(BTreeMap<u64, Glow>);
+
+#[derive(Clone, Copy)]
+enum Glow {
+    /// Its agent is at work.
+    Lasts,
+    /// Its agent has ended, and the glow fades since then.
+    Fades(Instant),
+}
+
+/// The header on row `row`, whose glow fades. What is left of that is 1 as it begins to fade, and 0.5 half way.
+pub(crate) struct GlowFading {
+    pub(crate) row: usize,
+    pub(crate) left: f32,
+}
+
+impl GlowsShown {
+    /// The glows as they are once `rows` are painted. It is `now`, or `None` while nothing is to move. Only a glow that was
+    /// painted before fades.
+    pub(crate) fn with(self, rows: &[Row], now: Option<Instant>) -> GlowsShown {
+        let glow_of = |row: &Row| match row {
+            Row::Header { block, at_work, .. } => {
+                let glow = match at_work {
+                    Some(_) => Glow::Lasts,
+                    None => self.fades(*block, now?)?,
+                };
+                Some((*block, glow))
+            }
+            Row::Gap | Row::Doing { .. } | Row::Line { .. } => None,
+        };
+        GlowsShown(rows.iter().filter_map(glow_of).collect())
+    }
+
+    /// The glow of `block`, whose agent does not work any more.
+    fn fades(&self, block: u64, now: Instant) -> Option<Glow> {
+        let since = match self.0.get(&block)? {
+            Glow::Lasts => now,
+            Glow::Fades(since) => *since,
+        };
+        Some(Glow::Fades(since))
+    }
+
+    /// The headers among `rows` whose glow has not faded `now`.
+    pub(crate) fn fading(&self, rows: &[Row], now: Instant) -> Vec<GlowFading> {
+        let fading_on = |(row, shown): (usize, &Row)| {
+            let Row::Header { block, .. } = shown else {
+                return None;
+            };
+            let Glow::Fades(since) = self.0.get(block)? else {
+                return None;
+            };
+            let left = 1. - (now - *since).as_secs_f32() / GLOW_FADE.as_secs_f32();
+            (left > 0.).then_some(GlowFading { row, left })
+        };
+        rows.iter().enumerate().filter_map(fading_on).collect()
+    }
 }
 
 /// What the window keeps to show that an agent works.
@@ -114,10 +184,7 @@ impl DocumentWindow {
         window: &Window,
         cx: &Context<DocumentWindow>,
     ) -> Option<Duration> {
-        if !window.is_window_active() || cx.reduce_motion() {
-            return None;
-        }
-        let now = cx.background_executor().now();
+        let now = moment_of_the_movement(window, cx)?;
         Some(now - *self.work.light_began.get_or_insert(now))
     }
 

@@ -8,12 +8,15 @@ use std::ops::Range;
 use gpui::{Hsla, Pixels, ShapedLine};
 use sorcerer_ide_view::to_review::Margin;
 
+use crate::lines_pushed::LinesOfAPush;
 use crate::shaped_rows::LINE_HEIGHT;
 
 /// One row as it is drawn, wherever that is: its text, and all that belongs to the row and moves with it.
 #[derive(Clone)]
 pub(crate) struct DrawnRow {
     pub(crate) line: ShapedLine,
+    /// What is drawn in place of `line` while that pushes out the one before.
+    pub(crate) push: Option<LinesOfAPush>,
     /// Where its text starts: 0, but less than that for a line of the prompt that is longer than the window, and more for
     /// one of the start page, which is in the middle.
     pub(crate) x: Pixels,
@@ -84,11 +87,12 @@ impl KeptRows {
         let rows_away = text_away / LINE_HEIGHT;
         let seen_from = of_the_frame.start - rows_away.ceil() as i64;
         let seen_to = of_the_frame.end - rows_away.floor() as i64;
-        let mut rows = self.rows;
-        rows.retain(|place, _| {
-            (seen_from..seen_to).contains(place) && !of_the_frame.contains(place)
-        });
-        rows.extend(of_the_frame.clone().zip(frame.rows));
+        let is_kept =
+            |place: &i64| (seen_from..seen_to).contains(place) && !of_the_frame.contains(place);
+        let kept = self.rows.into_iter().filter(|(place, _)| is_kept(place));
+        // What was pushed out of such a row would stand still half way.
+        let kept = kept.map(|(place, row)| (place, DrawnRow { push: None, ..row }));
+        let rows = kept.chain(of_the_frame.clone().zip(frame.rows)).collect();
         KeptRows { rows, of_the_frame }
     }
 

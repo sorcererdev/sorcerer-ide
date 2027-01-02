@@ -7,18 +7,21 @@ mod support;
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Entity, Pixels, TestAppContext, VisualTestContext, px};
+use gpui::{Entity, Hsla, Pixels, TestAppContext, VisualTestContext, px, size};
 use sorcerer_ide_window::built_in_themes::flatwhite;
 use sorcerer_ide_window::document_window::DocumentWindow;
 use sorcerer_ide_window::glowing::light_at;
+use sorcerer_ide_window::lines_pushed::PaintedPush;
+use sorcerer_ide_window::shaped_rows::LINE_HEIGHT;
 use sorcerer_ide_window::theme::Palette;
 use support::at_work::{
     Moves, are_now, come_back, comes_to_rest, frame_after, is_told_of_the_task, leave, question,
-    text_of_lines, wait, window_at_work,
+    reads, says, text_of_lines, wait, window_at_work,
 };
-use support::{TestCore, is_near, last_painted, text_of, text_of_the_last_row};
+use support::{TestCore, TestLink, is_near, last_painted, text_of, text_of_the_last_row};
 
 /// The window's width, which a header has too with no tree beside it.
 const WIDTH: Pixels = px(800.);
@@ -229,4 +232,182 @@ fn all_is_still_once_the_last_agent_has_ended(cx: &mut TestAppContext) {
 
     assert_eq!(light(&window, cx), None);
     assert_all_is_still(&window, cx);
+}
+
+// --- The line that is pushed out, and the glow that fades --------------------------------------------
+
+/// The row of the line that says what the agent does, below the header and the one line of the question.
+const LINE: usize = 2;
+
+/// The text on the row of the line, and what goes out there.
+fn line_and_what_goes(
+    window: &Entity<DocumentWindow>,
+    cx: &mut VisualTestContext,
+) -> (String, Vec<PaintedPush>) {
+    let painted = last_painted(window, cx);
+    (text_of(&painted.rows[LINE]), painted.pushed)
+}
+
+/// A window whose agent reads `src/one.rs`, painted once more.
+fn window_of_one_that_reads<'a>(
+    core: &TestCore,
+    moves: Moves,
+    cx: &'a mut TestAppContext,
+) -> (
+    Entity<DocumentWindow>,
+    Arc<TestLink>,
+    &'a mut VisualTestContext,
+) {
+    let blocks = vec![question(1, "at_work")];
+    let (window, link, cx) = window_at_work(core, blocks, moves, cx);
+    reads(1, "src/one.rs", &link, cx);
+    frame_after(1_000, cx);
+    (window, link, cx)
+}
+
+#[gpui::test]
+fn a_new_line_pushes_out_the_one_before(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, link, cx) = window_of_one_that_reads(&core, Moves::Yes, cx);
+    let before = ("reading src/one.rs".to_string(), vec![]);
+    assert_eq!(line_and_what_goes(&window, cx), before);
+
+    reads(1, "src/two.rs", &link, cx);
+    frame_after(110, cx);
+
+    let (line, goes) = line_and_what_goes(&window, cx);
+    assert_eq!(line, "reading src/two.rs");
+    assert_eq!(goes.len(), 1);
+    assert_eq!((goes[0].row, &*goes[0].text), (LINE, "reading src/one.rs"));
+    assert!((0.01..0.99).contains(&goes[0].gone), "{goes:?}");
+
+    frame_after(110, cx);
+    let after = ("reading src/two.rs".to_string(), vec![]);
+    assert_eq!(line_and_what_goes(&window, cx), after);
+}
+
+/// What the person sees last is what goes: the second line, and no more the first.
+#[gpui::test]
+fn a_line_that_comes_while_one_goes_begins_anew(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, link, cx) = window_of_one_that_reads(&core, Moves::Yes, cx);
+    reads(1, "src/two.rs", &link, cx);
+    frame_after(110, cx);
+
+    reads(1, "src/three.rs", &link, cx);
+    frame_after(110, cx);
+
+    let (line, goes) = line_and_what_goes(&window, cx);
+    assert_eq!(line, "reading src/three.rs");
+    assert_eq!(goes.len(), 1);
+    assert_eq!(goes[0].text, "reading src/two.rs");
+}
+
+#[gpui::test]
+fn a_line_gives_way_to_words_at_once(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, link, cx) = window_of_one_that_reads(&core, Moves::Yes, cx);
+
+    says(1, "It is a clock.", &link, cx);
+
+    let painted = last_painted(&window, cx);
+    assert_eq!(painted.pushed, []);
+    let texts: Vec<_> = painted.rows.iter().map(|row| text_of(row)).collect();
+    assert!(!texts.contains(&"reading src/one.rs".to_string()));
+    assert!(texts.contains(&"It is a clock.".to_string()), "{texts:?}");
+}
+
+/// The line is cut at the last column, so in a window of another width it has another text and nobody has said a word.
+#[gpui::test]
+fn another_width_pushes_nothing(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, link, cx) = window_of_one_that_reads(&core, Moves::Yes, cx);
+    let long = format!("src/{}.rs", "long".repeat(40));
+    reads(1, &long, &link, cx);
+    frame_after(1_000, cx);
+    let (before, _) = line_and_what_goes(&window, cx);
+
+    cx.simulate_resize(size(px(600.), LINE_HEIGHT * 20.));
+    cx.run_until_parked();
+
+    let (after, goes) = line_and_what_goes(&window, cx);
+    assert_ne!(after, before);
+    assert_eq!(goes, []);
+}
+
+#[gpui::test]
+fn a_line_that_comes_into_sight_pushes_nothing(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let blocks = vec![question(1, "at_work"), text_of_lines(2, 60)];
+    let (window, link, cx) = window_at_work(&core, blocks, Moves::Yes, cx);
+    reads(1, "src/one.rs", &link, cx);
+    cx.simulate_keystrokes("shift-g");
+    comes_to_rest(cx);
+    reads(1, "src/two.rs", &link, cx);
+
+    cx.simulate_keystrokes("g g");
+
+    let (line, goes) = line_and_what_goes(&window, cx);
+    assert_eq!(line, "reading src/two.rs");
+    assert_eq!(goes, []);
+}
+
+#[gpui::test]
+fn with_movement_off_the_line_and_the_band_change_at_once(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let (window, link, cx) = window_of_one_that_reads(&core, Moves::No, cx);
+
+    reads(1, "src/two.rs", &link, cx);
+    let after = ("reading src/two.rs".to_string(), vec![]);
+    assert_eq!(line_and_what_goes(&window, cx), after);
+
+    are_now(1, vec![question(1, "failed")], &link, cx);
+    assert_eq!(first_band(&window, cx), palette().header_band_here);
+    assert!(!frame_after(8, cx));
+}
+
+fn first_band(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> Hsla {
+    last_painted(window, cx).bands[0].color
+}
+
+#[gpui::test]
+fn the_glow_fades_once_the_agent_has_ended(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let blocks = vec![text_of_lines(1, 1), question(2, "at_work")];
+    let (window, link, cx) = window_at_work(&core, blocks, Moves::Yes, cx);
+    let band = |cx: &mut VisualTestContext| last_painted(&window, cx).bands[1].color;
+    assert_eq!(band(cx), palette().at_work_band());
+
+    are_now(1, vec![text_of_lines(1, 1), question(2, "done")], &link, cx);
+    assert_eq!(band(cx), palette().at_work_band());
+
+    frame_after(250, cx);
+    let half_way = band(cx);
+    let at_work = palette().at_work_band();
+    let expected = palette().header_band.blend(at_work.opacity(0.5));
+    assert_eq!(half_way, expected);
+
+    assert!(frame_after(250, cx));
+    assert_eq!(band(cx), palette().header_band);
+    assert!(!frame_after(8, cx));
+}
+
+/// Of a block that was at work out of sight nobody saw the glow, so nothing fades.
+#[gpui::test]
+fn a_header_that_comes_into_sight_has_no_glow_that_fades(cx: &mut TestAppContext) {
+    let core = TestCore::with_version_a();
+    let blocks = vec![question(1, "at_work"), text_of_lines(2, 60)];
+    let (window, link, cx) = window_at_work(&core, blocks, Moves::Yes, cx);
+    cx.simulate_keystrokes("shift-g");
+    comes_to_rest(cx);
+    are_now(
+        1,
+        vec![question(1, "done"), text_of_lines(2, 60)],
+        &link,
+        cx,
+    );
+
+    cx.simulate_keystrokes("g g");
+
+    assert_eq!(first_band(&window, cx), palette().header_band_here);
 }

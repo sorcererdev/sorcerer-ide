@@ -6,6 +6,7 @@ pub mod document_window;
 pub mod frame_element;
 pub mod glowing;
 pub mod kept_rows;
+pub mod lines_pushed;
 pub mod listeners;
 pub mod measuring;
 pub mod messages;
