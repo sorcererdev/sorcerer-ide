@@ -168,7 +168,7 @@ fn what_is_typed_at_once_on_the_page_is_in_the_first_note() {
         two.press_at_once(&format!("{begins} h e l l o"));
         two.settle();
 
-        assert_eq!(two.listed_in_the_notes(), ["0 note: hello"], "{begins}");
+        assert_eq!(two.listed_in_the_notes(), ["0 text: hello"], "{begins}");
         assert_eq!(page_of(&two, Buffer::Notes), None);
     }
 }
@@ -192,7 +192,7 @@ fn with_a_note_there_the_keys_do_what_they_did() {
 
     two.press("o t w o escape a ! escape");
 
-    assert_eq!(two.listed_in_the_notes(), ["0 note: one\ntwo!"]);
+    assert_eq!(two.listed_in_the_notes(), ["0 text: one\ntwo!"]);
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn that_asked_for_the_notes(mapping: Mapping) -> View {
     let mut notes = View::opening_the_notes(Box::new(NoColors), mapping);
     notes.take(Input::Resize { rows: 20 });
     notes.take(document(vec![]));
-    assert_eq!(notes.next_request(), Some(Request::OpenNoteBlocks));
+    assert_eq!(notes.next_request(), Some(Request::OpenFlatNotes));
     notes
 }
 
@@ -240,7 +240,7 @@ fn a_click_away_and_back_loses_nothing_of_what_was_typed() {
     two.buffers.go_by_a_click(Buffer::Notes);
     two.settle();
 
-    assert_eq!(two.listed_in_the_notes(), ["0 note: he"]);
+    assert_eq!(two.listed_in_the_notes(), ["0 text: he"]);
 }
 
 /// `space f` goes over too, and then does more than that.

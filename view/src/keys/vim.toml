@@ -312,11 +312,9 @@ keys."space o" = { do = ["insert_note", "set mode insert"], name = "write a note
 keys."space q" = { do = ["insert_question", "set mode insert"], name = "write a question for an agent" }
 keys."space t" = { do = ["insert_task", "set mode insert"], name = "write a task for an agent" }
 keys."enter" = { do = "give_block", name = "give this to an agent, or go to its code" }
-keys."tab" = { do = "fold", name = "show or hide what is under this block" }
-keys."alt-j" = { do = "move_block down", name = "move this block down" }
-keys."alt-k" = { do = "move_block up", name = "move this block up" }
-keys."alt-h" = { do = "move_block out", name = "move this block out of the one that it is under" }
-keys."alt-l" = { do = "move_block in", name = "move this block under the one above" }
+keys."tab" = { do = "fold", name = "show or hide this block" }
+keys."alt-j" = { do = "move_block down", name = "move this, and its answer, down" }
+keys."alt-k" = { do = "move_block up", name = "move this, and its answer, up" }
 keys."space a" = { do = "find_definition", name = "put code here" }
 keys."space f" = { do = ["other_buffer", "find_file"], name = "open a file" }
 keys."space e" = { do = ["other_buffer", "tree"], name = "the files and their definitions" }
@@ -343,6 +341,16 @@ keys."I" = { do = ["insert_note", "set mode insert"], name = "write a note below
 keys."A" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
 keys."o" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
 keys."O" = { do = ["insert_note", "set mode insert"], name = "write a note below" }
+
+# In a block that is closed to its header: what begins to type opens it, and then does what it does in an open one.
+[[layer]]
+when = "buffer == notes and text == closed and mode == normal and waiting == nothing and prompt == closed"
+keys."i" = { do = ["fold", "set mode insert", "cancel"], name = "open this, and type" }
+keys."a" = { do = ["fold", "set mode insert", "cancel", "move past_the_character"], name = "open this, and type" }
+keys."I" = { do = ["fold", "set mode insert", "cancel", "move first_non_blank_or_line_end"], name = "open this, and type" }
+keys."A" = { do = ["fold", "set mode insert", "cancel", "move line_end"], name = "open this, and type" }
+keys."o" = { do = ["fold", "open_line below", "set mode insert"], name = "open this, and type" }
+keys."O" = { do = ["fold", "open_line above", "set mode insert"], name = "open this, and type" }
 
 # The lists of definitions, of files and of lines, whose line is the prompt's: the keys above are their keys too.
 [[layer]]

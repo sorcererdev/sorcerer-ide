@@ -23,7 +23,7 @@ fn with_an_answer() -> TwoBuffers {
 }
 
 const EXCHANGE: [&str; 3] = [
-    "0 note: above",
+    "0 text: above",
     "0 question done: first?",
     "1 answer: It is fixed.",
 ];
@@ -55,7 +55,7 @@ fn what_begins_to_type_begins_a_note_below() {
             two.press(&format!("{place} {key} m i n e escape"));
 
             let mut listed = EXCHANGE.to_vec();
-            listed.push("0 note: mine");
+            listed.push("0 text: mine");
             assert_eq!(two.listed_in_the_notes(), listed, "{place} {key}");
             assert_eq!(two.mode(), Some("normal"));
         }
@@ -71,7 +71,7 @@ fn what_is_typed_at_once_is_in_that_note() {
     two.press_at_once("i m i n e");
     two.settle();
 
-    assert_eq!(two.listed_in_the_notes()[3], "0 note: mine");
+    assert_eq!(two.listed_in_the_notes()[3], "0 text: mine");
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn a_backspace_at_the_beginning_of_the_note_below_leaves_the_answer() {
 
     assert_eq!(
         two.listed_in_the_notes()[2..],
-        ["1 answer: It is fixed.", "0 note: mine"]
+        ["1 answer: It is fixed.", "0 text: mine"]
     );
 }
 
@@ -161,7 +161,7 @@ fn what_is_typed_right_behind_enter_is_in_a_note_below() {
 
     assert_eq!(
         two.listed_in_the_notes(),
-        ["0 question at_work: first?", "0 note: mine"]
+        ["0 question at_work: first?", "0 text: mine"]
     );
 }
 
@@ -174,17 +174,17 @@ fn an_undo_brings_back_what_the_same_edit_took_from_a_note() {
     two.press("space p l l v j d");
     assert_eq!(
         two.listed_in_the_notes(),
-        ["0 note: ab", "0 question open: st?"]
+        ["0 text: ab", "0 question open: st?"]
     );
     two.press("j enter");
     two.take_until(Buffer::Notes, has_one_at_work);
 
     two.press("u");
-    let undone = ["0 note: above", "0 question at_work: st?"];
+    let undone = ["0 text: above", "0 question at_work: st?"];
     assert_eq!(two.listed_in_the_notes(), undone);
 
     two.press("ctrl-r");
-    let redone = ["0 note: ab", "0 question at_work: st?"];
+    let redone = ["0 text: ab", "0 question at_work: st?"];
     assert_eq!(two.listed_in_the_notes(), redone);
 }
 
@@ -205,7 +205,7 @@ fn space_x_on_either_takes_both_and_u_brings_them_back() {
         let mut two = with_an_answer();
 
         two.press(&format!("{place} space x"));
-        assert_eq!(two.listed_in_the_notes(), ["0 note: above"], "{place}");
+        assert_eq!(two.listed_in_the_notes(), ["0 text: above"], "{place}");
 
         two.press("u");
         assert_eq!(two.listed_in_the_notes(), EXCHANGE, "{place}");
@@ -239,28 +239,6 @@ fn what_an_agent_is_at_work_on_stays_and_that_is_said() {
         two.press("space X");
 
         assert_eq!(two.listed_in_the_notes(), ["0 question at_work: first?"]);
-        assert_eq!(status(&two), "what an agent is at work on stays");
-    }
-}
-
-/// The question is not in the list, so only the core knows that an agent is at work on it.
-#[test]
-fn it_is_said_too_where_the_work_is_folded_away() {
-    let core = TestCore::with_version_a();
-    core.disk.write(NOTES, "above\n- [ ] later\n");
-    let mut two = TwoBuffers::over(core);
-    two.press("space p space q w h y escape enter");
-    two.take_until(Buffer::Notes, has_one_at_work);
-    two.press("k tab");
-    assert_eq!(
-        two.listed_in_the_notes(),
-        ["0 note: above", "0 task open: later"]
-    );
-
-    for _ in 0..2 {
-        two.press("space X");
-
-        assert_eq!(two.listed_in_the_notes(), ["0 note: above"]);
         assert_eq!(status(&two), "what an agent is at work on stays");
     }
 }

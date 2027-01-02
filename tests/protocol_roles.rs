@@ -7,17 +7,16 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use sorcerer_ide::agents::ConversationId;
-use sorcerer_ide::documents::{Asking, AskingState, Begins, PlaceAsked, Role, RoleKind, Sent};
+use sorcerer_ide::documents::{
+    Asking, AskingState, Begins, BlockNumber, PlaceAsked, Role, RoleKind, Sent,
+};
 use sorcerer_ide::protocol::commands::answer::answer;
 use sorcerer_ide::protocol::commands::pass_told_on::pass_told_on;
 use sorcerer_ide::protocol::messages::{Answer, Message, Push, Reply, Request, WireBlock};
 use sorcerer_ide::workspace::FilePath;
 use support::A_PATH;
+use support::flat_core::{asking, offered, role_of};
 use support::watched_core::{WatchedCore, next};
-
-fn a_role(kind: RoleKind) -> Role {
-    Role { kind, depth: 0 }
-}
 
 /// A question below another block, asked at `now` of version A.
 fn a_question(state: AskingState) -> Role {
@@ -27,13 +26,9 @@ fn a_question(state: AskingState) -> Role {
     };
     Role {
         kind: RoleKind::Question(Asking {
-            state,
             place: Some(place),
-            begins: Begins::Anew,
-            changed: 0,
-            sent: None,
+            ..asking(state)
         }),
-        depth: 1,
     }
 }
 
@@ -65,15 +60,17 @@ fn a_role_on_the_wire() {
         at: Some(at(1_798_571_100)),
         why: "claude ended with no answer".to_string(),
     };
+    // What it goes on from is the core's to know.
     let asked_nowhere = Asking {
-        state: AskingState::Open,
-        place: None,
-        begins: Begins::FromAbove,
-        changed: 0,
-        sent: None,
+        begins: Begins::From(BlockNumber(7)),
+        ..asking(AskingState::Open)
     };
     let that_changed_2 = Asking {
         changed: 2,
+        ..asked_nowhere.clone()
+    };
+    let that_offered_2 = Asking {
+        offered: vec![offered(A_PATH), offered("src/other.rs")],
         ..asked_nowhere.clone()
     };
     let that_was_sent = Asking {
@@ -83,40 +80,46 @@ fn a_role_on_the_wire() {
         }),
         ..asked_nowhere.clone()
     };
+    let a_task = |asking| Role {
+        kind: RoleKind::Task(asking),
+    };
     let roles = [
-        (a_role(RoleKind::Note), json!({"kind": "note", "depth": 0})),
+        (role_of("text"), json!({"kind": "text"})),
+        (role_of("answer"), json!({"kind": "answer"})),
+        (role_of("answer/9"), json!({"kind": "answer", "of": 9})),
+        (role_of("code"), json!({"kind": "code"})),
+        (role_of("code/9"), json!({"kind": "code", "of": 9})),
         (
-            a_role(RoleKind::Answer),
-            json!({"kind": "answer", "depth": 0}),
-        ),
-        (a_role(RoleKind::Code), json!({"kind": "code", "depth": 0})),
-        (
-            a_role(RoleKind::Task(asked_nowhere)),
-            json!({"kind": "task", "depth": 0, "state": "open"}),
-        ),
-        (
-            a_role(RoleKind::Task(that_changed_2)),
-            json!({"kind": "task", "depth": 0, "state": "open", "changed": 2}),
+            a_task(asked_nowhere),
+            json!({"kind": "task", "state": "open"}),
         ),
         (
-            a_role(RoleKind::Task(that_was_sent)),
-            json!({"kind": "task", "depth": 0, "state": "open", "sent": {"bytes": 5_120, "at": 1_798_571_100}}),
+            a_task(that_changed_2),
+            json!({"kind": "task", "state": "open", "changed": 2}),
+        ),
+        (
+            a_task(that_offered_2),
+            json!({"kind": "task", "state": "open", "offered": 2}),
+        ),
+        (
+            a_task(that_was_sent),
+            json!({"kind": "task", "state": "open", "sent": {"bytes": 5_120, "at": 1_798_571_100}}),
         ),
         (
             a_question(AskingState::Open),
-            json!({"kind": "question", "depth": 1, "state": "open", "place": place}),
+            json!({"kind": "question", "state": "open", "place": place}),
         ),
         (
             a_question(AskingState::AtWork { since: at(60) }),
-            json!({"kind": "question", "depth": 1, "state": "at_work", "at": 60, "place": place}),
+            json!({"kind": "question", "state": "at_work", "at": 60, "place": place}),
         ),
         (
             a_question(done()),
-            json!({"kind": "question", "depth": 1, "state": "done", "at": 120, "place": place}),
+            json!({"kind": "question", "state": "done", "at": 120, "place": place}),
         ),
         (
             a_question(failed),
-            json!({"kind": "question", "depth": 1, "state": "failed", "at": 1_798_571_100,
+            json!({"kind": "question", "state": "failed", "at": 1_798_571_100,
                 "why": "claude ended with no answer", "place": place}),
         ),
     ];

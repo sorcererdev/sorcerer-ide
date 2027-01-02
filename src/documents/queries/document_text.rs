@@ -48,7 +48,7 @@ fn document_now(
     document: &Document,
 ) -> Result<DocumentNow, DocumentsRefusal> {
     let read = with_its_files_read(documents, document);
-    let blocks = read.document.in_sight();
+    let blocks = read.document.blocks();
     Ok(DocumentNow {
         name: name.clone(),
         list: document.list(),

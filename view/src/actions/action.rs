@@ -225,8 +225,8 @@ pub enum RowStep {
 /// What a person does about the agents where they write: in the notes, and in the code that agents changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentAction {
-    /// Makes an empty block in the notes, for what a person writes next: below the block with the cursor and all that is
-    /// under it. An empty block that nobody was asked about becomes it.
+    /// Makes an empty block in the notes, for what a person writes next: below the block with the cursor and all that
+    /// belongs to it. An empty block that nobody was asked about becomes it.
     Insert(WireToMake),
     /// Makes an empty note in notes that show no block. With a block there it cannot run, so its key is free for what it does
     /// in a text.
@@ -234,12 +234,15 @@ pub enum AgentAction {
     /// Gives the block with the cursor to an agent, a question or a task of the notes. On one that is done it goes to its
     /// code.
     GiveBlock,
-    /// Folds away all that is under the block with the cursor, or shows it again.
+    /// Closes the block with the cursor to its header, or opens it again.
     Fold,
-    /// Moves the block with the cursor one place this way, with all that is under it.
+    /// Moves the block with the cursor one place this way, with the exchange that it is in.
     MoveBlock(WireDirection),
     /// Goes to the first change to review that the agent of the task with this number made.
     CodeOfTask(u64),
+    /// Shows what an agent offers that worked on the block of the notes with this number, or on what the block is the answer to.
+    /// Goes to the first place.
+    ShowOffered(u64),
     /// Goes to a line of the code: where something was asked, or where the cursor was in the same code in the notes. The
     /// file may have changed since something was asked there.
     CodeAt {
@@ -395,6 +398,7 @@ const SET: &str = "set";
 const INSERT_TEXT: &str = "insert_text";
 const ROW: &str = "row";
 const CODE_OF_TASK: &str = "code_of_task";
+const SHOW_OFFERED: &str = "show_offered";
 const CODE_AT: &str = "code_at";
 const MOVE_BLOCK: &str = "move_block";
 
@@ -444,7 +448,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("first_note", Action::Agent(AgentAction::FirstNote)),
     (
         "insert_note",
-        Action::Agent(AgentAction::Insert(WireToMake::ANote)),
+        Action::Agent(AgentAction::Insert(WireToMake::AText)),
     ),
     (
         "insert_question",
@@ -609,12 +613,8 @@ const ROW_STEPS: &[(&str, RowStep)] = &[
     ("last", RowStep::Last),
 ];
 
-const DIRECTIONS: &[(&str, WireDirection)] = &[
-    ("up", WireDirection::Up),
-    ("down", WireDirection::Down),
-    ("out", WireDirection::Out),
-    ("in", WireDirection::In),
-];
+const DIRECTIONS: &[(&str, WireDirection)] =
+    &[("up", WireDirection::Up), ("down", WireDirection::Down)];
 
 /// The operators, each by its word, which is also the value of the context `waiting` while it waits.
 const OPERATORS: &[(&str, OperatorName)] = &[
@@ -673,8 +673,11 @@ impl Action {
                 .and_then(|word| value_of(ROW_STEPS, "step", word))
                 .map(|step| Action::Panel(PanelAction::Row(step))),
             CODE_OF_TASK => one_word(name, "a task", &words)
-                .and_then(task_number)
+                .and_then(|word| number_for(name, word))
                 .map(|task| Action::Agent(AgentAction::CodeOfTask(task))),
+            SHOW_OFFERED => one_word(name, "a block", &words)
+                .and_then(|word| number_for(name, word))
+                .map(|block| Action::Agent(AgentAction::ShowOffered(block))),
             CODE_AT => code_at(rest),
             MOVE_BLOCK => one_word(name, "a direction", &words)
                 .and_then(|word| value_of(DIRECTIONS, "direction", word))
@@ -707,6 +710,7 @@ impl Action {
             Action::CountDigit(digit) => format!("{COUNT_DIGIT} {digit}"),
             Action::Panel(PanelAction::Row(step)) => format!("{ROW} {}", word_of(ROW_STEPS, step)),
             Action::Agent(AgentAction::CodeOfTask(task)) => format!("{CODE_OF_TASK} {task}"),
+            Action::Agent(AgentAction::ShowOffered(block)) => format!("{SHOW_OFFERED} {block}"),
             Action::Agent(AgentAction::MoveBlock(to)) => {
                 format!("{MOVE_BLOCK} {}", word_of(DIRECTIONS, to))
             }
@@ -932,9 +936,9 @@ fn digit(word: &str) -> Result<u8, String> {
     }
 }
 
-fn task_number(word: &str) -> Result<u64, String> {
+fn number_for(action: &str, word: &str) -> Result<u64, String> {
     word.parse::<u64>()
-        .map_err(|_| format!("code_of_task takes the number of a task, but got {word}"))
+        .map_err(|_| format!("{action} takes a number, but got {word}"))
 }
 
 /// Reads `36 of 35-37 src/a.rs`. The path is all that is behind the lines, as it may have a blank in it.

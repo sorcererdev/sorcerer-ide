@@ -19,8 +19,8 @@ use crate::workspace::{
 use super::block_change::{BlockChange, BlockEdit};
 use super::block_text_edit::BlockTextEdit;
 use super::brought::Brought;
+use super::closing::Shut;
 use super::finding::{BytesFound, FindingNumber};
-use super::folding::Fold;
 use super::kept_lines::KeptLines;
 use super::passed::{AllPassed, FindingPassed, Moment, Passed, Step, StillToPass};
 use super::refusal::DocumentsRefusal;
@@ -105,8 +105,8 @@ pub struct BlockNow {
     pub brought: Option<Brought>,
     /// What it is in a document for work with agents, such as a question. `None` for a block of the code buffer.
     pub role: Option<Role>,
-    /// Whether what is under it is folded away.
-    pub fold: Fold,
+    /// Whether it is closed to its header.
+    pub shut: Shut,
 }
 
 /// A block as a document keeps it: its number, its file, and the whole lines of one node of the file,
@@ -132,8 +132,8 @@ pub struct Block {
     brought: Option<Brought>,
     /// What it is in a document for work with agents.
     role: Option<Role>,
-    /// Whether what is under it is folded away. One that is away keeps it for when it comes back.
-    fold: Fold,
+    /// Whether it is closed to its header. One that is away keeps it for when it comes back.
+    shut: Shut,
     /// Where the block is now, and the mark of its node as it was last found.
     /// `measured.last_change` is the last change it has followed. The bytes and lines of a stretch that is
     /// nowhere are those of an older text.
@@ -211,7 +211,7 @@ impl Block {
             stands_for: Vec::new(),
             brought: None,
             role: None,
-            fold: Fold::Open,
+            shut: Shut::Open,
             whereabouts: Whereabouts::InTheText(Edges::Kept),
             finding: FindingNumber::default(),
             passed: AllPassed::default(),
@@ -244,14 +244,14 @@ impl Block {
         self.role.as_ref()
     }
 
-    /// This block with what is under it folded away, or open.
-    pub fn with_fold(self, fold: Fold) -> Block {
-        Block { fold, ..self }
+    /// This block closed to its header, or open.
+    pub fn with_shut(self, shut: Shut) -> Block {
+        Block { shut, ..self }
     }
 
-    /// Whether what is under the block is folded away.
-    pub fn fold(&self) -> Fold {
-        self.fold
+    /// Whether the block is closed to its header.
+    pub fn shut(&self) -> Shut {
+        self.shut
     }
 
     /// Block `number` of `file` as an earlier core kept it: lost, until its node is looked for by `mark`.
@@ -965,7 +965,7 @@ impl Block {
             unsaved: file.unsaved,
             brought: self.brought.clone(),
             role: self.role.clone(),
-            fold: self.fold,
+            shut: self.shut,
         }
     }
 
@@ -984,7 +984,7 @@ impl Block {
             unsaved: false,
             brought: self.brought.clone(),
             role: self.role.clone(),
-            fold: self.fold,
+            shut: self.shut,
         }
     }
 

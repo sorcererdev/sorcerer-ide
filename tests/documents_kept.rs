@@ -12,10 +12,11 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
 use sorcerer_ide::agents::ConversationId;
+use sorcerer_ide::documents::Offered;
 use sorcerer_ide::documents::commands::add_block::{AddBlockRequest, add_block};
 use sorcerer_ide::documents::commands::add_blocks::{AddBlocksRequest, AddedOrNot, add_blocks};
 use sorcerer_ide::documents::commands::catch_up::catch_up;
-use sorcerer_ide::documents::commands::fold_block::{FoldBlockRequest, fold_block};
+use sorcerer_ide::documents::commands::close_block::{CloseBlockRequest, close_block};
 use sorcerer_ide::documents::commands::follow_changes::follow_changes;
 use sorcerer_ide::documents::commands::keep_documents::keep_documents;
 use sorcerer_ide::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
@@ -33,9 +34,10 @@ use sorcerer_ide::documents::main::{Documents, TestStore};
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
     Asking, AskingState, Begins, BlockNow, BlockNumber, BlockState, BlockTextEdit, BlocksInside,
-    Brought, DocumentEvent, DocumentName, DocumentsRefusal, Fold, InGroup, Place, PlaceAsked, Role,
-    RoleKind, Sent, Why,
+    Brought, DocumentEvent, DocumentName, DocumentsRefusal, InGroup, Place, PlaceAsked, Role,
+    RoleKind, Sent, Shut, Why,
 };
+use sorcerer_ide::kernel::hash::Hash;
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::workspace::commands::close_workspace::{
     CloseWorkspaceRequest, Unsaved, close_workspace,
@@ -45,8 +47,9 @@ use sorcerer_ide::workspace::commands::settle::settle;
 use sorcerer_ide::workspace::commands::take_in_from_disk::{MoreWaits, take_in_from_disk};
 use sorcerer_ide::workspace::main::{Announced, TestDisk, Workspace};
 use sorcerer_ide::workspace::queries::file_text::file_text;
-use sorcerer_ide::workspace::{Author, FilePath, Refusal};
+use sorcerer_ide::workspace::{Author, FilePath, NodeMark, Rank, Refusal};
 use support::document_core::{block_to_add, first_agent};
+use support::flat_core::{asking, in_short, offered, role_of};
 use support::lines_of_nodes::{NodesRequest, nodes};
 use support::{A_PATH, VERSION_A, held, told, told_after};
 use tempfile::TempDir;
@@ -169,13 +172,13 @@ impl Core {
         set_role(&self.documents, &request).unwrap();
     }
 
-    fn fold(&self, block: u64, fold: Fold) {
-        let request = FoldBlockRequest {
+    fn shuts(&self, block: u64, shut: Shut) {
+        let request = CloseBlockRequest {
             document: DocumentName::main(),
             block: BlockNumber(block),
-            fold,
+            shut,
         };
-        fold_block(&self.documents, &request).unwrap();
+        close_block(&self.documents, &request).unwrap();
     }
 
     /// An agent shows the whole of `path` at the bottom of `main`.
@@ -278,13 +281,9 @@ fn a_question(state: AskingState) -> Role {
     };
     Role {
         kind: RoleKind::Question(Asking {
-            state,
             place: Some(place),
-            begins: Begins::Anew,
-            changed: 0,
-            sent: None,
+            ..asking(state)
         }),
-        depth: 1,
     }
 }
 
@@ -741,7 +740,7 @@ fn the_store_is_one_json_file() {
         "kind": "function_item", "first_line": FN_NOW,
         "hash": hash, "rank_of_the_hash": 1, "rank_of_the_label": 1
     });
-    let expected = json!({"format": 8, "documents": [
+    let expected = json!({"format": 9, "documents": [
         {"name": "main", "next_number": 2, "blocks": [block]}
     ]});
     assert_eq!(written, expected);
@@ -797,7 +796,7 @@ fn an_unreadable_store_is_set_aside(bytes: &[u8]) {
 
 /// A store with `blocks` in the document `name`, whose next block is number 3.
 fn a_store_with(name: &str, blocks: &[Value]) -> Vec<u8> {
-    let store = json!({"format": 8, "documents": [
+    let store = json!({"format": 9, "documents": [
         {"name": name, "next_number": 3, "blocks": blocks}
     ]});
     store.to_string().into_bytes()
@@ -838,8 +837,8 @@ fn a_store_of_a_format_that_never_was_is_set_aside() {
 #[test]
 fn a_store_of_a_later_format_is_left_where_it_is() {
     for bytes in [
-        &br#"{"format":9,"documents":[]}"#[..],
-        &br#"{"format":9,"pages":{}}"#[..],
+        &br#"{"format":10,"documents":[]}"#[..],
+        &br#"{"format":10,"pages":{}}"#[..],
     ] {
         let dir = repository();
         put_a_store(&dir, bytes);
@@ -857,7 +856,7 @@ fn a_store_of_a_later_format_is_left_where_it_is() {
 
 /// The core before this one wrote it. It has all that a block had then, so nobody loses their document.
 #[test]
-fn a_store_of_format_1_is_read_and_written_as_8_at_the_next_change() {
+fn a_store_of_format_1_is_read_and_written_as_9_at_the_next_change() {
     let dir = repository();
     let before = json!({"format": 1, "documents": [
         {"name": "main", "next_number": 3, "blocks": [a_kept_block(1, A_PATH)]}
@@ -871,7 +870,7 @@ fn a_store_of_format_1_is_read_and_written_as_8_at_the_next_change() {
 
     core.remove(1);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 8);
+    assert_eq!(written["format"], 9);
     assert_eq!(written["documents"][0]["next_number"], 3);
 }
 
@@ -900,7 +899,7 @@ fn who_and_why_are_kept_and_the_session_is_not() {
 /// The role of a question, asked at `now`, as the store has it with its state.
 fn a_kept_question(state: &Value) -> Value {
     let place = json!({"file": A_PATH, "lines": [35, 37]});
-    json!({"depth": 1, "kind": {"question": {"state": state, "place": place}}})
+    json!({"kind": {"question": {"state": state, "place": place}}})
 }
 
 /// The store has the block of `now` with `role`.
@@ -921,15 +920,27 @@ fn a_store_with_roles_reads_as_it_is_written() {
         at: Some(at(180)),
         why: "claude ended with no answer".to_string(),
     };
-    let asked_nowhere = Asking {
-        state: AskingState::Open,
-        place: None,
-        begins: Begins::Anew,
-        changed: 0,
-        sent: None,
-    };
+    let asked_nowhere = asking(AskingState::Open);
     let that_changed_2 = Asking {
         changed: 2,
+        ..asked_nowhere.clone()
+    };
+    let now = NodeMark {
+        kind: "function_item".to_string(),
+        first_line: FN_NOW.to_string(),
+        hash: Hash::from_digits(&"76887934".repeat(4)).unwrap(),
+        rank: Rank {
+            of_the_hash: 1,
+            of_the_label: 2,
+        },
+    };
+    let of_now = Offered {
+        mark: Some(now),
+        lines: (35, 37),
+        ..offered(A_PATH)
+    };
+    let that_offered_2 = Asking {
+        offered: vec![offered(A_PATH), of_now],
         ..asked_nowhere.clone()
     };
     let that_was_sent = Asking {
@@ -939,25 +950,33 @@ fn a_store_with_roles_reads_as_it_is_written() {
         }),
         ..asked_nowhere.clone()
     };
-    let of_kind = |kind| Role { kind, depth: 0 };
+    let of_kind = |kind| Role { kind };
     let roles = [
-        (of_kind(RoleKind::Note), json!({"depth": 0, "kind": "note"})),
-        (
-            of_kind(RoleKind::Answer),
-            json!({"depth": 0, "kind": "answer"}),
-        ),
-        (of_kind(RoleKind::Code), json!({"depth": 0, "kind": "code"})),
+        (role_of("text"), json!({"kind": "text"})),
+        (role_of("answer"), json!({"kind": "answer"})),
+        (role_of("answer/2"), json!({"kind": "answer", "of": 2})),
+        (role_of("code"), json!({"kind": "code"})),
+        (role_of("code/2"), json!({"kind": "code", "of": 2})),
         (
             of_kind(RoleKind::Task(asked_nowhere)),
-            json!({"depth": 0, "kind": {"task": {"state": "open"}}}),
+            json!({"kind": {"task": {"state": "open"}}}),
         ),
         (
             of_kind(RoleKind::Task(that_was_sent)),
-            json!({"depth": 0, "kind": {"task": {"state": "open", "sent": {"bytes": 5_120, "at": 60}}}}),
+            json!({"kind": {"task": {"state": "open", "sent": {"bytes": 5_120, "at": 60}}}}),
+        ),
+        (
+            of_kind(RoleKind::Task(that_offered_2)),
+            json!({"kind": {"task": {"state": "open", "offered": [
+                {"file": A_PATH, "lines": [1, 38], "by": "task 1  show the clock", "why": "reads the time"},
+                {"file": A_PATH, "lines": [35, 37], "by": "task 1  show the clock", "why": "reads the time",
+                    "node": {"kind": "function_item", "first_line": FN_NOW,
+                        "hash": "76887934".repeat(4), "rank_of_the_hash": 1, "rank_of_the_label": 2}},
+            ]}}}),
         ),
         (
             of_kind(RoleKind::Task(that_changed_2)),
-            json!({"depth": 0, "kind": {"task": {"state": "open", "changed": 2}}}),
+            json!({"kind": {"task": {"state": "open", "changed": 2}}}),
         ),
         (
             a_question(AskingState::Open),
@@ -1025,9 +1044,9 @@ fn another_role_is_worth_a_write_and_the_same_is_not() {
 #[test]
 fn a_store_with_a_role_that_is_not_known_is_set_aside() {
     for role in [
-        json!({"depth": 0, "kind": "poem"}),
-        json!({"depth": 0, "kind": "note", "color": "red"}),
-        json!({"depth": 0, "kind": "question"}),
+        json!({"kind": "poem"}),
+        json!({"kind": "text", "color": "red"}),
+        json!({"kind": "question"}),
         a_kept_question(&json!("asleep")),
         a_kept_question(&json!({"done": {"at": 120, "by": "claude"}})),
         a_kept_question(&json!({"done": {"at": u64::MAX}})),
@@ -1041,7 +1060,7 @@ fn a_store_with_a_role_that_is_not_known_is_set_aside() {
 
 /// The core before this one wrote it. Every block is there, with who brought it.
 #[test]
-fn a_store_of_format_2_is_read_and_written_as_8_at_the_next_change() {
+fn a_store_of_format_2_is_read_and_written_as_9_at_the_next_change() {
     let dir = repository();
     let mut block = a_kept_block(1, A_PATH);
     block["brought"] = json!({"by": "task 1  show the clock", "why": "says the time"});
@@ -1059,7 +1078,7 @@ fn a_store_of_format_2_is_read_and_written_as_8_at_the_next_change() {
     assert!(!set_aside_of(&dir).exists());
     core.add(A_PATH, FN_AT);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 8);
+    assert_eq!(written["format"], 9);
     let kept = &written["documents"][0]["blocks"][0];
     assert_eq!(kept["brought"], block["brought"]);
 }
@@ -1067,30 +1086,33 @@ fn a_store_of_format_2_is_read_and_written_as_8_at_the_next_change() {
 /// A core of format 3 has a time for each question that is done. One that is done at no known time it cannot read, so the
 /// store says another format, and such a core leaves it where it is.
 #[test]
-fn a_store_of_format_3_is_read_and_written_as_8_at_the_next_change() {
-    let dir = repository();
-    let role = a_kept_question(&json!({"done": {"at": 120}}));
-    let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
-    before["format"] = 3.into();
-    put_a_store(&dir, before.to_string().as_bytes());
+fn a_store_of_format_3_to_7_is_read_and_written_as_9_at_the_next_change() {
+    for format in [3, 5, 6, 7] {
+        let dir = repository();
+        let mut role = a_kept_question(&json!({"done": {"at": 120}}));
+        role["depth"] = 0.into();
+        let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
+        before["format"] = format.into();
+        put_a_store(&dir, before.to_string().as_bytes());
 
-    let core = Core::serving(dir.path());
+        let core = Core::serving(dir.path());
 
-    let done = done(Some(at(120)));
-    assert_eq!(core.blocks()[0].role, Some(a_question(done)));
-    core.add(A_PATH, FN_AT);
-    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 8);
+        let done = done(Some(at(120)));
+        assert_eq!(core.blocks()[0].role, Some(a_question(done)), "{format}");
+        core.add(A_PATH, FN_AT);
+        let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
+        assert_eq!(written["format"], 9);
+    }
 }
 
-/// The note 1 with the note 2 under it. The file of 2 is not there, so 2 is lost.
-fn a_store_with_a_note_under_a_note() -> Value {
-    let note = |number, file, depth: usize| {
+/// The texts 1 and 2. The file of 2 is not there, so 2 is lost.
+fn a_store_with_two_texts() -> Value {
+    let text = |number, file| {
         let mut block = a_kept_block(number, file);
-        block["role"] = json!({"depth": depth, "kind": "note"});
+        block["role"] = json!({"kind": "text"});
         block
     };
-    let blocks = [note(1, A_PATH, 0), note(2, "not/there.rs", 1)];
+    let blocks = [text(1, A_PATH), text(2, "not/there.rs")];
     serde_json::from_slice(&a_store_with("main", &blocks)).unwrap()
 }
 
@@ -1098,39 +1120,32 @@ fn a_store_with_a_note_under_a_note() -> Value {
 #[test]
 fn a_store_of_format_4_is_read_with_every_block_open() {
     let dir = repository();
-    let mut before = a_store_with_a_note_under_a_note();
+    let mut before = a_store_with_two_texts();
     before["format"] = 4.into();
     put_a_store(&dir, before.to_string().as_bytes());
 
     let core = Core::serving(dir.path());
 
-    let folds: Vec<Fold> = core.blocks().iter().map(|block| block.fold).collect();
-    assert_eq!(folds, [Fold::Open, Fold::Open]);
+    assert_eq!(in_words(&core), ["1 text", "2 text"]);
 }
 
 /// The one that a question goes on from, as the store has its name.
 const CONVERSATION: &str = "9f0c4e00-0000-4000-8000-000000000001";
 
-/// `CONVERSATION` is that of a question that is done, and another question goes on from what is above it.
+/// `CONVERSATION` is that of a question that is done, and another question goes on from block 1.
 #[test]
 fn a_conversation_and_what_goes_on_from_it_are_kept() {
     let conversation = ConversationId::read(CONVERSATION);
     let at = Some(at(120));
     let first = a_question(AskingState::Done { at, conversation });
     let kept = json!({"done": {"at": 120, "conversation": CONVERSATION}});
-    let asking = Asking {
-        state: AskingState::Open,
-        place: None,
-        begins: Begins::FromAbove,
-        changed: 0,
-        sent: None,
-    };
     let second = Role {
-        kind: RoleKind::Question(asking),
-        depth: 0,
+        kind: RoleKind::Question(Asking {
+            begins: Begins::From(BlockNumber(1)),
+            ..asking(AskingState::Open)
+        }),
     };
-    let goes_on =
-        json!({"depth": 0, "kind": {"question": {"state": "open", "begins": "from_above"}}});
+    let goes_on = json!({"kind": {"question": {"state": "open", "begins": {"from": 1}}}});
     for (role, kept) in [(first, a_kept_question(&kept)), (second, goes_on)] {
         let dir = repository();
         Core::serving(dir.path()).make_whole(A_PATH, role.clone());
@@ -1151,80 +1166,213 @@ fn a_store_with_what_is_no_conversation_is_set_aside() {
     }
 }
 
-/// A core of format 5 kept no conversation, so what it asked is gone on from as anything else that stands above.
 #[test]
-fn a_store_of_format_5_is_read_and_written_as_8_at_the_next_change() {
+fn what_is_closed_is_so_after_a_restart() {
     let dir = repository();
-    let role = a_kept_question(&json!({"done": {"at": 120}}));
-    let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
-    before["format"] = 5.into();
-    put_a_store(&dir, before.to_string().as_bytes());
-
-    let core = Core::serving(dir.path());
-
-    let role = a_question(done(Some(at(120))));
-    assert_eq!(core.blocks()[0].role, Some(role));
-    core.add(A_PATH, FN_AT);
-    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 8);
-}
-
-/// A core of format 6 would say that a store with such a count cannot be read, so it is to leave it where it is.
-#[test]
-fn a_store_of_format_6_is_read_and_written_as_8_at_the_next_change() {
-    let dir = repository();
-    let role = a_kept_question(&json!({"done": {"at": 120}}));
-    let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
-    before["format"] = 6.into();
-    put_a_store(&dir, before.to_string().as_bytes());
-
-    let core = Core::serving(dir.path());
-
-    let role = a_question(done(Some(at(120))));
-    assert_eq!(core.blocks()[0].role, Some(role), "it changed nothing");
-    core.add(A_PATH, FN_AT);
-    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 8);
-}
-
-/// A core of format 7 did not say how much an agent was sent, and would say that a store with that cannot be read.
-#[test]
-fn a_store_of_format_7_is_read_and_written_as_8_at_the_next_change() {
-    let dir = repository();
-    let role = a_kept_question(&json!({"done": {"at": 120}}));
-    let mut before: Value = serde_json::from_slice(&a_store_with_the_role(&role)).unwrap();
-    before["format"] = 7.into();
-    put_a_store(&dir, before.to_string().as_bytes());
-
-    let core = Core::serving(dir.path());
-
-    let role = a_question(done(Some(at(120))));
-    assert_eq!(core.blocks()[0].role, Some(role), "nobody knows how much");
-    core.add(A_PATH, FN_AT);
-    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
-    assert_eq!(written["format"], 8);
-}
-
-#[test]
-fn what_is_folded_is_so_after_a_restart() {
-    let dir = repository();
-    put_a_store(
-        &dir,
-        a_store_with_a_note_under_a_note().to_string().as_bytes(),
-    );
+    put_a_store(&dir, a_store_with_two_texts().to_string().as_bytes());
     let first = Core::serving(dir.path());
-    first.fold(1, Fold::Folded);
+    first.shuts(1, Shut::Closed);
     let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
     let blocks = &written["documents"][0]["blocks"];
-    assert_eq!(blocks[0]["folded"], true);
-    assert_eq!(blocks[1]["folded"], Value::Null);
+    assert_eq!(blocks[0]["closed"], true);
+    assert_eq!(blocks[1]["closed"], Value::Null);
     drop(first);
 
     let second = Core::serving(dir.path());
 
-    assert_eq!(numbers(&second.blocks()), [1]);
-    second.fold(1, Fold::Open);
-    assert_eq!(numbers(&second.blocks()), [1, 2]);
+    assert_eq!(in_words(&second), ["1 text -", "2 text"]);
+}
+
+// Notes that were nested
+
+/// A block of an older core: its depth, its kind, and whether what was under it was folded away.
+struct Nested(usize, Value, bool);
+
+fn nested(depth: usize, kind: &str) -> Nested {
+    let kind = match kind.split_once(' ') {
+        Some((asks, state)) => {
+            let state = match state {
+                "done" => json!({"done": {"at": 120}}),
+                "failed" => json!({"failed": {"why": "claude ended"}}),
+                _ => json!("open"),
+            };
+            json!({asks: {"state": state}})
+        }
+        None => json!(kind),
+    };
+    Nested(depth, kind, false)
+}
+
+fn folded(block: Nested) -> Nested {
+    Nested(block.0, block.1, true)
+}
+
+/// The same, where it goes on from what is above it.
+fn from_above(mut block: Nested) -> Nested {
+    let asking = block.1.as_object_mut().unwrap().values_mut().next();
+    asking.unwrap()["begins"] = json!("from_above");
+    block
+}
+
+/// A store of format 8 with these blocks, numbered from 1. Their files are not there, so all of them are lost.
+fn a_nested_store(blocks: Vec<Nested>) -> Vec<u8> {
+    let next = blocks.len() + 1;
+    let blocks = blocks.into_iter().zip(1..);
+    let blocks = blocks.map(|(Nested(depth, kind, folded), number)| {
+        let mut block = a_kept_block(number, &format!("{number}.md"));
+        block["role"] = json!({"depth": depth, "kind": kind});
+        block["folded"] = folded.into();
+        block
+    });
+    let store = json!({"format": 8, "documents": [
+        {"name": "main", "next_number": next, "blocks": blocks.collect::<Vec<_>>()}
+    ]});
+    store.to_string().into_bytes()
+}
+
+fn in_words(core: &Core) -> Vec<String> {
+    core.blocks().iter().map(in_short).collect()
+}
+
+/// The blocks that the nested ones are read as. Written again they are format 9, which reads the same.
+fn flat(blocks: Vec<Nested>) -> Vec<String> {
+    let dir = repository();
+    put_a_store(&dir, &a_nested_store(blocks));
+    let core = Core::serving(dir.path());
+    let read = in_words(&core);
+    core.add(A_PATH, FN_NOW);
+    core.remove(core.blocks().last().unwrap().number.0);
+    drop(core);
+
+    let written: Value = serde_json::from_slice(&fs::read(store_of(&dir)).unwrap()).unwrap();
+    assert_eq!(written["format"], 9);
+    let text = written.to_string();
+    for old in ["depth", "folded", "note", "from_above"] {
+        assert!(!text.contains(old), "{old} in {text}");
+    }
+    assert_eq!(in_words(&Core::serving(dir.path())), read);
+    read
+}
+
+#[test]
+fn nested_notes_are_read_as_a_flat_list_with_every_block() {
+    let read = flat(vec![
+        nested(0, "note"),
+        nested(1, "question done"),
+        nested(2, "answer"),
+        nested(1, "code"),
+        nested(0, "task done"),
+        nested(1, "answer"),
+        nested(2, "code"),
+        nested(0, "note"),
+    ]);
+
+    let expected = [
+        "1 text",
+        "2 question",
+        "3 answer/2",
+        "4 code",
+        "5 task",
+        "6 answer/5",
+        "7 code/5 -",
+        "8 text",
+    ];
+    assert_eq!(read, expected);
+}
+
+/// A note under a question stood between it and its answer.
+#[test]
+fn what_stood_inside_an_exchange_comes_below_it() {
+    let read = flat(vec![
+        nested(0, "question done"),
+        nested(1, "note"),
+        nested(1, "answer"),
+        nested(0, "note"),
+    ]);
+
+    assert_eq!(read, ["1 question", "3 answer/1", "2 text", "4 text"]);
+}
+
+#[test]
+fn code_is_of_a_task_where_that_was_given_and_of_nothing_else() {
+    let read = flat(vec![
+        nested(0, "task failed"),
+        nested(1, "code"),
+        nested(0, "task open"),
+        nested(1, "code"),
+        nested(0, "question done"),
+        nested(1, "code"),
+        nested(0, "note"),
+        nested(1, "code"),
+        nested(2, "code"),
+    ]);
+
+    let expected = [
+        "1 task",
+        "2 code/1 -",
+        "3 task",
+        "4 code",
+        "5 question",
+        "6 code",
+        "7 text",
+        "8 code",
+        "9 code",
+    ];
+    assert_eq!(read, expected);
+}
+
+#[test]
+fn an_answer_that_was_under_no_question_is_of_none() {
+    let read = flat(vec![nested(0, "answer"), nested(0, "note")]);
+
+    assert_eq!(read, ["1 answer", "2 text"]);
+}
+
+#[test]
+fn what_was_folded_away_is_closed_and_what_it_was_under_is_open() {
+    let read = flat(vec![
+        folded(nested(0, "note")),
+        nested(1, "question done"),
+        nested(2, "answer"),
+        nested(0, "note"),
+    ]);
+
+    assert_eq!(read, ["1 text", "2 question -", "3 answer/2 -", "4 text"]);
+}
+
+#[test]
+fn what_went_on_from_above_names_it() {
+    let dir = repository();
+    let nested = a_nested_store(vec![
+        nested(0, "question done"),
+        nested(1, "answer"),
+        nested(1, "question done"),
+        from_above(nested(0, "question failed")),
+        from_above(nested(0, "task open")),
+        nested(0, "note"),
+        from_above(nested(1, "question open")),
+    ]);
+    put_a_store(&dir, &nested);
+
+    let core = Core::serving(dir.path());
+
+    let begins = core.blocks().into_iter().filter_map(|block| {
+        let role = block.role.unwrap();
+        let asking = role.kind.asking()?;
+        Some((block.number.0, asking.begins))
+    });
+    let begins: Vec<(u64, Begins)> = begins.collect();
+    let from = |number| Begins::From(BlockNumber(number));
+    assert_eq!(
+        begins,
+        [
+            (1, Begins::Anew),
+            (3, Begins::Anew),
+            (4, from(1)),
+            (5, from(4)),
+            (7, Begins::Anew)
+        ]
+    );
 }
 
 #[test]

@@ -81,11 +81,12 @@ fn its_role(task: &Task) -> Role {
         place,
         begins: Begins::Anew,
         changed: 0,
+        offered: Vec::new(),
         sent: Some(sent_with(task)),
     };
     let kind = match task.asked {
         Asked::AnAnswer => RoleKind::Question(asking),
         Asked::AChange => RoleKind::Task(asking),
     };
-    Role { kind, depth: 0 }
+    Role { kind }
 }

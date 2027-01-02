@@ -225,9 +225,10 @@ impl ShownDocument {
 
     /// The place in the text nearest to `pointer`, or `None` where no text is shown.
     pub(crate) fn position_nearest_to(&self, pointer: Pointer) -> Option<Position> {
-        // The first row is a header, whatever stands on the top row, so it goes to what is below it.
+        // Over the header of an open block it goes to what is below that.
+        let row = self.scroll.top().saturating_add(pointer.row);
         self.text().nearest_to_place(Place {
-            row: self.scroll.top().saturating_add(pointer.row.max(1)),
+            row: row.max(self.first_row_with_a_line()),
             column: pointer.column,
         })
     }
@@ -356,8 +357,7 @@ impl ShownDocument {
     /// where no text is shown.
     pub(crate) fn first_row_seen(&self) -> Option<(Position, usize)> {
         let text = self.text();
-        // What stands on the top row is under the header.
-        let number = text.row_on_or_below(self.scroll.top() + 1)?;
+        let number = text.row_on_or_below(self.first_row_with_a_line())?;
         let row = text.text_row(number)?;
         let rows_above = number.saturating_sub(self.scroll.top());
         Some((row.at(row.start()), rows_above))
@@ -399,10 +399,10 @@ impl ShownDocument {
         let text = self.text();
         let top = self.scroll.top();
         let of_the_cursor = cursor.and_then(|cursor| self.seen_at(cursor));
-        // What stands on the top row is under the header.
-        let from_the_top = (1..self.scroll.rows_shown()).filter_map(|rows_above| {
-            let row = text.text_row(top + rows_above)?;
-            Some((row.at(row.start()), rows_above))
+        let in_the_window = self.first_row_with_a_line()..top + self.scroll.rows_shown();
+        let from_the_top = in_the_window.filter_map(|number| {
+            let row = text.text_row(number)?;
+            Some((row.at(row.start()), number - top))
         });
         let seen = of_the_cursor.into_iter().chain(from_the_top);
         seen.map(|(at, rows_above)| RowSeen { at, rows_above })
@@ -437,9 +437,20 @@ impl ShownDocument {
     }
 
     /// Whether the line on `row` is seen. The first row of the window shows a header in place of the top row, so
-    /// only a row below the top one is.
+    /// only a row below the top one is, or the header itself of a closed block.
     fn shows_the_line_on(&self, row: usize) -> bool {
-        row > self.scroll.top() && self.scroll.shows(row)
+        row >= self.first_row_with_a_line() && self.scroll.shows(row)
+    }
+
+    /// The top row of the window where that is the header of a closed block, which the cursor can be on, and else the one
+    /// below: a header is drawn in place of any line on the top row.
+    fn first_row_with_a_line(&self) -> usize {
+        let top = self.scroll.top();
+        if self.text().is_a_header_with_text(top) {
+            top
+        } else {
+            top.saturating_add(1)
+        }
     }
 
     /// What a motion to `target` goes over, with `count` typed before it, `up` and `down` going by `steps`.

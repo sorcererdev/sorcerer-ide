@@ -12,6 +12,7 @@ pub mod definitions_over;
 pub mod document_core;
 pub mod file_changed;
 pub mod fixed_clock;
+pub mod flat_core;
 pub mod four_languages;
 pub mod git_folder;
 pub mod history_core;
@@ -26,7 +27,6 @@ pub mod task_core;
 pub mod tasks_over;
 pub mod the_program;
 pub mod told_after;
-pub mod tree_core;
 pub mod typescript;
 pub mod watched_core;
 

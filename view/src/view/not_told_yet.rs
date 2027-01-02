@@ -62,7 +62,7 @@ impl View {
         self.not_told_yet.all_went = self.buffer() == Buffer::Notes;
     }
 
-    /// Says why there are blocks still after all were taken out. An agent can be at work on one that is folded away, so only
+    /// Says why there are blocks still after all were taken out. An agent can have begun work on one just before, so only
     /// what is left says it. `had_opened` is false where another core may be the one that gives the document.
     pub(super) fn say_what_stayed_as_all_went(&mut self, had_opened: bool) {
         let all_went = std::mem::take(&mut self.not_told_yet.all_went);

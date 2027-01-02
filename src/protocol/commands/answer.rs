@@ -12,8 +12,8 @@ use crate::definitions::queries::definitions_as_read::definitions_as_read;
 use crate::definitions::queries::find::{FindRequest, find};
 use crate::definitions::{FoundLine, FoundRow, IgnoredFiles, Rest, What};
 use crate::documents::commands::add_block::{AddBlockRequest, add_block};
+use crate::documents::commands::close_block::{CloseBlockRequest, close_block};
 use crate::documents::commands::delete_definition::{DeleteDefinitionRequest, delete_definition};
-use crate::documents::commands::fold_block::{FoldBlockRequest, fold_block};
 use crate::documents::commands::move_block::{MoveBlockRequest, move_block};
 use crate::documents::commands::note_cursor::note_cursor;
 use crate::documents::commands::open_document::open_document;
@@ -33,7 +33,7 @@ use crate::documents::queries::place_in_block::PlaceInBlockRequest;
 use crate::documents::{
     AskingState, BlockChange, BlockEdit, BlockNow, BlockNumber, BlockState, BlockTextEdit, Brought,
     ByteInFile, CursorOfAWindow, Direction, DocumentName, DocumentNow, DocumentsRefusal,
-    FindingNumber, Fold, GroupNumber, InGroup, Place, Role, RoleKind, WindowNumber,
+    FindingNumber, GroupNumber, InGroup, Place, Role, RoleKind, Shut, WindowNumber,
 };
 use crate::history::queries::place_now::HistoryPlace;
 use crate::kernel::hash::Hash;
@@ -45,6 +45,7 @@ use crate::notes::commands::make_here::{MakeHereRequest, make_here};
 use crate::notes::commands::open_blocks::open_blocks;
 use crate::notes::commands::put_code::{PutCodeRequest, put_code};
 use crate::notes::commands::save_notes::save_notes;
+use crate::notes::commands::show_offered_here::show_offered_here;
 use crate::notes::commands::write_answers::write_answers;
 use crate::notes::{NotesRefusal, ToMake, notes_document};
 use crate::protocol::commands::answer_history::{
@@ -59,9 +60,9 @@ use crate::protocol::messages::{
     WireBlockEdit, WireBrought, WireByteInFile, WireDefinition, WireDefinitionInside,
     WireDirection, WireDocument, WireEdit, WireEntry, WireEvent, WireFileInside, WireFolder,
     WireFound, WireFoundLine, WireHunk, WireMade, WireNode, WireNodeLine, WireNodeNow,
-    WireNodeToAdd, WirePlace, WirePlaceAsked, WireRefusal, WireReviewGroup, WireReviewRow,
-    WireRole, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSent, WireSession,
-    WireToMake, WireUnsaved, WireWhat,
+    WireNodeToAdd, WirePlace, WirePlaceAsked, WirePlaceShown, WireRefusal, WireReviewGroup,
+    WireReviewRow, WireRole, WireRowIs, WireRowRefused, WireRowSeen, WireSavedFile, WireSent,
+    WireSession, WireToMake, WireUnsaved, WireWhat,
 };
 use crate::review::commands::accept::accept;
 use crate::review::commands::reject::{RejectRequest, RowRefused, reject};
@@ -275,11 +276,11 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             block,
             to,
         } => move_a_block(protocol, &document, block, to),
-        Request::FoldBlock {
+        Request::CloseBlock {
             document,
             block,
-            folded,
-        } => fold_a_block(protocol, &document, block, folded),
+            closed,
+        } => close_a_block(protocol, &document, block, closed),
         Request::ShrinkBlock { document, block } => shrink_a_block(protocol, &document, block),
         Request::CursorIn { document, block } => cursor_noted(protocol, None, &document, block),
         Request::Files => files_to_pick_from(workspace),
@@ -410,8 +411,8 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             forget_task(&protocol.tasks, TaskNumber(task)).map_err(tasks_refusal)?;
             Ok(Answer::TaskForgotten)
         }
-        Request::OpenNotes => Err(window_is_older()),
-        Request::OpenNoteBlocks => {
+        Request::OpenNotes | Request::OpenNoteBlocks => Err(window_is_older()),
+        Request::OpenFlatNotes => {
             open_blocks(&protocol.notes).map_err(notes_refusal)?;
             pass_told_on(protocol);
             Ok(Answer::NoteBlocksOpen)
@@ -427,6 +428,7 @@ fn call_a_feature(protocol: &Protocol, request: Request) -> Result<Answer, Refus
             node,
             byte,
         } => put_the_code_here(protocol, at, &file, node.as_ref(), byte.as_ref()),
+        Request::ShowOffered { block } => show_what_was_offered(protocol, block),
         Request::LookAtTheDisk => {
             look_again(workspace).map_err(wire_refusal)?;
             ask_for_a_reading(&protocol.definitions);
@@ -621,7 +623,7 @@ fn remove_every_block(protocol: &Protocol, document: &str) -> Result<Answer, Ref
     })
 }
 
-/// `MoveBlock`: the block moved with all that is under it, which is told of as in `remove_a_block`.
+/// `MoveBlock`: the block moved with its whole exchange, which is told of as in `remove_a_block`.
 fn move_a_block(
     protocol: &Protocol,
     document: &str,
@@ -634,8 +636,6 @@ fn move_a_block(
         to: match to {
             WireDirection::Up => Direction::Up,
             WireDirection::Down => Direction::Down,
-            WireDirection::Out => Direction::Out,
-            WireDirection::In => Direction::In,
         },
     };
     move_block(&protocol.documents, &request).map_err(documents_refusal)?;
@@ -646,24 +646,24 @@ fn move_a_block(
     })
 }
 
-/// `FoldBlock`: what is under the block folded away or shown, which is told of as in `remove_a_block`.
-fn fold_a_block(
+/// `CloseBlock`: the block closed to its header or open, which is told of as in `remove_a_block`.
+fn close_a_block(
     protocol: &Protocol,
     document: &str,
     block: u64,
-    folded: bool,
+    closed: bool,
 ) -> Result<Answer, Refused> {
-    let request = FoldBlockRequest {
+    let request = CloseBlockRequest {
         document: document_name(document)?,
         block: BlockNumber(block),
-        fold: if folded { Fold::Folded } else { Fold::Open },
+        shut: if closed { Shut::Closed } else { Shut::Open },
     };
-    fold_block(&protocol.documents, &request).map_err(documents_refusal)?;
+    close_block(&protocol.documents, &request).map_err(documents_refusal)?;
     pass_told_on(protocol);
-    Ok(Answer::BlockFolded {
+    Ok(Answer::BlockClosed {
         document: document.to_string(),
         block,
-        folded,
+        closed,
     })
 }
 
@@ -722,7 +722,7 @@ fn make_a_block_here(
     let request = MakeHereRequest {
         at: at.map(BlockNumber),
         what: match what {
-            WireToMake::ANote => ToMake::ANote,
+            WireToMake::AText => ToMake::AText,
             WireToMake::AQuestion => ToMake::AQuestion,
             WireToMake::ATask => ToMake::ATask,
         },
@@ -756,6 +756,19 @@ fn put_the_code_here(
         block: wire_block(protocol, added.block),
         at: added.at,
         was_there: added.was_there,
+    })
+}
+
+/// `ShowOffered`: what an agent offered, shown in the document `main`. It is told of as in `add_a_block`.
+fn show_what_was_offered(protocol: &Protocol, block: u64) -> Result<Answer, Refused> {
+    let shown = show_offered_here(&protocol.notes, BlockNumber(block)).map_err(notes_refusal)?;
+    pass_told_on(protocol);
+    Ok(Answer::OfferedShown {
+        first: shown.first.map(|place| WirePlaceShown {
+            block: place.block.0,
+            line: place.line,
+        }),
+        gone: shown.gone,
     })
 }
 
@@ -1256,6 +1269,7 @@ fn notes_refusal(refusal: NotesRefusal) -> Refused {
         NotesRefusal::AsksForNothing => "asks_for_nothing",
         NotesRefusal::AtWork { .. } => "at_work",
         NotesRefusal::DoneAlready => "done_already",
+        NotesRefusal::NothingOffered => "nothing_offered",
     };
     refusal_of(reason, refusal.text())
 }
@@ -1304,10 +1318,12 @@ fn documents_reason_of(refusal: &DocumentsRefusal) -> &'static str {
         DocumentsRefusal::NothingToRedo => "nothing_to_redo",
         DocumentsRefusal::NothingToGoBackTo { .. } => "nothing_to_go_back_to",
         DocumentsRefusal::NowhereToMove { .. } => "nowhere_to_move",
-        DocumentsRefusal::NothingUnderIt { .. } => "nothing_under_it",
+        DocumentsRefusal::HasNoRole { .. } => "has_no_role",
         DocumentsRefusal::NoWhy => "no_why",
         DocumentsRefusal::TooManyBlocks { .. } => "too_many_blocks",
         DocumentsRefusal::NoBlocksNamed => "no_blocks_named",
+        DocumentsRefusal::TooManyOffered { .. } => "too_many_offered",
+        DocumentsRefusal::OnlyThePerson => "only_the_person",
         DocumentsRefusal::PersonIsIn { .. } => "person_is_in",
         DocumentsRefusal::CursorNotKnown { .. } => "cursor_not_known",
         DocumentsRefusal::NotShownThere { .. } => "not_shown_there",
@@ -1396,7 +1412,7 @@ pub(super) fn wire_block(protocol: &Protocol, block: BlockNow) -> WireBlock {
         brought: block
             .brought
             .map(|brought| Box::new(wire_brought(protocol, &brought))),
-        role: block.role.map(|role| Box::new(wire_role(role, block.fold))),
+        role: block.role.map(|role| Box::new(wire_role(role, block.shut))),
     }
 }
 
@@ -1413,22 +1429,24 @@ fn wire_brought(protocol: &Protocol, brought: &Brought) -> WireBrought {
     }
 }
 
-fn wire_role(role: Role, fold: Fold) -> WireRole {
+fn wire_role(role: Role, shut: Shut) -> WireRole {
+    let of = role.kind.of();
     let (kind, asking) = match role.kind {
-        RoleKind::Note => ("note", None),
+        RoleKind::Text => ("text", None),
         RoleKind::Question(asking) => ("question", Some(asking)),
         RoleKind::Task(asking) => ("task", Some(asking)),
-        RoleKind::Answer => ("answer", None),
-        RoleKind::Code => ("code", None),
+        RoleKind::Answer { .. } => ("answer", None),
+        RoleKind::Code { .. } => ("code", None),
     };
     let changed = asking.as_ref().map_or(0, |it| it.changed);
+    let offered = asking.as_ref().map_or(0, |it| it.offered.len());
     let sent = asking.as_ref().and_then(|it| it.sent);
     let (state, place) = asking.map(|it| (it.state, it.place)).unzip();
     let (state, at, why) = state.map_or((None, None, None), wire_asking_state);
     WireRole {
         kind: kind.to_string(),
-        depth: role.depth,
-        folded: fold == Fold::Folded,
+        of: of.map(|number| number.0),
+        closed: shut == Shut::Closed,
         state,
         at,
         why,
@@ -1437,6 +1455,7 @@ fn wire_role(role: Role, fold: Fold) -> WireRole {
             lines: place.lines,
         }),
         changed,
+        offered,
         sent: sent.map(|sent| WireSent {
             bytes: sent.bytes,
             at: in_seconds(sent.at),

@@ -22,18 +22,14 @@ use super::stretch::TypedIn;
 /// How many blocks that a finding took out a document remembers.
 pub(super) const KEPT_GONE: usize = 64;
 
-/// Where a new block goes in a document: above every block, below every one, or right below one of them.
+/// Where a new block goes in a document: above every block, below every one, or below one of them or its exchange.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     Top,
     Bottom,
     /// Right below this block, which has to be shown.
     Below(BlockNumber),
-    /// The last one under this block, which has to be shown: below all that is under it. A block with a role that is made
-    /// there is one deeper than that.
-    LastUnder(BlockNumber),
-    /// Below this block, which has to be shown, and all that is under it. A block with a role that is made there is as deep
-    /// as that.
+    /// Below this block, which has to be shown, and below the whole exchange that it is in.
     Behind(BlockNumber),
 }
 
@@ -48,8 +44,8 @@ pub struct DocumentNow {
 }
 
 /// A document's blocks in order, top first, those that are away among them, each at its place in the list. Then the
-/// number its next block gets, and the groups of what
-/// was typed in it.
+/// number its next block gets, and the groups of what was typed in it, made, moved and taken out, which are the history
+/// of its steps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Document {
     /// How often the list of blocks was told of. Only `HeldDocuments` moves it on, as it puts an event in
@@ -240,11 +236,6 @@ impl Document {
 
     /// The number of each block that is shown, top first.
     pub fn order(&self) -> Vec<BlockNumber> {
-        self.in_sight().map(Block::number).collect()
-    }
-
-    /// The number of each block that is shown, top first, those that are folded away among them.
-    pub fn numbers_shown(&self) -> Vec<BlockNumber> {
         self.blocks().map(Block::number).collect()
     }
 
@@ -510,12 +501,12 @@ impl Document {
         let down_the_files = self.down_the_files_with(&block);
         let mut blocks = self.blocks.clone();
         blocks.insert(index, block);
-        Document {
-            blocks,
+        let placed = Document {
             down_the_files,
             next_number: self.next_number.next(),
             ..self.clone()
-        }
+        };
+        placed.with_order(blocks)
     }
 
     /// The order down the files with `new` in it: just after the lowest block that is above it in its

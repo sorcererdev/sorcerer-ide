@@ -34,11 +34,11 @@ fn take_out(core: &BlocksCore, index: usize) {
     remove_block(core.documents(), &notes_document(), BlockNumber(number)).unwrap();
 }
 
-/// Makes an empty note where there is no block, as `i` does on the page of the empty notes.
+/// Makes an empty text where there is no block, as `i` does on the page of the empty notes.
 fn begins_a_note(core: &BlocksCore) {
     let request = MakeHereRequest {
         at: None,
-        what: ToMake::ANote,
+        what: ToMake::AText,
     };
     make_here(&core.notes, &request).unwrap();
 }
@@ -63,7 +63,7 @@ fn the_first_note_makes_the_folder_that_git_ignores() {
 
     begins_a_note(&core);
 
-    assert_eq!(core.shows(), ["note 0 "]);
+    assert_eq!(core.shows(), ["text "]);
     assert_eq!(core.on_disk(".gitignore").as_deref(), Some("*\n"));
     assert_eq!(core.on_disk("blocks/1.md").as_deref(), Some(""));
     assert_eq!(unsaved_files(&core.tasks.core.workspace), Ok(vec![]));
@@ -94,9 +94,9 @@ fn old_notes_become_blocks_and_are_kept_beside_them() {
     core.opens();
 
     let shown = [
-        "note 0 one\n",
-        "question 0 which clock?\n",
-        "answer 1 The fixed one.\n",
+        "text one\n",
+        "question which clock?\n",
+        "answer/3 The fixed one.\n",
     ];
     assert_eq!(core.shows(), shown);
     assert_eq!(core.on_disk("notes.md"), None);
@@ -143,7 +143,7 @@ fn old_notes_that_are_there_still_become_blocks_above_the_others() {
 
     core.opens();
 
-    assert_eq!(core.shows(), ["note 0 one\n", "note 0 "]);
+    assert_eq!(core.shows(), ["text one\n", "text "]);
     let kept = core.on_disk("notes-before-blocks-2.md");
     assert_eq!(kept.as_deref(), Some("one\n"));
 }
@@ -160,7 +160,7 @@ fn files_of_a_conversion_that_was_cut_short_are_set_aside() {
 
     core.opens();
 
-    assert_eq!(core.shows(), ["note 0 one\n"]);
+    assert_eq!(core.shows(), ["text one\n"]);
     assert_eq!(core.on_disk("removed/1.md").as_deref(), Some("one\n"));
 }
 
@@ -199,7 +199,7 @@ fn a_block_that_an_undo_can_show_keeps_its_file() {
     core.opens();
     core.undoes().unwrap();
 
-    assert_eq!(core.shows(), ["note 0 one\n", "task 0 two\n"]);
+    assert_eq!(core.shows(), ["text one\n", "task two\n"]);
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn notes_whose_last_block_was_taken_out_stay_empty() {
     assert!(core.shows().is_empty());
 
     core.undoes().unwrap();
-    assert_eq!(core.shows(), ["note 0 one\n"]);
+    assert_eq!(core.shows(), ["text one\n"]);
 }
 
 /// As in a folder without Git: the text is kept, and the kind is not.
@@ -234,7 +234,7 @@ fn files_come_back_as_notes_where_no_list_was_kept() {
 
     core.opens();
 
-    assert_eq!(core.shows(), ["note 0 two\n", "note 0 ten\n"]);
+    assert_eq!(core.shows(), ["text two\n", "text ten\n"]);
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn the_next_core_has_the_blocks_that_were_kept() {
     next.starts();
     next.opens();
 
-    assert_eq!(next.shows(), ["note 0 one\n", "question 0 two\n"]);
+    assert_eq!(next.shows(), ["text one\n", "question two\n"]);
 }
 
 /// They took everything out. What is gone for good from the list does not come back as notes.
@@ -292,7 +292,7 @@ fn what_was_typed_in_a_block_before_it_was_taken_out_is_set_aside_too() {
 
     core.opens();
 
-    assert_eq!(core.shows(), ["note 0 three\n", "task 0 two\n"]);
+    assert_eq!(core.shows(), ["text three\n", "task two\n"]);
     let set_aside = core.on_disk("removed/1.md");
     assert_eq!(set_aside.as_deref(), Some("number one\n"));
 }

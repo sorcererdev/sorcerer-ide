@@ -2,7 +2,7 @@
 
 use crate::actions::action::Action;
 use crate::buffers::Buffer;
-use crate::context::Context;
+use crate::context::{Context, TextAtTheCursor};
 use crate::history_panel::HistoryPanel;
 use crate::keys::built_in::{HISTORY_PANEL, NO_PANEL, REVIEW_PANEL, TREE_PANEL};
 use crate::keys::lookup::{KeysWait, PendingKeys, Press, default_action, layers_that_hold};
@@ -205,9 +205,9 @@ impl KeyState {
         self.panel = panel;
     }
 
-    /// Has the context say whether the text that the cursor is in `is_kept` as it is.
-    pub(crate) fn set_what_the_cursor_is_in(&mut self, is_kept: bool) {
-        self.context = self.context.with_the_text(is_kept);
+    /// Has the context say what can be done with the text that the cursor is in.
+    pub(crate) fn set_what_the_cursor_is_in(&mut self, text: TextAtTheCursor) {
+        self.context = self.context.with_the_text(text);
     }
 
     /// Sets the mapping's context `name` to `value`. Where it cannot be set, the context stays as

@@ -7,22 +7,21 @@ use sorcerer_ide::documents::commands::lay_out_blocks::{
 };
 use sorcerer_ide::documents::queries::every_block::{BlockListed, ShownOrAway, every_block};
 use sorcerer_ide::documents::{
-    BlockNumber, DocumentEvent, DocumentName, DocumentsRefusal, Role, RoleKind,
+    Asking, AskingState, Begins, BlockNumber, DocumentEvent, DocumentName, DocumentsRefusal, Role,
+    RoleKind,
 };
 use support::document_core::{Core, file};
+use support::flat_core::{asking, in_short, role_of};
 use support::told;
 
 const FIRST: &str = "1.md";
 const SECOND: &str = "2.md";
 
-fn a_role(kind: RoleKind, depth: usize) -> Role {
-    Role { kind, depth }
-}
-
-fn laid(path: &str, kind: RoleKind, depth: usize) -> LaidOut {
+fn laid(called: u64, path: &str, role: Role) -> LaidOut {
     LaidOut {
+        called: BlockNumber(called),
         file: file(path),
-        role: a_role(kind, depth),
+        role,
     }
 }
 
@@ -49,25 +48,61 @@ fn a_document_shows_what_was_laid_out_and_nothing_else() {
     told(&core.documents);
 
     let blocks = vec![
-        laid(SECOND, RoleKind::Note, 0),
-        laid(FIRST, RoleKind::Answer, 1),
+        laid(1, SECOND, role_of("text")),
+        laid(2, FIRST, role_of("question")),
     ];
     lay_out(&core, blocks).unwrap();
 
     let shown = core.blocks();
     let as_laid: Vec<_> = shown
         .iter()
-        .map(|block| (block.number.0, block.file.as_str(), &*block.text))
+        .map(|block| (in_short(block), block.file.as_str(), &*block.text))
         .collect();
-    assert_eq!(as_laid, [(2, SECOND, ""), (3, FIRST, "one\n")]);
-    assert_eq!(shown[0].role, Some(a_role(RoleKind::Note, 0)));
-    assert_eq!(shown[1].role, Some(a_role(RoleKind::Answer, 1)));
+    let expected = [
+        ("2 text".to_string(), SECOND, ""),
+        ("3 question".to_string(), FIRST, "one\n"),
+    ];
+    assert_eq!(as_laid, expected);
     let told = told(&core.documents);
     let [DocumentEvent::BlocksChanged { order, blocks, .. }] = &told[..] else {
         panic!("expected one list, got {told:?}");
     };
     assert_eq!(order, &[BlockNumber(2), BlockNumber(3)]);
     assert_eq!(blocks, &shown);
+}
+
+/// The request calls them 1 and 2, and the document has had a block 1.
+#[test]
+fn an_answer_is_of_its_question_under_the_number_that_this_gets() {
+    let core = with_the_first();
+
+    let blocks = vec![
+        laid(1, SECOND, role_of("question+")),
+        laid(2, FIRST, role_of("answer/1")),
+    ];
+    lay_out(&core, blocks).unwrap();
+
+    let shown: Vec<String> = core.blocks().iter().map(in_short).collect();
+    assert_eq!(shown, ["2 question", "3 answer/2"]);
+}
+
+#[test]
+fn a_question_goes_on_from_another_under_the_number_that_this_gets() {
+    let core = with_the_first();
+    let goes_on_from = |number| Role {
+        kind: RoleKind::Question(Asking {
+            begins: Begins::From(BlockNumber(number)),
+            ..asking(AskingState::Open)
+        }),
+    };
+
+    let blocks = vec![
+        laid(1, SECOND, role_of("question+")),
+        laid(2, FIRST, goes_on_from(1)),
+    ];
+    lay_out(&core, blocks).unwrap();
+
+    assert_eq!(core.block(3).role, Some(goes_on_from(2)));
 }
 
 #[test]
@@ -77,7 +112,7 @@ fn nothing_from_before_a_layout_is_undone() {
     core.undo();
     core.take_out(1);
 
-    lay_out(&core, vec![laid(SECOND, RoleKind::Note, 0)]).unwrap();
+    lay_out(&core, vec![laid(1, SECOND, role_of("text"))]).unwrap();
 
     assert_eq!(core.try_to_undo(), Err(DocumentsRefusal::NothingToUndo));
     assert_eq!(core.try_to_redo(), Err(DocumentsRefusal::NothingToRedo));
@@ -90,8 +125,8 @@ fn a_file_that_cannot_be_read_refuses_all_of_it() {
     let before = core.blocks();
 
     let blocks = vec![
-        laid(SECOND, RoleKind::Note, 0),
-        laid("3.md", RoleKind::Note, 0),
+        laid(1, SECOND, role_of("text")),
+        laid(2, "3.md", role_of("text")),
     ];
 
     assert!(lay_out(&core, blocks).is_err());
@@ -114,7 +149,7 @@ fn a_block_that_is_away_is_listed_until_a_save_forgets_it() {
     let both = [of(1, FIRST, ShownOrAway::Away), second.clone()];
     assert_eq!(listed(&core), both);
 
-    lay_out(&core, vec![laid(FIRST, RoleKind::Note, 0)]).unwrap();
+    lay_out(&core, vec![laid(1, FIRST, role_of("text"))]).unwrap();
     assert_eq!(listed(&core).len(), 1);
 }
 

@@ -159,26 +159,42 @@ change of the list that moves the cursor to other text, takes a key or opens any
 [[rule]]
 id = "a-role-is-a-fact-on-the-block"
 text = """
-What a block is in a document for work with agents (`Role`: a note, a question, a task, an answer or code), its depth, and
-how far a question or a task is, are facts on the block. Code that reads one of them from a text or a file's name, writes one
-into a text, or keeps one in a second place is a finding. So is a command that asks for the name of the document where it
-means the role of a block. Nesting is the order of the list and the depth: a block that names the one it is under is a finding.
+What a block is in a document for work with agents (`Role`: a text, a question, a task, an answer or code), which question or task
+it is of, and how far a question or a task is, are facts on the block. Code that reads one of them from a text or a file's name,
+writes one into a text, or keeps one in a second place is a finding. So is a command that asks for the name of the document where it
+means the role of a block.
 `make_block` makes a block with a role as a step (`Step::Made`), which one undo takes back. `set_role` is no step: code of it
 that begins, closes or forgets a group of the history is a finding, and so is one by which an undo or a redo gives a block
 another role. It reaches a block that is away too, and tells nobody of that one. What was at work when the core ended is open
 in the next one (`after_a_restart`), as no program of an agent outlives its core."""
 
+
 [[rule]]
-id = "a-block-goes-with-what-is-under-it"
+id = "an-exchange-is-in-one-piece"
 text = """
-What is under a block with a role is the run of deeper blocks after it. `remove_block`, `move_block` and `fold_block` act on
-that whole run: code that takes out or moves a block and leaves what is under it under another one is a finding. So is a move
-that changes what any other block is under. A move is one step (`Step::Moved`), which holds what the block was under and
-behind which one: a step that holds a place in the list is a finding. Folding (`Fold`) is no step of the history and is kept in
-the store. What is folded away stays in the document: a save, a review or a store that leaves it out is a finding, and so is a
-list or a text for a window that has it. An undo, a redo, a move or a new block by a person that changes something which is
-folded away opens what is over it (`with_in_sight`), and an answer that comes opens nothing. In the view the depth is drawn
-(`inset_of`): a blank for it in a text, in what is copied or under the cursor is a finding."""
+The notes are flat: no block is under another. An answer, and code that a task changed, name their question or task (`of`), and
+nothing else relates two blocks: code that tells a relationship from the order of the list, or from where a cursor is, is a finding.
+An exchange is a question or a task, its answer and then the code of it, and is always in one piece, its away blocks too. Only
+`Heads::with_order` has a document get another order or other blocks: a command, a turn of the history or a reading of the store
+that does so past it is a finding. So is a move that takes a part of an exchange, or that moves any block but the two things that
+change places. A move is one step (`Step::Moved`), which holds what stood above (`Spot`): a step that holds a place in the list is a
+finding.
+`close_block` closes one block to its header (`Shut`). It is no step of the history and is kept in
+the store. A closed block stays in every list with its text: a save, a review, a store or a list for a window that leaves it or its
+text out is a finding. So is an answer that comes and closes or opens one. In the view it is an empty text with one row
+(`Shown::ItsHeaderAlone`): a key that changes, selects, copies or finds what it hides is a finding, and so is a depth or a blank
+drawn before a block. Only `old_depths.rs` reads depths, those of a store of before format 9."""
+
+[[rule]]
+id = "an-agent-of-the-editor-offers"
+text = """
+An agent that the editor started shows nothing in the code buffer and takes nothing out. For its session (`was_started_here`)
+`add_blocks` keeps the places (`offer_blocks`), each once and 20 at most, and says so, and `remove_blocks` is refused
+(`OnlyThePerson`): a way by which such a session changes a document is a finding. The places are on the question or the task once it
+has ended (`Asking::offered`). Only a request of a window shows them (`show_offered`), as one step of the person. A place whose file
+Git ignores, or whose rules cannot be told, is never offered. What is gone is counted and said. Code that shows an offer by
+itself, asks the person about one or waits for that is a finding."""
+
 
 [[rule]]
 id = "only-a-person-reviews"
@@ -226,49 +242,52 @@ page is about no code: code that gives it a place is a finding. Nothing but a re
 carries the block that
 asks for it (`say_its_block`, `Noted`). `write_answers` writes what became of each such task that is over, once and as no step
 of the history, and code that finds a task by what a block says of itself is a finding. So is a key that waits for the end of
-an agent. What is made on an exchange (`Begins::FromAbove`) goes on from the nearest question or task above it that is as deep,
-under the same block and done, in a copy of its conversation. A block that names another, a follow-up that waits for one at
+an agent. What is made on an exchange keeps the number of its question or task (`Begins::From`) and goes on from it, or where
+that is not done from what that one goes on from, in a copy of its conversation. Code that finds it by the order of the list, that
+shows it to a person or tells an agent of it, a follow-up that waits for one at
 work, and an earlier conversation that is changed are findings. Where the conversation is gone (`NotTakenUp`) the block is given
 again once, with no conversation (`give_anew`): code that can start a program for it a third time, or one after the person
 stopped it, is a finding. The feature has no state and one lock, which is taken before all others. The ticket of a question has
 only the tools that read, `blocks` and `add_blocks`, and the core refuses its session every other: a check that rests on the
 flags of the program alone is a finding, and so is a question that is sent as `give_task`, or what is given at no code. An older
 window reads the list of the tasks: one at no code has the empty file and the lines 0 and 0 there. One that asks with
-`open_notes` is refused."""
+`open_notes` or `open_note_blocks` is refused."""
+
 
 [[rule]]
 id = "what-was-sent-stays-as-it-is"
 text = """
 Nobody types in a question or a task that is at work or done, nor in an answer: `documents` refuses it (`may_be_typed_in`,
 `KeptAsItIs`), and an undo and a redo leave what was typed there before and turn the rest of its group (`what_can_be_turned_of`).
-Code under an answer can be changed. A way for a person or an agent to change such a text is a finding. Taking out a question or its
-answer takes out both, with all that is under them and the exchanges that go on from them (`goes_with`), and never a note that stands
-beside them, nor an exchange that was given before the one taken out had its answer. A follow-up that an agent is at work on stays
-then, and the clearing of the notes (`all_but_those_at_work`) leaves each exchange at work: only a person who names such a block takes
+Code of a task can be changed. A way for a person or an agent to change such a text is a finding. Taking out a question, a task or
+its answer takes out that exchange (`goes_with`) and no other block: not what goes on from it, and no text that stands
+beside it. The clearing of the notes (`all_but_those_at_work`) leaves each exchange at work: only a person who names such a block takes
 it out. One undo brings all back. The view decides from the role (`is_kept_as_it_is`), and from its own `enter` until the role comes
 (`was_sent_just_now`), and says why nothing is typed: a key there that does nothing and says nothing is a finding."""
 
+
 [[rule]]
-id = "what-a-task-changed-is-under-its-answer"
+id = "what-a-task-changed-is-code-of-it"
 text = """
 As `write_answers` writes the end of a task, it asks `review` once what its session changed (`changed_by`), keeps the number on
-the block (`Asking::changed`) and shows the code under the answer, or under the task where there is none (`show_code_under`): 20
-pieces at most, and the number has them all. An
+the block (`Asking::changed`) and shows the code, each piece closed and `of` the task, behind the answer, or behind the task where
+there is none (`show_code_of`): 20 pieces at most, and the number has them all. An
 end is given only once all events announced before it were followed (`note_the_ends`, `changes_were_followed`, `take_the_end`):
 code that writes one sooner, that waits for it or that asks again and again is a finding. `changes_were_followed` is called
-after the events of a turn went through `follow_changes` of `review`, and never before. `show_code_under` is no step of the
-history. It moves no block that the cursor of a window is in, folds nothing over a cursor or over a block that is not code, and
+after the events of a turn went through `follow_changes` of `review`, and never before. `show_code_of` is no step of the
+history. It moves and closes no block that the cursor of a window is in, and
 takes no shown block away: code that does one of these is a finding. So is code that moves a block which a person put into the
-notes: only code under an answer, or under a task that is not open, goes to a later one. Leaving the notes saves the notes
-(`save_notes`), those
-that are folded away too, and no source file with them. In the
+notes: only code that is `of` a task goes to a later one. Leaving the notes saves the notes
+(`save_notes`), closed ones too, and no source file with them. In the
 text a new file is accepted or rejected only where blocks show all of it, and a reject, which deletes it, asks first."""
+
 
 [[rule]]
 id = "an-agent-is-told-what-the-person-has"
 text = """
-Every agent that is started in the editor is given the notes and the code buffer as one text (`what_is_seen`), what is folded
-away and not saved too, also one that goes on from an answer: a way to start one without it is a finding. The text has 256 KiB
+Every agent that is started in the editor is given the notes and the code buffer as one text (`what_is_seen`), closed blocks
+and what is not saved too, also one that goes on from an answer: a way to start one without it is a finding. An answer says there
+which block it answers, and code which task changed it: a text that tells of any other relationship is a finding. The text has 256 KiB
 at most and says what it leaves out. Code whose file Git ignores, or whose rules cannot be told, is not in it: a path, a line
 or a text of such a file there is a finding. The text goes in by the program's input. Code that puts it into an argument, a
 message, a log or a file is a finding, and so is a tool that gives the notes to an agent. `put_code` puts code into the notes as

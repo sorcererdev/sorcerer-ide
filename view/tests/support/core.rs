@@ -12,6 +12,9 @@ use sorcerer_ide::definitions::main::Definitions;
 use sorcerer_ide::documents::commands::add_blocks::{
     AddBlocksRequest, AddedOrNot, BlockToAdd, add_blocks,
 };
+use sorcerer_ide::documents::commands::offer_blocks::{
+    OfferBlocksRequest, OfferedOrNot, offer_blocks,
+};
 use sorcerer_ide::documents::commands::remove_blocks::{
     RemoveBlocksRequest, RemovedOrNot, remove_blocks,
 };
@@ -172,6 +175,25 @@ impl TestCore {
             AddedOrNot::Added(block) | AddedOrNot::ShownAlready(block) => block.number,
             AddedOrNot::Refused(refusal) => panic!("{refusal:?}"),
         }
+    }
+
+    /// Has the same agent offer that node in place of showing it. Nobody is told.
+    pub fn agent_offers(&self, file: &str, first_line: &str, why: &str) {
+        let file = FilePath::new(file).unwrap();
+        let asked = BlockToAdd {
+            node: Some(held(&self.node_starting_with(&file, first_line))),
+            file,
+            why: Why::read(why).unwrap().0,
+        };
+        let request = OfferBlocksRequest {
+            agent: the_agent(),
+            blocks: vec![asked],
+        };
+        let answers = offer_blocks(&self.documents, &request).unwrap();
+        assert!(
+            matches!(answers[..], [OfferedOrNot::Offered(_)]),
+            "{answers:?}"
+        );
     }
 
     /// Has the same agent take `block` out of `main`, and tells of it.

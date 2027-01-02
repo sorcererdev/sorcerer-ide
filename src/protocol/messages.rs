@@ -96,10 +96,13 @@ pub enum Request {
     /// What a window asked from before the notes had blocks: the file that they were in then. It is refused in every case,
     /// with the reason `older_window`, as such a window would take a block for a line. Read as JSON: `{"ask":"open_notes"}`.
     OpenNotes,
-    /// Have the document `notes` show the person's notes, one block for each, and at least one. Those of an older core become
-    /// blocks first. The document is read or watched as any other then. Read as JSON: `{"ask":"open_note_blocks"}`.
+    /// What a window asked from when a block of the notes could be under another. It is refused in every case too, as
+    /// such a window reads a depth in each. Read as JSON: `{"ask":"open_note_blocks"}`.
     OpenNoteBlocks,
-    /// Make an empty note, question or task in the document `notes`, where the cursor is: in the block `at`, or in none. It
+    /// Have the document `notes` show the person's notes, one block for each. Those of an older core become
+    /// blocks first. The document is read or watched as any other then. Read as JSON: `{"ask":"open_flat_notes"}`.
+    OpenFlatNotes,
+    /// Make an empty text, question or task in the document `notes`, where the cursor is: in the block `at`, or in none. It
     /// is answered with `BlockAdded`, and its block was there before where an empty one became what is made. Read as JSON:
     /// `{"ask":"make_block_here","at":3,"what":"a_question"}`.
     MakeBlockHere {
@@ -127,20 +130,20 @@ pub enum Request {
     /// Take every block out of a document at once, which one `Undo` takes back. Read as JSON:
     /// `{"ask":"remove_all_blocks","document":"main"}`.
     RemoveAllBlocks { document: String },
-    /// Move a block one place, with all that is under it, which one `Undo` takes back. Where there is no place that way it is
+    /// Move a block one place, with the exchange that it is in, which one `Undo` takes back. At the end of the list it is
     /// refused as `nowhere_to_move`. Read as JSON: `{"ask":"move_block","document":"notes","block":3,"to":"up"}`.
     MoveBlock {
         document: String,
         block: u64,
         to: WireDirection,
     },
-    /// Fold away all that is under a block, or show it again. It is no step that an `Undo` takes back. Where nothing is under
-    /// it, it is refused as `nothing_under_it`. Read as JSON:
-    /// `{"ask":"fold_block","document":"notes","block":3,"folded":true}`.
-    FoldBlock {
+    /// Close a block to its header, or open it again. It is no step that an `Undo` takes back. A block of the
+    /// code buffer has no header to close to, and is refused as `has_no_role`. Read as JSON:
+    /// `{"ask":"close_block","document":"notes","block":3,"closed":true}`.
+    CloseBlock {
         document: String,
         block: u64,
-        folded: bool,
+        closed: bool,
     },
     /// Show the blocks again that a block took the place of, a whole file as `AddBlock` with no `node` makes one, and take
     /// that block out. Where there is none of them to show it is refused as `nothing_to_go_back_to`. Read as JSON:
@@ -291,6 +294,10 @@ pub enum Request {
     ///
     /// Only a window asks for this too.
     GiveBlock { block: u64 },
+    /// Show in the document `main` what the agent offered that worked on the block `block` of the notes, or whose answer that
+    /// block is. It is one step of `main`, which one `Undo` takes back. It is answered with `OfferedShown`, and refused as
+    /// `nothing_offered` where nothing was. Read as JSON: `{"ask":"show_offered","block":4}`.
+    ShowOffered { block: u64 },
     /// Have the agent of a task stop. What it changed stays. Read as JSON: `{"ask":"stop_task","task":2}`.
     StopTask { task: u64 },
     /// Take a task that is over out of the list. What its agent changed stays to review.
@@ -311,20 +318,18 @@ pub enum WireAsked {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WireToMake {
-    ANote,
+    AText,
     AQuestion,
     ATask,
 }
 
-/// Which way a block is moved: `up` and `down` among those under the same block, `out` of the block that it is under, and
-/// `in` under the one above it.
+/// Which way a block is moved: it changes places with the block, or the whole exchange, that is right above it or right
+/// below it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WireDirection {
     Up,
     Down,
-    Out,
-    In,
 }
 
 /// A node as a client writes or reads it: its position, and the digits of its version and hash.
@@ -597,20 +602,21 @@ pub struct WireBrought {
     pub why: String,
 }
 
-/// What a block is in a document for work with agents. A note is `{"kind":"note","depth":0}`, and a question below it that an
-/// agent could not answer is
-/// `{"kind":"question","depth":1,"state":"failed","at":1798571100,"why":"claude ended with no answer","place":{"file":"src/a.rs","lines":[35,37]}}`.
+/// What a block is in a document for work with agents. A text is `{"kind":"text"}`, the answer to block 2 is
+/// `{"kind":"answer","of":2}`, and a question that an agent could not answer is
+/// `{"kind":"question","state":"failed","at":1798571100,"why":"claude ended with no answer","place":{"file":"src/a.rs","lines":[35,37]}}`.
 ///
 /// The kind and the state are words, as the `state` of a block is, so a window reads a list that has one from a newer core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireRole {
-    /// `note`, `question`, `task`, `answer` or `code`.
+    /// `text`, `question`, `task`, `answer` or `code`.
     pub kind: String,
-    /// How deep the block is below others: 0 for one that is below none.
-    pub depth: usize,
-    /// Whether all that is under the block is folded away. The list has the block and none of those. Left out where it is not.
+    /// The question or the task that an answer is to, or whose agent changed this code. Left out for all else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<u64>,
+    /// Whether the block is closed to its header. The list has its text all the same. Left out where it is open.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub folded: bool,
+    pub closed: bool,
     /// `open`, `at_work`, `done` or `failed`, for a question and a task only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
@@ -624,15 +630,18 @@ pub struct WireRole {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<WirePlaceAsked>,
     /// How many definitions and files its agent had changed when it ended. Left out where that is none.
-    #[serde(default, skip_serializing_if = "is_none_changed")]
+    #[serde(default, skip_serializing_if = "is_none")]
     pub changed: usize,
+    /// How many places in the code its agent offered to show. Left out where that is none. `ShowOffered` shows them.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub offered: usize,
     /// How much its agent was told when it was last given. Left out where it never was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<WireSent>,
 }
 
-fn is_none_changed(changed: &usize) -> bool {
-    *changed == 0
+fn is_none(count: &usize) -> bool {
+    *count == 0
 }
 
 /// The bytes of all that an agent was told, and when, in whole seconds since the start of 1970, UTC:
@@ -649,6 +658,14 @@ pub struct WirePlaceAsked {
     pub file: String,
     /// The first and the last line, counted from 1.
     pub lines: (usize, usize),
+}
+
+/// Where a place is shown that was offered: `{"block":2,"line":35}`. The line is that of its file as it is now, from 1, and the
+/// block can begin above it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WirePlaceShown {
+    pub block: u64,
+    pub line: usize,
 }
 
 /// A document: its name and its blocks, top first.
@@ -1049,16 +1066,16 @@ pub enum Answer {
     AllBlocksRemoved {
         document: String,
     },
-    /// `MoveBlock` moved the block `block` of `document` with all that is under it.
+    /// `MoveBlock` moved the block `block` of `document`, and the exchange that it is in.
     BlockMoved {
         document: String,
         block: u64,
     },
-    /// What is under the block `block` of `document` is folded away now, or in sight, as `FoldBlock` asked for.
-    BlockFolded {
+    /// The block `block` of `document` is closed to its header now, or open, as `CloseBlock` asked for.
+    BlockClosed {
         document: String,
         block: u64,
-        folded: bool,
+        closed: bool,
     },
     /// `CursorIn` was noted.
     CursorNoted,
@@ -1173,6 +1190,12 @@ pub enum Answer {
     TaskForgotten,
     /// The document `notes` shows the person's notes now.
     NoteBlocksOpen,
+    /// What was offered is shown in the document `main`, as `ShowOffered` asked for. `first` says where the first
+    /// place is, new or not, and is `None` where none is left. `gone` is how many places are.
+    OfferedShown {
+        first: Option<WirePlaceShown>,
+        gone: usize,
+    },
     /// The versions of a definition, for `History` and `HistoryOfLine`.
     History(Box<WireHistory>),
     /// The lines of a version, with how many more there are than these.

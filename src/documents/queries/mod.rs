@@ -7,7 +7,6 @@ pub mod caught_up;
 pub mod definition_in_block;
 pub mod document_text;
 pub mod every_block;
-pub mod every_text;
 pub mod had_a_block;
 pub mod nodes_to_add;
 pub mod place_in_block;

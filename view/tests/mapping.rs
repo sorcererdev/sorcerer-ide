@@ -461,7 +461,7 @@ fn the_editor_has_eight_contexts_of_its_own() {
             ("list", "closed open".to_string()),
             ("panel", "closed review tree history".to_string()),
             ("buffer", "code notes".to_string()),
-            ("text", "to_change to_read".to_string()),
+            ("text", "to_change to_read closed".to_string()),
         ]
     );
 }

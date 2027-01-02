@@ -45,7 +45,7 @@ impl Tasks {
 
     /// The feature as a test uses it: on the given documents and agents, which are themselves in memory, so nothing
     /// touches the disk, the network or the real clock, and no program is started. Its agents get `nodes` and
-    /// `replace_node` for a change, and `nodes` alone for an answer.
+    /// `add_blocks` for an answer, and `replace_node` and `remove_blocks` too for a change.
     pub fn in_memory(
         documents: Arc<Documents>,
         agents: Arc<Agents>,
@@ -56,8 +56,8 @@ impl Tasks {
             documents,
             agents,
             tools: ToolsOfTasks {
-                all: names(&["nodes", "replace_node"]),
-                reading: names(&["nodes"]),
+                all: names(&["nodes", "replace_node", "add_blocks", "remove_blocks"]),
+                reading: names(&["nodes", "add_blocks"]),
             },
             shared: Arc::default(),
             // Each port's in-memory double.

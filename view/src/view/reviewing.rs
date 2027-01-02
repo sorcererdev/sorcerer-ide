@@ -17,6 +17,7 @@ use crate::keys::key_state::OpenPanel;
 use crate::review_panel::{Left, ReviewPanel, ToDecide};
 use crate::review_rows::joined_text;
 use crate::review_step::{Decision, PlaceInAFile, ReviewStep, place_of};
+use crate::selections::position::Position;
 use crate::to_review::SaidToReview;
 use crate::view::View;
 use crate::view::deciding_here::CHANGED_JUST_NOW;
@@ -186,6 +187,9 @@ impl View {
             (ReviewStep::CodeOfTask(task), Reply::Ok(Answer::ToReview { groups })) => {
                 self.go_to_the_code_of(task, groups);
             }
+            (ReviewStep::ShowOffered(_), Reply::Ok(Answer::OfferedShown { first, gone })) => {
+                self.go_to_what_was_offered(first.as_ref(), *gone);
+            }
             (
                 ReviewStep::DecideHere { decision, marks },
                 Reply::Ok(Answer::ToReview { groups }),
@@ -308,10 +312,15 @@ impl View {
     /// The core has added `block`, which shows `place`. The document is read again, as the reply does not say where the
     /// block is among the others, and the cursor then goes there.
     fn go_to_the_place_in(&mut self, place: &PlaceInAFile, block: &WireBlock) {
+        self.read_again_and_go_to(place.within(block));
+    }
+
+    /// Goes to `position`, in a block that the core may have added just now, once the document was read again.
+    pub(super) fn read_again_and_go_to(&mut self, position: Position) {
         self.close_the_panel();
         self.exchange.the_paused_row_has_moved_a_head();
-        let landing = Landing::at(place.within(block));
-        self.exchange.read_again_and_land(vec![landing]);
+        self.exchange
+            .read_again_and_land(vec![Landing::at(position)]);
     }
 
     // --- What is told meanwhile ---

@@ -51,14 +51,18 @@ pub enum DocumentsRefusal {
     NothingToGoBackTo { block: BlockNumber },
     /// There is no place for `block` that way: nothing is above the first one to change places with.
     NowhereToMove { block: BlockNumber, to: Direction },
-    /// No block is under `block`, so there is nothing to fold away.
-    NothingUnderIt { block: BlockNumber },
+    /// `block` is one of the code buffer, and only a block with a role can be closed to its header.
+    HasNoRole { block: BlockNumber },
     /// An agent gave no reason why the person should read a block.
     NoWhy,
     /// An agent named more than `most` blocks in one call.
     TooManyBlocks { most: usize },
     /// An agent named no block in its call.
     NoBlocksNamed,
+    /// An agent has offered `most` places already, and none more is kept.
+    TooManyOffered { most: usize },
+    /// An agent that was started in the editor is to take no block out.
+    OnlyThePerson,
     /// An agent is not to take `block` out: the cursor of a person is in it.
     PersonIsIn { block: BlockNumber },
     /// An agent is not to take `block` out: a window shows the document and has not told where its cursor is, which may be
@@ -116,15 +120,19 @@ impl DocumentsRefusal {
             DocumentsRefusal::NowhereToMove { to, .. } => match to {
                 Direction::Up => "it is the first one there.".to_string(),
                 Direction::Down => "it is the last one there.".to_string(),
-                Direction::Out => "it is under no other block.".to_string(),
-                Direction::In => "there is nothing above that it could go under.".to_string(),
             },
-            DocumentsRefusal::NothingUnderIt { .. } => "nothing is under it.".to_string(),
+            DocumentsRefusal::HasNoRole { .. } => "a block of the code is not closed.".to_string(),
             DocumentsRefusal::NoWhy => "it is not said why the person should read it.".to_string(),
             DocumentsRefusal::TooManyBlocks { most } => {
                 format!("one call names {most} blocks at most.")
             }
             DocumentsRefusal::NoBlocksNamed => "the call names no block.".to_string(),
+            DocumentsRefusal::TooManyOffered { most } => {
+                format!("{most} places are offered already, and that is the most.")
+            }
+            DocumentsRefusal::OnlyThePerson => {
+                "only the person takes blocks out of their buffer.".to_string()
+            }
             DocumentsRefusal::PersonIsIn { block } => {
                 format!("a person's cursor is in block {block}.")
             }

@@ -5,7 +5,6 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use sorcerer_ide::kernel::nesting::Nesting;
 use sorcerer_ide::kernel::sought::Sought;
 use sorcerer_ide::protocol::messages::WireBlock;
 
@@ -18,14 +17,16 @@ use crate::frame::{Row, Run};
 use crate::input::Colored;
 use crate::local_time::LocalTime;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
-use crate::role_header::{is_at_work, is_code, role_text};
+use crate::role_header::{is_at_work, is_closed, is_code, places_told_on, role_text};
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
 use crate::selections::position::Position;
 use crate::selections::row_of_text::RowOfText;
-use crate::selections::row_starts::{Room, inset_of};
+use crate::selections::row_starts::Room;
 use crate::selections::selection::Covered;
-use crate::selections::text::{BlockText, DocumentText, LineStarts, column_after, rows_of_a_block};
+use crate::selections::text::{
+    BlockText, DocumentText, LineStarts, Shown, column_after, rows_of_a_block,
+};
 use crate::selections::through_the_list::first_line_of;
 use crate::to_review::{Margin, MarksOfABlock};
 
@@ -33,8 +34,8 @@ use crate::to_review::{Margin, MarksOfABlock};
 /// shorter text costs little, and is never shown plain first.
 const COLORED_AT_ONCE_BELOW: usize = 16 * 1024;
 
-/// What ends the header of a block whose run is folded away.
-const FOLDED: &str = "  ▸";
+/// What ends the header of a block that is closed to it.
+const CLOSED: &str = "  ▸";
 
 /// How the texts that a layout is made anew for have come. It says whether a block goes on with the
 /// indentation it hides and its level: what a person types here never changes them, and any other text has its own.
@@ -80,9 +81,8 @@ impl DocumentLayout {
         let (sought, columns, time) = (previous.sought, previous.columns, previous.time);
         let mut previous: Vec<Option<BlockLayout>> =
             previous.blocks.into_iter().map(Some).collect();
-        let nesting = nesting_of(blocks);
-        let each = blocks.iter().zip(still_in_force).enumerate();
-        let laid_out = each.map(|(index, (block, still))| {
+        let each = blocks.iter().zip(still_in_force);
+        let laid_out = each.map(|(block, still)| {
             let first_line = first_line_of(block, blocks);
             let layout = match take_the_layout_of(&mut previous, block) {
                 Some(old) if old.still_fits(block, first_line) => old,
@@ -90,9 +90,8 @@ impl DocumentLayout {
                     .with_the_matches_of(sought.as_ref(), block),
             };
             layout
-                .at_depth(nesting.depth(index))
                 .in_columns(columns, block)
-                .with_the_header_of(block, time)
+                .with_the_header_of(block, blocks, time)
         });
         DocumentLayout {
             blocks: laid_out.collect(),
@@ -235,21 +234,8 @@ impl DocumentLayout {
 
     /// The text of `blocks`, the copy this layout was made from, for a motion to move in.
     pub fn text<'a>(&'a self, blocks: &'a [WireBlock]) -> DocumentText<'a> {
-        DocumentText::of(
-            blocks
-                .iter()
-                .zip(&self.blocks)
-                .map(|(block, layout)| BlockText {
-                    number: block.number,
-                    text: &block.text,
-                    line_starts: &layout.line_starts,
-                    hidden: &layout.hidden,
-                    level: layout.level,
-                    first_line_in_file: block.lines.0,
-                    matches: &layout.matches,
-                    marks: layout.marks_of(block, blocks),
-                }),
-        )
+        let each = blocks.iter().zip(&self.blocks);
+        DocumentText::of(each.map(|(block, layout)| layout.text_of(block, blocks)))
     }
 
     /// The colors that the first of the blocks is owed that were not asked for yet. Asked again, it gives
@@ -269,12 +255,6 @@ impl DocumentLayout {
             layout.colors.take_the_answer(colored.spans);
         }
     }
-}
-
-/// How deep each of `blocks` is below others. One with no role is under none.
-pub(crate) fn nesting_of(blocks: &[WireBlock]) -> Nesting {
-    let depth = |block: &WireBlock| block.role.as_ref().map_or(0, |role| role.depth);
-    Nesting::of(blocks.iter().map(depth))
 }
 
 /// The layout among `previous` of the block that `block` is, taken out of it.
@@ -311,8 +291,7 @@ struct OnTheBlock<'a> {
 struct BlockLayout {
     from: LaidOutFrom,
     header: String,
-    /// How many blocks it is under, one below the other.
-    depth: usize,
+    shown: Shown,
     /// None for a block that this window never had a text of. An empty text has one line.
     line_starts: LineStarts,
     /// What is not drawn of each line.
@@ -345,7 +324,7 @@ impl BlockLayout {
             return BlockLayout {
                 from: LaidOutFrom::of(block),
                 header: String::new(),
-                depth: 0,
+                shown: Shown::default(),
                 line_starts: LineStarts::default(),
                 level: level_before.unwrap_or_else(|| Level::of("", &hidden, &block.file)),
                 hidden,
@@ -360,7 +339,7 @@ impl BlockLayout {
         BlockLayout {
             from: LaidOutFrom::of(block),
             header: String::new(),
-            depth: 0,
+            shown: Shown::default(),
             line_starts: LineStarts::of(&block.text),
             level: still
                 .level
@@ -391,9 +370,19 @@ impl BlockLayout {
     }
 
     /// This under the header of `block`, whose text this still lays out.
-    fn with_the_header_of(self, block: &WireBlock, time: LocalTime) -> BlockLayout {
+    fn with_the_header_of(
+        self,
+        block: &WireBlock,
+        blocks: &[WireBlock],
+        time: LocalTime,
+    ) -> BlockLayout {
         BlockLayout {
-            header: header_text(block, time),
+            header: header_text(block, blocks, time),
+            shown: if is_closed(block) {
+                Shown::ItsHeaderAlone
+            } else {
+                Shown::ItsText
+            },
             ..self
         }
     }
@@ -401,10 +390,9 @@ impl BlockLayout {
     /// This with the lines of `block`, whose text it lays out, broken into rows for a window of so many `columns`, or
     /// each on one row while no width is known.
     fn in_columns(self, columns: Option<usize>, block: &WireBlock) -> BlockLayout {
-        let of_the_window = columns.map_or(Room::default(), |columns| {
+        let room = columns.map_or(Room::default(), |columns| {
             Room::in_a_window(columns, &block.file)
         });
-        let room = of_the_window.further_in_by(inset_of(self.depth, columns));
         if self.line_starts.rows().room() == room {
             return self;
         }
@@ -412,12 +400,6 @@ impl BlockLayout {
             line_starts: self.line_starts.wrapped(&block.text, &self.hidden, room),
             ..self
         }
-    }
-
-    /// This as the layout of a block that is so deep below others. Its lines are to be broken for that by
-    /// [`BlockLayout::in_columns`].
-    fn at_depth(self, depth: usize) -> BlockLayout {
-        BlockLayout { depth, ..self }
     }
 
     /// This with the matches of `sought` in `block`, whose text it lays out, or with none where nothing is sought.
@@ -460,7 +442,25 @@ impl BlockLayout {
     }
 
     fn row_count(&self) -> usize {
-        rows_of_a_block(self.line_starts.rows().count())
+        rows_of_a_block(self.shown, self.line_starts.rows().count())
+    }
+
+    /// The text of `block`, one of `blocks`, which this lays out.
+    fn text_of<'a>(&'a self, block: &'a WireBlock, blocks: &[WireBlock]) -> BlockText<'a> {
+        match self.shown {
+            Shown::ItsHeaderAlone => BlockText::closed(block.number, self.level, block.lines.0),
+            Shown::ItsText => BlockText {
+                number: block.number,
+                shown: Shown::ItsText,
+                text: &block.text,
+                line_starts: &self.line_starts,
+                hidden: &self.hidden,
+                level: self.level,
+                first_line_in_file: block.lines.0,
+                matches: &self.matches,
+                marks: self.marks_of(block, blocks),
+            },
+        }
     }
 
     /// What is to review in `block`, whose text this lays out and which is one of `blocks`.
@@ -474,9 +474,12 @@ impl BlockLayout {
         let Some(index) = row.checked_sub(1) else {
             return self.header_row(block, on_it.columns, on_it.cursor.is_some());
         };
-        let row = self
-            .line_starts
-            .row(block.number, &block.text, index, &self.hidden);
+        let row = match self.shown {
+            Shown::ItsHeaderAlone => None,
+            Shown::ItsText => self
+                .line_starts
+                .row(block.number, &block.text, index, &self.hidden),
+        };
         let Some(row) = row else {
             return Row::Gap;
         };
@@ -507,14 +510,13 @@ impl BlockLayout {
 
     /// The header of `block`, which this lays out, in a window of so many `columns`.
     fn header_row(&self, block: &WireBlock, columns: Option<usize>, has_the_cursor: bool) -> Row {
-        let inset = " ".repeat(inset_of(self.depth, columns));
-        let text = format!("{inset}{}", self.header);
+        let text = self.header.clone();
         let brought = block.brought.as_deref();
         let has_a_star = block.role.as_deref().is_some_and(is_at_work);
         Row::Header {
             brought: brought.and_then(|brought| brought_beside(&text, brought, columns)),
             text,
-            star: has_a_star.then_some(inset.len()),
+            star: has_a_star.then_some(0),
             has_the_cursor,
         }
     }
@@ -629,9 +631,9 @@ fn fit(spans: &[Span], text: &str) -> bool {
 
 /// `src/platform/adapters/fixed_clock.rs  lines 1-38`, then `  unsaved` when it is, and why the text is not
 /// that of the file, such as `  lost` or `  unreadable: <reason>`, when it is not. After that comes its label. A block with a
-/// role has that in place of its file and lines (see `role_text`, and `code_text` for code), and one that is folded ends
+/// role has that in place of its file and lines (see `role_text`, and `code_text` for code), and one that is closed ends
 /// with `  ▸`.
-fn header_text(block: &WireBlock, time: LocalTime) -> String {
+fn header_text(block: &WireBlock, blocks: &[WireBlock], time: LocalTime) -> String {
     let unsaved = if block.unsaved { "  unsaved" } else { "" };
     let shows_its_label = block.role.as_ref().is_some_and(|role| is_code(role));
     let out_of_date = why_out_of_date(block).map_or_else(String::new, |why| {
@@ -644,12 +646,11 @@ fn header_text(block: &WireBlock, time: LocalTime) -> String {
     });
     let what = match &block.role {
         Some(role) if is_code(role) => code_text(block),
-        Some(role) => role_text(role, time),
+        Some(role) => role_text(role, places_told_on(block, blocks), time),
         None => format!("{}  lines {}-{}", block.file, block.lines.0, block.lines.1),
     };
-    let is_folded = block.role.as_ref().is_some_and(|role| role.folded);
-    let folded = if is_folded { FOLDED } else { "" };
-    format!("{what}{unsaved}{out_of_date}{folded}")
+    let closed = if is_closed(block) { CLOSED } else { "" };
+    format!("{what}{unsaved}{out_of_date}{closed}")
 }
 
 /// What code among the notes is: `code  src/clock.rs  fn now(&self) -> SystemTime {`, and `code  src/clock.rs` for a whole
@@ -683,13 +684,11 @@ fn margin_on(row: &RowOfText, margin: Margin) -> Margin {
 }
 
 /// The runs of `row`, cut where the color changes, with tabs as spaces. First come the blanks it hangs by, if any,
-/// and those before them where its block is under another. Neither are text.
+/// which are no text.
 fn runs_of(row: &RowOfText, text: &str, spans: &[Span]) -> Vec<Run> {
-    // The stops of a tab are those of the text, wherever the block is drawn.
     let mut column = row.hang();
-    let blanks = row.inset() + column;
-    let blanks = (blanks > 0).then(|| Run {
-        text: " ".repeat(blanks),
+    let blanks = (column > 0).then(|| Run {
+        text: " ".repeat(column),
         color: Color::Plain,
     });
     let pieces = pieces_of(row.bytes(), spans).into_iter();

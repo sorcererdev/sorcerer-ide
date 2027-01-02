@@ -3,17 +3,14 @@
 mod support;
 
 use sorcerer_ide::documents::commands::add_block::Added;
-use sorcerer_ide::documents::commands::fold_block::{FoldBlockRequest, fold_block};
+use sorcerer_ide::documents::commands::close_block::{CloseBlockRequest, close_block};
 use sorcerer_ide::documents::commands::redo::redo;
 use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::main::TestStore;
-use sorcerer_ide::documents::queries::every_block::every_block;
-use sorcerer_ide::documents::{
-    BlockNumber, ByteInFile, DocumentEvent, DocumentsRefusal, Fold, Role, RoleKind, ShownOrAway,
-};
+use sorcerer_ide::documents::{BlockNumber, ByteInFile, DocumentEvent, DocumentsRefusal, Shut};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::notes::NotesRefusal;
-use sorcerer_ide::notes::ToMake::{ANote, AQuestion, ATask};
+use sorcerer_ide::notes::ToMake::{AQuestion, ATask, AText};
 use sorcerer_ide::notes::commands::give_block::give_block;
 use sorcerer_ide::notes::commands::make_here::{MakeHereRequest, make_here};
 use sorcerer_ide::notes::commands::put_code::{PutCodeRequest, put_code};
@@ -21,6 +18,7 @@ use sorcerer_ide::notes::commands::write_answers::write_answers;
 use sorcerer_ide::workspace::{Author, Refusal};
 use support::blocks_core::{BlocksCore, notes_document};
 use support::document_core::{FN_AT, FN_NOW, IMPL_CLOCK, file};
+use support::flat_core::in_short;
 use support::task_core::answers;
 use support::{A_PATH, VERSION_A, held, told};
 
@@ -67,40 +65,9 @@ fn ends(core: &BlocksCore, words: Option<&str>) {
     write_answers(&core.notes);
 }
 
-/// Every block there is, folded away or not, as its number, its depth and what it is.
+/// Each block as its number and what it is, such as `3 code`.
 fn all(core: &BlocksCore) -> Vec<String> {
-    let every = every_block(core.documents(), &notes_document()).unwrap();
-    let shown = every.iter().filter(|block| block.is == ShownOrAway::Shown);
-    shown
-        .map(|block| {
-            let role = block.role.as_ref().unwrap();
-            format!("{} {} {}", block.number, role.depth, kind_of(role))
-        })
-        .collect()
-}
-
-fn kind_of(role: &Role) -> &'static str {
-    match role.kind {
-        RoleKind::Note => "note",
-        RoleKind::Question(_) => "question",
-        RoleKind::Task(_) => "task",
-        RoleKind::Answer => "answer",
-        RoleKind::Code => "code",
-    }
-}
-
-fn in_sight(core: &BlocksCore) -> Vec<u64> {
-    let blocks = core.blocks();
-    blocks.iter().map(|block| block.number.0).collect()
-}
-
-fn folds(core: &BlocksCore, block: u64) {
-    let request = FoldBlockRequest {
-        document: notes_document(),
-        block: BlockNumber(block),
-        fold: Fold::Folded,
-    };
-    fold_block(core.documents(), &request).unwrap();
+    core.blocks().iter().map(in_short).collect()
 }
 
 /// The blocks that the lists told of since have in full, each list by itself.
@@ -118,75 +85,51 @@ fn lists_told(core: &BlocksCore) -> Vec<Vec<u64>> {
 // --- Where it goes ---
 
 #[test]
-fn on_a_note_it_goes_below_all_that_is_under_it_and_one_deeper() {
+fn on_a_text_it_goes_right_below() {
     let core = opened("one\n- [ ] do it\n");
 
     let added = puts(&core, Some(1), FN_NOW);
-    assert_eq!(all(&core), ["1 0 note", "3 1 code", "2 0 task"]);
+    assert_eq!(all(&core), ["1 text", "3 code", "2 task"]);
     assert!(!added.was_there);
     assert!(added.block.text.trim_start().starts_with(FN_NOW));
 
     puts(&core, Some(1), FN_AT);
-    assert_eq!(all(&core), ["1 0 note", "3 1 code", "4 1 code", "2 0 task"]);
+    assert_eq!(all(&core), ["1 text", "4 code", "3 code", "2 task"]);
 }
 
 #[test]
-fn on_code_it_goes_below_that_and_all_under_it_as_deep() {
+fn on_code_it_goes_right_below_that() {
     let core = opened("one\n- [ ] do it\n");
     puts(&core, Some(1), FN_NOW);
     asks(&core, 3);
 
     puts(&core, Some(3), FN_AT);
 
-    let shown = [
-        "1 0 note",
-        "3 1 code",
-        "4 2 question",
-        "5 1 code",
-        "2 0 task",
-    ];
+    let shown = ["1 text", "3 code", "5 code", "4 question", "2 task"];
     assert_eq!(all(&core), shown);
 }
 
 #[test]
-fn on_what_is_not_sent_it_goes_under_it() {
-    for (old, kind) in [
-        ("- [?] why?\nlast\n", "question"),
-        ("- [ ] do it\nlast\n", "task"),
-    ] {
-        let core = opened(old);
+fn on_what_has_no_answer_it_goes_right_below_and_is_of_nothing() {
+    let not_sent = |_: &BlocksCore| ();
+    let at_work = |core: &BlocksCore| gives(core, 1);
+    let failed = |core: &BlocksCore| {
+        gives(core, 1);
+        ends(core, None);
+    };
+    let states: [&dyn Fn(&BlocksCore); 3] = [&not_sent, &at_work, &failed];
+    for becomes in states {
+        for (old, asked) in [
+            ("- [?] why?\nlast\n", "1 question"),
+            ("- [ ] do it\nlast\n", "1 task"),
+        ] {
+            let core = opened(old);
+            becomes(&core);
 
-        puts(&core, Some(1), FN_NOW);
+            puts(&core, Some(1), FN_NOW);
 
-        let asked = format!("1 0 {kind}");
-        assert_eq!(all(&core), [asked.as_str(), "3 1 code", "2 0 note"]);
-    }
-}
-
-#[test]
-fn on_what_failed_it_goes_under_it() {
-    let core = opened("- [?] why?\nlast\n");
-    gives(&core, 1);
-    ends(&core, None);
-
-    puts(&core, Some(1), FN_NOW);
-
-    assert_eq!(all(&core), ["1 0 question", "3 1 code", "2 0 note"]);
-}
-
-#[test]
-fn on_what_is_at_work_it_goes_below_it_as_deep() {
-    for (old, kind) in [
-        ("- [?] why?\nlast\n", "question"),
-        ("- [ ] do it\nlast\n", "task"),
-    ] {
-        let core = opened(old);
-        gives(&core, 1);
-
-        puts(&core, Some(1), FN_NOW);
-
-        let asked = format!("1 0 {kind}");
-        assert_eq!(all(&core), [asked.as_str(), "3 0 code", "2 0 note"]);
+            assert_eq!(all(&core), [asked, "3 code", "2 text"]);
+        }
     }
 }
 
@@ -199,23 +142,9 @@ fn on_what_is_done_or_its_answer_it_goes_below_the_exchange() {
 
         puts(&core, Some(at), FN_NOW);
 
-        let shown = ["1 0 question", "3 1 answer", "4 0 code", "2 0 note"];
+        let shown = ["1 question", "3 answer/1", "4 code", "2 text"];
         assert_eq!(all(&core), shown);
     }
-}
-
-#[test]
-fn on_an_exchange_under_a_note_it_is_as_deep_as_the_question() {
-    let core = opened("one\nlast\n");
-    let asked = asks(&core, 1);
-    core.types(asked, "why?");
-    gives(&core, asked);
-    ends(&core, Some("It is so."));
-    assert_eq!(all(&core), ["1 0 note", "2 1 question", "3 2 answer"]);
-
-    puts(&core, Some(3), FN_NOW);
-
-    assert_eq!(all(&core)[3], "4 1 code");
 }
 
 #[test]
@@ -225,7 +154,7 @@ fn with_the_cursor_in_no_block_it_goes_to_the_end() {
 
         puts(&core, at, FN_NOW);
 
-        assert_eq!(all(&core), ["1 0 note", "2 0 task", "3 0 code"]);
+        assert_eq!(all(&core), ["1 text", "2 task", "3 code"]);
     }
 }
 
@@ -239,7 +168,7 @@ fn a_whole_file_goes_in_too() {
     };
     let added = put_code(&core.notes, &request).unwrap();
 
-    assert_eq!(all(&core), ["1 0 note", "2 1 code"]);
+    assert_eq!(all(&core), ["1 text", "2 code"]);
     assert_eq!(added.block.text, VERSION_A);
 }
 
@@ -266,11 +195,11 @@ fn one_undo_takes_the_code_out_and_a_redo_brings_it_back() {
     puts(&core, Some(1), FN_NOW);
 
     core.undoes().unwrap();
-    assert_eq!(all(&core), ["1 0 note"]);
+    assert_eq!(all(&core), ["1 text"]);
     assert!(core.undoes().is_err(), "it was one step");
 
     redo(core.documents(), &notes_document(), Author::Person).unwrap();
-    assert_eq!(all(&core), ["1 0 note", "2 1 code"]);
+    assert_eq!(all(&core), ["1 text", "2 code"]);
     assert_eq!(core.tasks.core.text(A_PATH), VERSION_A);
 }
 
@@ -294,7 +223,7 @@ fn what_is_there_already_is_given_and_nothing_is_added() {
 
     assert!(added.was_there);
     assert_eq!(added.block.number.0, 3);
-    assert_eq!(all(&core), ["1 0 note", "3 1 code", "2 0 task"]);
+    assert_eq!(all(&core), ["1 text", "3 code", "2 task"]);
     assert!(lists_told(&core).is_empty());
 }
 
@@ -319,35 +248,25 @@ fn a_place_in_what_is_there_is_given() {
     assert!(added.block.text[added.at..].starts_with("self.time\n"));
 }
 
-/// The fold over it opens, also where another is folded around that.
+/// The person is to see what they asked for.
 #[test]
-fn code_that_was_folded_away_comes_in_sight() {
+fn code_that_was_closed_opens() {
     let core = opened("one\n");
-    let asked = asks(&core, 1);
-    puts(&core, Some(asked), FN_NOW);
-    folds(&core, asked);
-    folds(&core, 1);
-    assert_eq!(in_sight(&core), [1]);
+    puts(&core, Some(1), FN_NOW);
+    let request = CloseBlockRequest {
+        document: notes_document(),
+        block: BlockNumber(2),
+        shut: Shut::Closed,
+    };
+    close_block(core.documents(), &request).unwrap();
+    assert_eq!(all(&core), ["1 text", "2 code -"]);
     told(core.documents());
 
     let added = puts(&core, Some(1), FN_NOW);
 
-    assert_eq!(added.block.number.0, 3);
-    assert_eq!(in_sight(&core), [1, 2, 3]);
-    let mut in_full = lists_told(&core).concat();
-    in_full.sort_unstable();
-    assert_eq!(in_full, [1, 2, 3]);
-}
-
-#[test]
-fn new_code_under_what_is_folded_opens_it() {
-    let core = opened("one\n");
-    puts(&core, Some(1), FN_NOW);
-    folds(&core, 1);
-
-    puts(&core, Some(1), FN_AT);
-
-    assert_eq!(in_sight(&core), [1, 2, 3]);
+    assert_eq!(added.block.number.0, 2);
+    assert_eq!(all(&core), ["1 text", "2 code"]);
+    assert_eq!(lists_told(&core), [[2]]);
 }
 
 #[test]
@@ -362,7 +281,7 @@ fn a_part_that_is_shown_is_in_the_way() {
         refused.text(),
         "a part of it is in the notes already: `fn now(&self) -> SystemTime {`"
     );
-    assert_eq!(all(&core), ["1 0 note", "2 1 code"]);
+    assert_eq!(all(&core), ["1 text", "2 code"]);
     assert!(lists_told(&core).is_empty());
 }
 
@@ -381,19 +300,19 @@ fn a_node_that_changed_is_refused() {
         NotesRefusal::Documents(DocumentsRefusal::Workspace(Refusal::NodeChanged { .. }))
     );
     assert!(is_right, "{refused:?}");
-    assert_eq!(all(&core), ["1 0 note"]);
+    assert_eq!(all(&core), ["1 text"]);
 }
 
 // --- Asked about, and after a restart ---
 
 #[test]
-fn a_question_on_the_code_goes_under_it() {
-    let core = opened("one\n");
+fn a_question_on_the_code_goes_below_it() {
+    let core = opened("one\n- [ ] do it\n");
     puts(&core, Some(1), FN_NOW);
 
-    asks(&core, 2);
+    asks(&core, 3);
 
-    assert_eq!(all(&core), ["1 0 note", "2 1 code", "3 2 question"]);
+    assert_eq!(all(&core), ["1 text", "3 code", "4 question", "2 task"]);
 }
 
 /// A line is typed above the code between the two, and nothing is saved.
@@ -408,9 +327,9 @@ fn an_agent_is_told_which_code_is_meant_and_where_it_is_now() {
     gives(&core, asked);
 
     let told = told_to_the_first(&core);
-    let code = "  code, src/platform/adapters/fixed_clock.rs, lines 36 to 38:\n  fn now";
+    let code = "\ncode, src/platform/adapters/fixed_clock.rs, lines 36 to 38:\nfn now";
     assert!(told.contains(code), "{told}");
-    let question = "    question, which is the one that you are asked:\n    who calls this?\n";
+    let question = "\nquestion, which is the one that you are asked:\nwho calls this?\n";
     assert!(told.contains(question), "{told}");
 }
 
@@ -449,18 +368,18 @@ fn notes_with_only_code_come_back_after_a_restart() {
     next.starts();
     next.opens();
 
-    assert_eq!(all(&next), ["1 0 code"]);
+    assert_eq!(all(&next), ["1 code"]);
     assert!(next.shows()[0].contains(FN_NOW));
     assert_eq!(next.on_disk("blocks/1.md"), None);
 }
 
 /// An empty note is for what is written there, and code is not.
 #[test]
-fn an_empty_note_stays_above_the_code() {
+fn an_empty_text_stays_above_the_code() {
     let core = opened("one\n");
     let request = MakeHereRequest {
         at: None,
-        what: ANote,
+        what: AText,
     };
     let empty = make_here(&core.notes, &request).unwrap().block.number.0;
 
@@ -471,5 +390,5 @@ fn an_empty_note_stays_above_the_code() {
     };
     make_here(&core.notes, &task).unwrap();
 
-    assert_eq!(all(&core), ["1 0 note", "2 0 task", "3 1 code"]);
+    assert_eq!(all(&core), ["1 text", "2 task", "3 code"]);
 }

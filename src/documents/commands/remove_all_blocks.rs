@@ -14,7 +14,7 @@ use crate::documents::main::Documents;
 /// next `undo` shows them again, each at its place. It is one change of the list as well, so one `BlocksChanged` with
 /// the order that is left is put in line, and the caller calls `tell` next.
 ///
-/// A question or a task that an agent is at work on stays, with what it is under and all that is under it.
+/// A question or a task that an agent is at work on stays, with its whole exchange.
 ///
 /// Where no block is shown nothing is done: there is no group, and nothing is told.
 pub fn remove_all_blocks(

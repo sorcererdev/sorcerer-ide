@@ -10,7 +10,7 @@ use sorcerer_ide::documents::commands::undo::undo;
 use sorcerer_ide::documents::main::{Documents, TestStore};
 use sorcerer_ide::documents::queries::document_text::document_text;
 use sorcerer_ide::documents::{
-    BlockNow, BlockNumber, BlockTextEdit, DocumentName, DocumentsRefusal, InGroup, RoleKind,
+    BlockNow, BlockNumber, BlockTextEdit, DocumentName, DocumentsRefusal, InGroup,
 };
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::notes::NotesRefusal;
@@ -23,6 +23,7 @@ use sorcerer_ide::workspace::Author;
 use sorcerer_ide::workspace::main::Workspace;
 
 use super::document_core::Core;
+use super::flat_core::in_a_word;
 use super::review_over::review_over;
 use super::task_core::TaskCore;
 
@@ -149,7 +150,7 @@ impl BlocksCore {
             .blocks
     }
 
-    /// Each block as its kind, its depth and its text, such as `question 0 which clock?`.
+    /// Each block as what it is and its text, such as `question which clock?`, and `answer/2 The fixed one.` for that of block 2.
     pub fn shows(&self) -> Vec<String> {
         self.blocks().iter().map(in_short).collect()
     }
@@ -165,15 +166,6 @@ pub fn notes_document() -> DocumentName {
 }
 
 fn in_short(block: &BlockNow) -> String {
-    let Some(role) = &block.role else {
-        return format!("no role {}", block.text);
-    };
-    let kind = match role.kind {
-        RoleKind::Note => "note",
-        RoleKind::Question(_) => "question",
-        RoleKind::Task(_) => "task",
-        RoleKind::Answer => "answer",
-        RoleKind::Code => "code",
-    };
-    format!("{kind} {} {}", role.depth, block.text)
+    let word = block.role.as_ref().map(in_a_word);
+    format!("{} {}", word.as_deref().unwrap_or("no role"), block.text)
 }

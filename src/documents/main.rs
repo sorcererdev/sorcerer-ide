@@ -14,6 +14,7 @@ use std::sync::Arc;
 use crate::documents::internals::adapters::in_memory_document_store::InMemoryDocumentStore;
 use crate::documents::internals::adapters::json_document_store::JsonDocumentStore;
 use crate::documents::internals::domain::held_documents::HeldDocuments;
+use crate::documents::internals::domain::offers::Offers;
 use crate::documents::internals::domain::store_lock::StoreLock;
 use crate::documents::internals::ports::document_store::DocumentStore;
 use crate::workspace::main::Workspace;
@@ -28,6 +29,8 @@ pub struct Documents {
     pub(super) workspace: Arc<Workspace>,
     /// Every document opened, by name, and what waits to be told of them.
     pub(super) held: HeldDocuments,
+    /// What agents offer to show, until it is on the block that asked. It is in no document.
+    pub(super) offers: Offers,
 }
 
 impl Documents {
@@ -44,6 +47,7 @@ impl Documents {
             store_lock: StoreLock::default(),
             workspace,
             held: HeldDocuments::starting_with_main(),
+            offers: Offers::default(),
         }
     }
 
@@ -62,6 +66,7 @@ impl Documents {
             store_lock: StoreLock::default(),
             workspace,
             held: HeldDocuments::starting_with_main(),
+            offers: Offers::default(),
         }
     }
 }

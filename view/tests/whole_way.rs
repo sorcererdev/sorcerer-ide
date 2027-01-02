@@ -75,7 +75,7 @@ fn what_is_asked_on_the_start_page_is_shown_and_answered_and_taken_back() {
         first_agent_brings_two_blocks(&mut two);
         first_agent_answers(&mut two);
         let notes = [
-            "0 note: a wish".to_string(),
+            "0 text: a wish".to_string(),
             format!("0 {kind} done: why"),
             "1 answer: It is so.".to_string(),
         ];
@@ -126,7 +126,7 @@ fn two_that_are_given_at_once_on_the_start_page() {
     first_agent_answers(&mut two);
 
     let notes = [
-        "0 note: a wish",
+        "0 text: a wish",
         "0 task done: one",
         "1 answer: It is so.",
         "0 question done: two",

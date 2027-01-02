@@ -15,12 +15,14 @@ pub enum NotesRefusal {
     Tasks(TasksRefusal),
     /// The notes show a part of the code that was to go in, in a block that begins with `first_line`.
     APartIsShown { first_line: String },
-    /// The block is no question and no task, such as a note, which is for the person alone.
+    /// The block is no question and no task, such as a text, which is for the person alone.
     AsksForNothing,
     /// An agent works on the block.
     AtWork { task: u64 },
     /// The question was answered, or the task is done.
     DoneAlready,
+    /// No agent offered code for the block.
+    NothingOffered,
 }
 
 impl NotesRefusal {
@@ -38,6 +40,7 @@ impl NotesRefusal {
                 format!("the agent of task {task} is at work on this")
             }
             NotesRefusal::DoneAlready => "this is done: ask below it to go on".to_string(),
+            NotesRefusal::NothingOffered => "no code was offered here".to_string(),
         }
     }
 }

@@ -8,9 +8,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::documents::internals::adapters::json_role::JsonRole;
+use crate::documents::internals::adapters::old_depths::{OldBlock, flat};
 use crate::documents::internals::domain::block::BlockNumber;
+use crate::documents::internals::domain::closing::Shut;
 use crate::documents::internals::domain::document_name::DocumentName;
-use crate::documents::internals::domain::folding::Fold;
 use crate::documents::internals::domain::kept_document::{
     KeptBlock, KeptBrought, KeptDocument, is_worth_a_write,
 };
@@ -23,9 +24,12 @@ use crate::workspace::{FilePath, NodeMark, Rank};
 const KIND: StoreKind = StoreKind {
     file: "documents",
     what: "documents",
-    format: 8,
+    format: 9,
     oldest_format_read: 1,
 };
+
+/// From this one on no block is under another (see `old_depths`).
+const FIRST_FLAT_FORMAT: u64 = 9;
 
 /// The documents in one JSON file, `sorcerer-ide/documents.json` in the Git folder of the working tree. Where
 /// there is no Git folder nothing is kept.
@@ -123,9 +127,12 @@ struct JsonBlock {
     /// Not in a store of format 1 or 2, nor of a block of the code buffer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     role: Option<JsonRole>,
-    /// Not in a store of format 1 to 4, nor of a block that is open.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// In a store of format 5 to 8 alone, for a block with what was under it folded away.
+    #[serde(default, skip_serializing)]
     folded: bool,
+    /// Not in a store of format 1 to 8, nor of a block that is open.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    closed: bool,
 }
 
 /// The agent that brought a block, and why.
@@ -162,13 +169,24 @@ fn json_of(documents: &[KeptDocument]) -> Vec<u8> {
 
 /// The documents that `store` says, or what is wrong with them.
 fn documents_of(store: JsonStore) -> Result<Vec<KeptDocument>, String> {
-    let documents = store.documents.into_iter().map(JsonDocument::kept);
+    let documents = store.documents.into_iter();
+    let documents = documents.map(|document| document.kept(store.format));
     let documents: Vec<KeptDocument> = documents.collect::<Result<_, _>>()?;
     let names: BTreeSet<&DocumentName> = documents.iter().map(|document| &document.name).collect();
     if names.len() < documents.len() {
         return Err("two documents have one name".to_string());
     }
     Ok(documents)
+}
+
+/// The blocks of a store of that `format`, or what is wrong with one.
+fn blocks_of(blocks: Vec<JsonBlock>, format: u64) -> Result<Vec<KeptBlock>, String> {
+    let blocks = blocks.into_iter();
+    if format >= FIRST_FLAT_FORMAT {
+        return blocks.map(JsonBlock::kept).collect();
+    }
+    let old = blocks.map(JsonBlock::kept_by_an_older_core);
+    Ok(flat(old.collect::<Result<_, _>>()?))
 }
 
 impl JsonDocument {
@@ -180,14 +198,13 @@ impl JsonDocument {
         }
     }
 
-    fn kept(self) -> Result<KeptDocument, String> {
+    fn kept(self, format: u64) -> Result<KeptDocument, String> {
         let name = DocumentName::new(&self.name)
             .map_err(|_| format!("`{}` is not a document name", self.name))?;
-        let blocks = self.blocks.into_iter().map(JsonBlock::kept);
         let document = KeptDocument {
             name,
             next_number: BlockNumber(self.next_number),
-            blocks: blocks.collect::<Result<_, _>>()?,
+            blocks: blocks_of(self.blocks, format)?,
         };
         if document.uses_each_number_once() {
             Ok(document)
@@ -213,7 +230,8 @@ impl JsonBlock {
             rank_of_the_label: block.mark.rank.of_the_label,
             brought: block.brought.as_ref().map(JsonBrought::of),
             role: block.role.as_ref().map(JsonRole::of),
-            folded: block.fold == Fold::Folded,
+            folded: false,
+            closed: block.shut == Shut::Closed,
         }
     }
 
@@ -237,11 +255,21 @@ impl JsonBlock {
             },
             brought: self.brought.map(JsonBrought::kept),
             role: self.role.map(JsonRole::kept).transpose()?,
-            fold: if self.folded {
-                Fold::Folded
+            shut: if self.closed || self.folded {
+                Shut::Closed
             } else {
-                Fold::Open
+                Shut::Open
             },
+        })
+    }
+
+    /// The block as a store had it that had depths.
+    fn kept_by_an_older_core(self) -> Result<OldBlock, String> {
+        let role = self.role.as_ref();
+        Ok(OldBlock {
+            depth: role.map_or(0, JsonRole::old_depth),
+            goes_on_from_above: role.is_some_and(JsonRole::went_on_from_above),
+            block: self.kept()?,
         })
     }
 }

@@ -1,7 +1,9 @@
 //! The context: the named values the conditions of a mapping's layers test.
 
 use crate::buffers::Buffer;
-use crate::keys::built_in::{BUFFER, NO_PANEL, PANEL, TEXT, TO_CHANGE, TO_READ, editor_contexts};
+use crate::keys::built_in::{
+    BUFFER, CLOSED_TEXT, NO_PANEL, PANEL, TEXT, TO_CHANGE, TO_READ, editor_contexts,
+};
 use crate::keys::mapping::{DeclaredContext, Mapping};
 use crate::prompt::Prompt;
 use crate::question::Question;
@@ -23,6 +25,17 @@ pub struct Context {
 struct Held {
     declared: DeclaredContext,
     value: String,
+}
+
+/// What a person can do with the text that the cursor is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextAtTheCursor {
+    /// Type in it.
+    ToChange,
+    /// Read it and copy it, whether its block is open or closed: nobody types in it.
+    ToRead,
+    /// Type in it once its block is open.
+    Closed,
 }
 
 impl Context {
@@ -103,9 +116,13 @@ impl Context {
         self.with_the_editors(&[(BUFFER, buffer.name())])
     }
 
-    /// This context with `text` at `to_read` where the cursor is in a text that `is_kept` as it is, and else at `to_change`.
-    pub(crate) fn with_the_text(&self, is_kept: bool) -> Context {
-        let value = if is_kept { TO_READ } else { TO_CHANGE };
+    /// This context with `text` at `to_change`, `to_read` or `closed`, by what the cursor is in.
+    pub(crate) fn with_the_text(&self, text: TextAtTheCursor) -> Context {
+        let value = match text {
+            TextAtTheCursor::ToChange => TO_CHANGE,
+            TextAtTheCursor::ToRead => TO_READ,
+            TextAtTheCursor::Closed => CLOSED_TEXT,
+        };
         self.with_the_editors(&[(TEXT, value)])
     }
 

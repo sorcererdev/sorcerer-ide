@@ -11,7 +11,7 @@ use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::sorcerer_ide;
 use sorcerer_ide_view::view::View;
-use support::by_hand::{answered, refused_by_an_older_core};
+use support::by_hand::{answered, refused_by_an_older_core, role};
 use support::two_buffers::{FIRST_NOTE, NOTES, TwoBuffers, some_block_has};
 use support::{A_PATH, Chance, TestCore, block, document, head, press};
 
@@ -55,15 +55,15 @@ fn rows_shown(two: &TwoBuffers) -> Vec<String> {
 #[test]
 fn a_block_is_made_below_and_typed_in() {
     for (key, made) in [
-        ("o", "0 note: go"),
-        ("q", "1 question open: go"),
-        ("t", "1 task open: go"),
+        ("o", "0 text: go"),
+        ("q", "0 question open: go"),
+        ("t", "0 task open: go"),
     ] {
         let mut two = on_the_notes("a wish\n");
 
         two.press(&format!("space {key} g o escape"));
 
-        assert_eq!(two.listed_in_the_notes(), ["0 note: a wish", made]);
+        assert_eq!(two.listed_in_the_notes(), ["0 text: a wish", made]);
         assert_eq!(two.mode(), Some("normal"));
     }
 }
@@ -87,7 +87,7 @@ fn letters_pressed_at_once_go_into_the_new_block() {
 
     assert_eq!(
         two.listed_in_the_notes(),
-        ["0 note: a wish", "1 task open: go"]
+        ["0 text: a wish", "0 task open: go"]
     );
 }
 
@@ -99,11 +99,11 @@ fn undo_takes_back_what_was_typed_and_then_the_block() {
     two.press("u");
     assert_eq!(
         two.listed_in_the_notes(),
-        ["0 note: a wish", "1 task open: "]
+        ["0 text: a wish", "0 task open: "]
     );
     two.press("u");
     two.take_what_has_come();
-    assert_eq!(two.listed_in_the_notes(), ["0 note: a wish"]);
+    assert_eq!(two.listed_in_the_notes(), ["0 text: a wish"]);
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn backspace_in_an_empty_block_takes_it_out_and_goes_to_the_end_of_the_one_above
 
     assert_eq!(
         two.listed_in_the_notes(),
-        ["0 note: a wish", "0 task open: go"]
+        ["0 text: a wish", "0 task open: go"]
     );
     two.press("!");
     assert_eq!(two.text_of_the_notes(), "a wish!\n");
@@ -134,7 +134,7 @@ fn backspace_in_an_empty_first_block_goes_to_the_one_below() {
 fn backspace_takes_no_other_block_out() {
     let mut two = TwoBuffers::over_version_a();
     two.press("space p i backspace a");
-    assert_eq!(two.listed_in_the_notes(), ["0 note: a"]);
+    assert_eq!(two.listed_in_the_notes(), ["0 text: a"]);
 
     two.press("escape space p g g d G i backspace");
     assert_eq!(two.view(Buffer::Code).blocks().len(), 1);
@@ -175,9 +175,9 @@ const KEYS_BY_CHANCE: [&str; 25] = [
     "tab",
     "alt-j",
     "alt-k",
-    "alt-h",
-    "alt-l",
-    "alt-l",
+    "tab j",
+    "alt-k",
+    "space t",
 ];
 
 /// The text of block 1 is made of ones, that of block 2 of twos, and that of block 3 of threes. No key types one of these.
@@ -224,7 +224,7 @@ fn enter_on_a_note_gives_nothing_and_says_why() {
 
     assert_eq!(
         status(&two),
-        "a note is only for you: space q asks, space t makes a task"
+        "a text is only for you: space q asks, space t makes a task"
     );
     assert_eq!(programs_started(&two), 0);
 }
@@ -244,7 +244,7 @@ fn enter_on_a_question_gives_it_and_the_answer_comes_below() {
 
     two.press("enter");
     two.take_what_has_come();
-    let given = ["0 question at_work: who reads it?", "0 note: more"];
+    let given = ["0 question at_work: who reads it?", "0 text: more"];
     assert_eq!(two.listed_in_the_notes(), given);
     assert_eq!(programs_started(&two), 1);
     let told = two.core.task_agents.told(0);
@@ -257,7 +257,7 @@ fn enter_on_a_question_gives_it_and_the_answer_comes_below() {
     let answered = [
         "0 question done: who reads it?",
         "1 answer: Nobody does.",
-        "0 note: more",
+        "0 text: more",
     ];
     assert_eq!(two.listed_in_the_notes(), answered);
     assert_eq!(
@@ -297,7 +297,7 @@ fn letters_on_their_way_when_the_answer_comes_are_kept() {
     let after = [
         "0 question done: who reads it?",
         "1 answer: Nobody.",
-        "0 note: notesabcdef",
+        "0 text: notesabcdef",
     ];
     assert_eq!(two.listed_in_the_notes(), after);
 }
@@ -461,7 +461,7 @@ fn space_q_in_the_code_asks_and_the_answer_stands_in_the_notes() {
 
     two.press("space p");
     let listed = [
-        "0 note: a wish",
+        "0 text: a wish",
         "0 question done: why",
         "1 answer: It is so.",
     ];
@@ -593,9 +593,9 @@ const IS_OLDER: &str = "the core is older than this window and cannot do that: r
 fn an_older_core_cannot_open_the_blocks() {
     let mut notes = View::opening_the_notes(Box::new(NoColors), default_mapping());
     notes.take(document(vec![]));
-    assert_eq!(notes.next_request(), Some(Request::OpenNoteBlocks));
+    assert_eq!(notes.next_request(), Some(Request::OpenFlatNotes));
 
-    notes.take(refused_by_an_older_core("open_note_blocks"));
+    notes.take(refused_by_an_older_core("open_flat_notes"));
 
     assert_eq!(notes.status(), IS_OLDER);
     assert_eq!(notes.next_request(), None);
@@ -617,15 +617,8 @@ fn an_older_core_gives_no_block() {
 /// A view of the notes with one open question, which the test says for the core.
 fn with_a_question_by_hand() -> View {
     let question = WireRole {
-        kind: "question".to_string(),
-        depth: 0,
-        folded: false,
         state: Some("open".to_string()),
-        at: None,
-        why: None,
-        place: None,
-        changed: 0,
-        sent: None,
+        ..role("question")
     };
     let question = WireBlock {
         file: FIRST_NOTE.to_string(),

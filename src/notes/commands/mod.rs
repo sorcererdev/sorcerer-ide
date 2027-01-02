@@ -8,5 +8,6 @@ pub mod make_here;
 pub mod open_blocks;
 pub mod put_code;
 pub mod save_notes;
+pub mod show_offered_here;
 pub mod write_answers;
 // spellbook:end files-of-a-folder

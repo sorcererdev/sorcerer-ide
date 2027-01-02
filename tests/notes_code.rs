@@ -2,17 +2,17 @@
 
 mod support;
 
-use sorcerer_ide::documents::commands::fold_block::{FoldBlockRequest, fold_block};
+use sorcerer_ide::documents::commands::move_block::{MoveBlockRequest, move_block};
 use sorcerer_ide::documents::commands::save_document::save_document;
 use sorcerer_ide::documents::main::TestStore;
-use sorcerer_ide::documents::queries::every_block::every_block;
-use sorcerer_ide::documents::{AskingState, BlockNumber, Fold, Role, RoleKind, ShownOrAway};
+use sorcerer_ide::documents::{AskingState, BlockNumber, Direction, RoleKind};
 use sorcerer_ide::kernel::hex_start::HexStart;
 use sorcerer_ide::notes::ToMake;
 use sorcerer_ide::notes::commands::give_block::give_block;
 use sorcerer_ide::notes::commands::make_here::{MakeHereRequest, make_here};
 use sorcerer_ide::notes::commands::put_code::{PutCodeRequest, put_code};
 use sorcerer_ide::notes::commands::write_answers::write_answers;
+use sorcerer_ide::notes::queries::what_is_seen::what_is_seen;
 use sorcerer_ide::review::queries::to_review::to_review;
 use sorcerer_ide::workspace::commands::create_file::{CreateFileRequest, create_file};
 use sorcerer_ide::workspace::commands::edit_text::{EditTextRequest, edit_text};
@@ -20,6 +20,7 @@ use sorcerer_ide::workspace::queries::file_text::file_text;
 use sorcerer_ide::workspace::{Author, SessionNumber, TextEdit, TimeOfTheVersion};
 use support::blocks_core::{BlocksCore, notes_document};
 use support::document_core::{FN_NOW, file};
+use support::flat_core::in_short;
 use support::task_core::answers;
 use support::{A_PATH, VERSION_A, held};
 
@@ -71,31 +72,9 @@ fn is_written(core: &BlocksCore) {
     write_answers(&core.notes);
 }
 
-/// Every block there is, folded away or not, as its number, its depth and what it is.
+/// Each block as its number and what it is, such as `4 code/1 -` for code of the task 1 that is closed.
 fn all(core: &BlocksCore) -> Vec<String> {
-    let every = every_block(core.documents(), &notes_document()).unwrap();
-    let shown = every.iter().filter(|block| block.is == ShownOrAway::Shown);
-    shown
-        .map(|block| {
-            let role = block.role.as_ref().unwrap();
-            format!("{} {} {}", block.number, role.depth, kind_of(role))
-        })
-        .collect()
-}
-
-fn kind_of(role: &Role) -> &'static str {
-    match role.kind {
-        RoleKind::Note => "note",
-        RoleKind::Question(_) => "question",
-        RoleKind::Task(_) => "task",
-        RoleKind::Answer => "answer",
-        RoleKind::Code => "code",
-    }
-}
-
-fn in_sight(core: &BlocksCore) -> Vec<u64> {
-    let blocks = core.blocks();
-    blocks.iter().map(|block| block.number.0).collect()
+    core.blocks().iter().map(in_short).collect()
 }
 
 fn changed(core: &BlocksCore, block: u64) -> usize {
@@ -117,17 +96,8 @@ fn asking(core: &BlocksCore, block: u64) -> (usize, AskingState) {
     }
 }
 
-fn opens(core: &BlocksCore, block: u64) {
-    let request = FoldBlockRequest {
-        document: notes_document(),
-        block: BlockNumber(block),
-        fold: Fold::Open,
-    };
-    fold_block(core.documents(), &request).unwrap();
-}
-
 #[test]
-fn what_a_task_changed_is_counted_and_folded_under_its_answer() {
+fn what_a_task_changed_is_counted_and_comes_closed_behind_its_answer() {
     let (core, session) = at_work();
     changes_now_and_at(&core, session);
 
@@ -136,12 +106,8 @@ fn what_a_task_changed_is_counted_and_folded_under_its_answer() {
 
     assert_eq!(changed(&core, 1), 2);
     assert!(matches!(state(&core, 1), AskingState::Done { .. }));
-    assert_eq!(
-        all(&core),
-        ["1 0 task", "3 1 answer", "4 2 code", "5 2 code", "2 0 note"]
-    );
-    assert_eq!(in_sight(&core), [1, 3, 2]);
-    opens(&core, 3);
+    let expected = ["1 task", "3 answer/1", "4 code/1 -", "5 code/1 -", "2 text"];
+    assert_eq!(all(&core), expected);
     let texts: Vec<String> = core.blocks().into_iter().map(|block| block.text).collect();
     assert!(texts[2].contains("Self { time: time }"), "down the file");
     assert!(texts[3].contains("self.time.later()"));
@@ -179,15 +145,14 @@ fn a_person_who_types_on_keeps_no_end_away() {
 }
 
 #[test]
-fn with_no_answer_the_code_is_under_the_task() {
+fn with_no_answer_the_code_is_behind_the_task() {
     let (core, session) = at_work();
     changes(&core, session, SELF_TIME, "self.time.later()\n");
 
     says_and_ends(&core, 0, " \n");
     is_written(&core);
 
-    assert_eq!(all(&core), ["1 0 task", "3 1 code", "2 0 note"]);
-    assert_eq!(in_sight(&core), [1, 2]);
+    assert_eq!(all(&core), ["1 task", "3 code/1 -", "2 text"]);
 }
 
 #[test]
@@ -204,7 +169,7 @@ fn what_a_failed_or_a_stopped_task_changed_is_there_too() {
 
         assert_eq!(changed(&core, 1), 1);
         assert_eq!(state(&core, 1) == AskingState::Open, stops);
-        assert_eq!(all(&core), ["1 0 task", "3 1 code", "2 0 note"]);
+        assert_eq!(all(&core), ["1 task", "3 code/1 -", "2 text"]);
     }
 }
 
@@ -226,7 +191,7 @@ fn of_very_much_code_the_first_20_are_shown_and_all_is_counted() {
     is_written(&core);
 
     assert_eq!(changed(&core, 1), 21);
-    let code = all(&core).into_iter().filter(|it| it.ends_with("code"));
+    let code = all(&core).into_iter().filter(|it| it.ends_with("code/1 -"));
     assert_eq!(code.count(), 20);
 }
 
@@ -246,10 +211,8 @@ fn a_task_that_is_given_again_begins_its_count_anew() {
     is_written(&core);
 
     assert_eq!(changed(&core, 1), 1);
-    assert_eq!(
-        all(&core),
-        ["1 0 task", "3 1 code", "4 1 answer", "5 2 code", "2 0 note"]
-    );
+    let expected = ["1 task", "4 answer/1", "3 code/1 -", "5 code/1 -", "2 text"];
+    assert_eq!(all(&core), expected);
 }
 
 #[test]
@@ -258,31 +221,71 @@ fn a_later_task_that_changes_the_same_has_its_block() {
     changes(&core, session, SELF_TIME, "self.time.later()\n");
     says_and_ends(&core, 0, "First.");
     is_written(&core);
+    let later = makes_a_task(&core);
+    gives(&core, later);
+
+    changes_it_again(&core);
+
+    let expected = [
+        "1 task",
+        "3 answer/1",
+        "2 text",
+        "5 task",
+        "6 answer/5",
+        "4 code/5 -",
+    ];
+    assert_eq!(all(&core), expected);
+    assert_eq!((changed(&core, 1), changed(&core, later)), (1, 1));
+}
+
+/// A task below the text `later`, as block 5 where the first one is done.
+fn makes_a_task(core: &BlocksCore) -> u64 {
     let request = MakeHereRequest {
         at: Some(BlockNumber(2)),
         what: ToMake::ATask,
     };
     let later = make_here(&core.notes, &request).unwrap().block.number.0;
     core.types(later, "and now this");
-    gives(&core, later);
+    later
+}
 
+/// The agent of program 1 changes the lines that the first one changed.
+fn changes_it_again(core: &BlocksCore) {
     let session = core.tasks.connects(1).unwrap();
-    changes(&core, session, "later()", "much_later()");
-    says_and_ends(&core, 1, "Second.");
-    is_written(&core);
+    changes(core, session, "later()", "much_later()");
+    says_and_ends(core, 1, "Second.");
+    is_written(core);
+}
 
-    assert_eq!(
-        all(&core),
-        [
-            "1 0 task",
-            "3 1 answer",
-            "2 0 note",
-            "5 1 task",
-            "6 2 answer",
-            "4 3 code"
-        ]
-    );
-    assert_eq!((changed(&core, 1), changed(&core, later)), (1, 1));
+/// The step of the move does not know that the code belongs to another now.
+#[test]
+fn an_undone_move_leaves_the_code_with_the_later_task() {
+    let (core, session) = at_work();
+    changes(&core, session, SELF_TIME, "self.time.later()\n");
+    says_and_ends(&core, 0, "First.");
+    is_written(&core);
+    let later = makes_a_task(&core);
+    let request = MoveBlockRequest {
+        document: notes_document(),
+        block: BlockNumber(1),
+        to: Direction::Down,
+    };
+    move_block(core.documents(), &request).unwrap();
+    assert_eq!(all(&core)[0], "2 text");
+    gives(&core, later);
+    changes_it_again(&core);
+
+    core.undoes().unwrap();
+
+    let expected = [
+        "1 task",
+        "3 answer/1",
+        "2 text",
+        "5 task",
+        "6 answer/5",
+        "4 code/5 -",
+    ];
+    assert_eq!(all(&core), expected);
 }
 
 fn puts(core: &BlocksCore, at: Option<u64>) {
@@ -298,7 +301,7 @@ fn puts(core: &BlocksCore, at: Option<u64>) {
 /// The task says what it changed by its number alone: the code is in the notes already, where the person wants it.
 #[test]
 fn a_task_takes_no_code_away_that_a_person_put_there() {
-    for (at, stays) in [(Some(2), "3 1 code"), (None, "3 0 code")] {
+    for at in [Some(2), None] {
         let (core, session) = at_work();
         puts(&core, at);
 
@@ -306,14 +309,13 @@ fn a_task_takes_no_code_away_that_a_person_put_there() {
         says_and_ends(&core, 0, "Done.");
         is_written(&core);
 
-        assert_eq!(all(&core), ["1 0 task", "4 1 answer", "2 0 note", stays]);
-        assert_eq!(in_sight(&core), [1, 4, 2, 3]);
+        assert_eq!(all(&core), ["1 task", "4 answer/1", "2 text", "3 code"]);
         assert_eq!(changed(&core, 1), 1);
     }
 }
 
 #[test]
-fn code_that_was_put_on_the_task_goes_under_its_answer() {
+fn code_that_was_put_on_the_task_stays_where_it_is() {
     let core = BlocksCore::with_old_notes("- [ ] do it\nlater\n");
     core.opens();
     puts(&core, Some(1));
@@ -324,11 +326,22 @@ fn code_that_was_put_on_the_task_goes_under_its_answer() {
     says_and_ends(&core, 0, "Done.");
     is_written(&core);
 
-    assert_eq!(
-        all(&core),
-        ["1 0 task", "4 1 answer", "3 2 code", "2 0 note"]
-    );
-    assert_eq!(in_sight(&core), [1, 4, 2]);
+    assert_eq!(all(&core), ["1 task", "4 answer/1", "3 code", "2 text"]);
+}
+
+#[test]
+fn an_agent_is_told_which_task_changed_the_code() {
+    let (core, session) = at_work();
+    changes(&core, session, SELF_TIME, "self.time.later()\n");
+    says_and_ends(&core, 0, "I did it.");
+    is_written(&core);
+
+    let seen = what_is_seen(&core.notes, None);
+
+    let told = "task:\ndo it\n\nanswer to the task above:\nI did it.\n\n\
+                code that the task above changed, src/platform/adapters/fixed_clock.rs, lines 35 to 37:\n\
+                fn now(&self) -> SystemTime {\n";
+    assert!(seen.contains(told), "{seen}");
 }
 
 #[test]
@@ -345,8 +358,7 @@ fn a_file_that_a_task_made_is_shown_whole() {
     is_written(&core);
 
     assert_eq!(changed(&core, 1), 1);
-    opens(&core, 3);
-    assert_eq!(core.shows()[2], "code 2 fn one() {}\n\nfn two() {}\n");
+    assert_eq!(core.shows()[2], "code/1 fn one() {}\n\nfn two() {}\n");
 }
 
 /// The end waits until the undo shows the task, and then all of it comes.
@@ -357,7 +369,7 @@ fn a_task_that_was_taken_out_has_it_all_once_it_is_back() {
     changes_now_and_at(&core, session);
     says_and_ends(&core, 0, "I did it.");
     is_written(&core);
-    assert_eq!(all(&core), ["2 0 note"]);
+    assert_eq!(all(&core), ["2 text"]);
 
     core.undoes().unwrap();
     write_answers(&core.notes);
@@ -375,7 +387,7 @@ fn a_task_goes_with_its_code_and_comes_back_with_it() {
     let before = all(&core);
 
     core.takes_out(1);
-    assert_eq!(all(&core), ["2 0 note"]);
+    assert_eq!(all(&core), ["2 text"]);
     core.undoes().unwrap();
 
     assert_eq!(all(&core), before);
@@ -392,7 +404,7 @@ fn a_question_changes_nothing() {
     is_written(&core);
 
     assert_eq!(changed(&core, 1), 0);
-    assert_eq!(all(&core), ["1 0 question", "2 1 answer"]);
+    assert_eq!(all(&core), ["1 question", "2 answer/1"]);
 }
 
 /// What was there at the end is said, and what a person decides since is no other count.
@@ -450,5 +462,4 @@ fn the_next_start_has_all_of_it() {
 
     assert_eq!(all(&next), before);
     assert_eq!(changed(&next, 1), 2);
-    assert_eq!(in_sight(&next), [1, 2]);
 }

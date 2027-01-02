@@ -76,12 +76,14 @@ short form.
   the place of others keeps their numbers while they are away (`stands_for`). `shrink_block` shows them again by the
   rule of an undo, and no save forgets them before.
 - **An agent's block says who brought it and why, and one undo takes it back.** The tools `add_blocks` and `remove_blocks`
-  change what the document `main` shows and no file. The block keeps the agent's name and one line of why (`Brought`), on
+  change what the document `main` shows and no file, and only for an agent that the person started by themself: one that the editor
+  started offers (below). The block keeps the agent's name and one line of why (`Brought`), on
   the wire and in the store. An agent's add never has a shown block go away: where one shows a part of the lines, they are
   refused. An agent takes out only what `blocks` lists: any other number is refused as one that is not there. The window
   tells the core which block its cursor is in
   (`cursor_in`), before an edit typed after the move, and no key waits for the answer. The core uses that for one thing: no
-  agent takes that block out, nor any while a window that shows the document has not told. What it was told can be behind,
+  agent takes that block out, moves it or closes it, nor any while a window that shows the document has not told. What it was told
+  can be behind,
   so the window keeps a block that an agent's list leaves out while the cursor is in it, and no key goes into other code.
   All that one agent does to a list is one group of the
   history (`Step::ByAnAgent`) until the person adds, takes out, types, saves, undoes or redoes. It forgets no group that was
@@ -89,28 +91,38 @@ short form.
   redo pass over a group that turns nothing. No agent is told of a block whose file Git ignores, or whose rules cannot be
   told. One thread in `src/main.rs` tells the windows (`wait_for_told`, then `pass_told_on`), as no window asked for the
   change. There it moves no cursor and takes no key: the header says who and why, and the status row says it once.
-- **A role is a fact on the block.** What a block is in a document for work with agents (a note, a question, a task, an answer,
-  code), its depth and how far a question is (`Role`) are on the block and in the store and the messages, in no text and in no
+
+- **A role is a fact on the block.** What a block is in a document for work with agents (a text, a question, a task, an answer,
+  code), which question or task it is of and how far a question is (`Role`) are on the block and in the store and the messages, in
+  no text and in no
   second place. A command asks the block for it, and never the name of the document. A block of the code buffer has none.
   `make_block` makes a block with a role, and that is a step that one undo takes back. `set_role` gives it another: that is no
   step, so no undo has an agent go on that has ended. It reaches a block that is away too, until a save forgets it
   (`NoSuchBlock`), and tells nobody of that one. What was at work when the core ended is open in the next one
   (`after_a_restart`).
-- **A block goes with all that is under it.** What is under a block is the run of deeper blocks after it. `remove_block`,
-  `move_block` and `fold_block` act on that run, for a block with a role. A move changes what the moved block is under and what
-  no other is under. It is one step (`Step::Moved`), which holds no place in the list. Nor does a step by which blocks went: it
-  holds under which block and behind which one each stood (`Stood`), as an answer may come in between. Folding (`Fold`) is no
-  step and is kept in the store. What is folded away is in no list and no text that a window is given, and `every_block` has it.
-  What a person changes there is shown (`with_in_sight`), and an answer that comes opens nothing. The view draws the depth in
-  one place (`inset_of`), and those blanks are no text.
+
+- **The notes are flat, and an exchange is always in one piece.** No block is under another. An answer, and code that a task
+  changed, name their question or task (`of`), and nothing else relates two blocks: nothing is told from the order. An exchange is
+  a question or a task, its answer and then the code of it. `Heads::with_order` keeps each in one piece, shown and away, and is the
+  one place where a document gets another order or other blocks; what stood in between comes behind. `move_block` has the block
+  or the whole exchange change places with what is beside it. It is one step (`Step::Moved`), which holds what stood above
+  (`Spot`) and no place in the list, as an answer may come in between. Only reading a store of before format 9 knows depths
+  (`old_depths.rs`).
+- **A closed block is one row.** `close_block` closes that one block to its header (`Shut`). It is no step and is kept in the store.
+  Its text is in every list and in the window all along; an undo that changes it opens it, and an answer that comes opens and
+  closes nothing. To all that reads positions in the view it is an empty text with one row, that of its header
+  (`Shown::ItsHeaderAlone`): the cursor can be on it, and no key changes, selects, copies or finds what it hides. `tab` and `enter`
+  open it and do no more, and a key that begins to type opens it first.
+
 - **What was sent and what was answered stays as it is, and goes as one.** Nobody types in a question or a task that is at work or
   done, nor in an answer (`may_be_typed_in`, `KeptAsItIs`); one that failed or was stopped can be changed again. An undo and a redo
   leave what was typed there before: it is taken out of its group (`what_can_be_turned_of`), and a group with nothing else is
-  forgotten. `space x` on a question or its answer takes out both, with all that is under them and the exchanges that go on from
-  them (`goes_with`), which the times of the answers and the givings tell and not the place alone; a note beside them stays, and so
-  does a follow-up at work. `space X` clears the notes (`all_but_those_at_work`): an exchange at work stays, with what it is under.
+  forgotten. `space x` on a question, a task or its answer takes out that exchange and no other block (`goes_with`): what goes on
+  from it is an exchange of its own. On one piece of code of a task that piece goes alone. `space X` clears the notes
+  (`all_but_those_at_work`): an exchange at work stays.
   The view says the same from the role, and from its own `enter` until the role comes (`was_sent_just_now`), so no key is sent to be
-  refused, and the context `text` (`to_change`, `to_read`) lets the mapping have `i` and its like begin a note below.
+  refused, and the context `text` (`to_change`, `to_read`, `closed`) lets the mapping have `i` and its like begin a text below.
+
 
 - **Only a person reviews.** `review` keeps for each file its hunks: the lines that agents wrote and no person typed in
   or accepted, with the reviewed lines they stand for. Each change goes through them once, in order
@@ -129,7 +141,7 @@ short form.
   program (`stop_every_task`) before the sessions end, after a panic too. An agent that has lost the core ends: a bridge
   that was given a ticket ends the program that started it, unless its input was closed. One without a ticket never does.
 - **The notes are the person's, and a question is a block.** `notes` shows the document `notes`: each block is the whole of a
-  small file in `.sorcerer-ide/blocks/`, and what it is, a note, a question, a task or an answer, is its role. No mark is in
+  small file in `.sorcerer-ide/blocks/`, and what it is, a text, a question, a task or an answer, is its role. No mark is in
   any text, and nothing guesses from a text that it is for an agent. `open_blocks` has the list ready, and makes no file where
   there are no notes, as each window asks for it when it opens. It makes blocks of the `notes.md` of an older core, once, and
   sets aside in `removed/` each file that no list names. The first block brings the folder and the `.gitignore` that ignores it.
@@ -141,39 +153,53 @@ short form.
   as the first block there is. What is asked on the start page is about no code, also when a block comes while it is typed, and its
   block names no place. A task carries the block that asks for it (`say_its_block`, `Noted`). `write_answers`, on the thread that
   tells of the tasks and after an undo in the notes, writes the end of those tasks and no other: the role, and the answer as a
-  block below. It is no step, and the end of a question that was taken out waits until an undo shows it. `notes` has one lock,
-  which is taken before all others, and no state.
+  block right behind. It is no step, and the end of a question that was taken out waits until an undo shows it. `notes` has one
+  lock, which is taken before all others, and no state.
   A question's ticket has only the tools that read, `blocks` and `add_blocks`, and the core refuses its session every other.
 
-- **What a task changed is code under its answer.** As `write_answers` writes the end of a task it asks `review` once what the
-  session changed (`changed_by`), keeps the number on the block (`Asking::changed`) and shows the code folded under the answer, or
-  under the task where there is none (`show_code_under`), 20 pieces at most. That is no step. It moves no block that a cursor is in
-  and folds nothing over a cursor or a note; a later task that changed the same lines has their block. The end is given only once
+
+- **What a task changed is code of that task.** As `write_answers` writes the end of a task it asks `review` once what the
+  session changed (`changed_by`), keeps the number on the block (`Asking::changed`) and shows the code, closed, behind the answer,
+  or behind the task where there is none (`show_code_of`), 20 pieces at most. That is no step. It moves and closes no block that a
+  cursor is in; a later task that changed the same lines
+  has their block. The end is given only once
   all events announced before it were followed (`note_the_ends`, `changes_were_followed`, `take_the_end`), and nobody waits for that.
-  Leaving the notes saves the notes alone (`save_notes`), those folded away too, and no code that they show.
+  Leaving the notes saves the notes alone (`save_notes`), closed ones too, and no code that they show.
+
 
 
 - **What is made on an exchange goes on from it, in a copy.** A question or a task that is made on a question, a task or an
-  answer says so on its block (`Begins::FromAbove`). Given, it goes on from the nearest one above it that is as deep, under the
-  same block and done (`goes_on_from`). No block names another, and nobody waits for one
+  answer keeps the number of that question or task (`Begins::From`), so no move changes what it goes on from. Given, it goes on
+  from that one where it is done, and else from what that one goes on from (`goes_on_from`). No person is shown it, no agent is
+  told of it, and nobody waits for one
   that is at work. An earlier conversation never changes, as the agent goes on in a copy. Where it is gone (`NotTakenUp`, which
   the missing first line of the program says and not its words) the task is forgotten and the block is given again, once, with
   no conversation (`give_anew`). A conversation is in the store of the documents and on the command line of a program,
   and in no message, log or other file; what the store says is one is a UUID, or the store is not read.
 
+
 - **An agent that is started in the editor is told all that the person has in it.** `what_is_seen` writes the notes and the code
-  buffer as one text, what is folded away and not saved too, and every task and question is given it as it starts, one that goes
-  on from another too. It has 256 KiB at most: where it would have more the code buffer has its places alone, and then the notes
+  buffer as one text, closed blocks and what is not saved too, and every task and question is given it as it starts, one that goes
+  on from another too. An answer says there which block it answers and code which task changed it, and no other relationship is told.
+  It has 256 KiB at most: where it would have more the code buffer has its places alone, and then the notes
   farthest from what is asked go, which is said. No code is in it whose file Git ignores, or whose rules cannot be told. It goes
   in by the program's input and in no message, log or file. How many bytes an agent was sent, and when, is on the block
   (`Asking::sent`). No tool gives the notes: an agent that connects by itself is shown none of them.
+- **An agent that is started in the editor shows nothing. It offers.** For its session (`was_started_here`) `add_blocks` keeps
+  the places (`offer_blocks`), each once and 20 at most, and `remove_blocks` is refused (`OnlyThePerson`). They are with the
+  question or the task once it has ended (`Asking::offered`), and its header or that of its answer says how many. Only the person's
+  `enter` there shows them in the code (`show_offered`), as one step of the person that one undo takes back. What is gone by
+  then is counted and said. Nothing asks and nothing waits.
 
-- **Code in the notes is a block like any other there.** `put_code` puts a definition or a file under the block that the cursor is
-  in, one step that one undo takes back. Code that is there already is gone to, and where a part of it is there it is refused
+
+- **Code in the notes is a block like any other there.** `put_code` puts a definition or a file below the block that the cursor is
+  in, and below the whole exchange where that is in one: one step that one undo takes back, and `of` nothing. Code that is there
+  already is gone to, and where a part of it is there it is refused
   (`APartIsShown`): no text is in a document twice, and no block goes away for it. Code that a person put there stays where it is
-  when a task changes it (`show_code_under`); only code under an answer, or under a task that is not open, goes to a later one.
+  when a task changes it (`show_code_of`); only code that is `of` a task goes to a later one.
   Each list and the tree ask for a block through `View::ask_to_show`, which alone knows the buffer. `enter` on code in the notes
   goes to the same line of the code.
+
 
 
 - **What is done to the files is kept for good, in order, and nobody is named for text they did not write.** `history`
@@ -228,7 +254,8 @@ The rules above are the core's. The two other crates have their own, short:
 - **`view/` (`sorcerer-ide-view`) holds what to show, as plain values.** Input goes in and a frame
   comes out. It does no I/O outside `view/src/link/` (the core's socket, the clock, the files it
   looks for: a person's mapping file is one, and the system's time zone), and no toolkit type. It rests on the core as a
-  library, for its messages, the kernel's matching of a text (`kernel/sought.rs`) and its reading of depths (`kernel/nesting.rs`).
+  library, for its messages and the kernel's matching of a text (`kernel/sought.rs`).
+
 - **No key is handled outside the mapping.** A key, a click, the drag and the wheel find their
   action in a mapping file (`view/src/keys/vim.toml` is the built-in one). The one default is an
   unbound typed character, which is `insert_text` with the prompt open or `typed = "into_the_text"` in
@@ -307,8 +334,10 @@ The rules above are the core's. The two other crates have their own, short:
   a request of its own (`ask_question`) and no field of `give_task`, which such a core would read past and have the code
   changed. So is what is given at no code (`give_at_no_code`). `view/src/older_core.rs` alone turns the refusal of an
   unknown request into words for a person. An older window reads what is told of a task at no code too: its file is empty
-  and its lines are 0 and 0. One that would read the notes as one text asks with `open_notes`, and is refused
-  (`older_window`).
+  and its lines are 0 and 0. The notes are asked for with `open_flat_notes`, which an older core refuses, and the window shows
+  none until the core is a newer one. An older window, which would read them as one text or as nested blocks, asks with
+  `open_notes` or `open_note_blocks`, and is refused (`older_window`).
+
 - **`window/` (`sorcerer-ide-window`) is the only crate that names the toolkit (GPUI).** One
   element paints the view's frame. GPUI is a dependency on macOS only: on another system the
   program says so and ends, so `--workspace` builds everywhere. Every module file of `window/src/`

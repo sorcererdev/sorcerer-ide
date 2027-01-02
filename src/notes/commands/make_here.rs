@@ -21,13 +21,13 @@ pub struct MakeHereRequest {
     pub what: ToMake,
 }
 
-/// The `make_here` command: makes an empty note, question or task where the person is in the notes, and gives its block.
+/// The `make_here` command: makes an empty text, question or task where the person is in the notes, and gives its block.
 ///
-/// On a note it goes below all that is under the note, a question or a task one deeper. On a question, a task or an answer it
-/// goes below that whole exchange, as deep as the question, and a question or a task goes on from its conversation. With the
-/// cursor in no block that is shown it goes to the end.
+/// On a text, and on code that is in no exchange, it goes right below. On a question, a task or an answer it goes below
+/// the whole exchange, and a question or a task then goes on from that conversation. With the cursor in no block that
+/// is shown the block goes to the end.
 ///
-/// An empty block that nobody was asked about becomes what is made, and no other is: no empty note is left above. That is
+/// An empty block that nobody was asked about becomes what is made, and no other is: no empty text is left above. That is
 /// no step of the history. A new block is one, and one undo takes it back.
 pub fn make_here(notes: &Notes, request: &MakeHereRequest) -> Result<Added, NotesRefusal> {
     let _alone = notes.one_at_a_time();
@@ -37,12 +37,11 @@ pub fn make_here(notes: &Notes, request: &MakeHereRequest) -> Result<Added, Note
         return turn(notes, block, kind);
     }
     let add = AddBlockRequest {
-        place: list.place_for(request.what, request.at),
+        place: list.place_for(request.at),
         ..whole_file(make_file(notes, "", Author::Person)?)?
     };
     let role = Role {
         kind: kind_of(request.what, list.begins_at(request.at)),
-        depth: 0,
     };
     let made_by = MadeBy::ThePerson;
     let request = MakeBlockRequest {
@@ -61,7 +60,7 @@ fn turned<'a>(
     what: ToMake,
 ) -> Option<(&'a BlockListed, RoleKind)> {
     let begins = match &block.role.as_ref()?.kind {
-        RoleKind::Note => Begins::Anew,
+        RoleKind::Text => Begins::Anew,
         RoleKind::Question(asking) | RoleKind::Task(asking)
             if asking.state == AskingState::Open =>
         {
@@ -105,9 +104,10 @@ fn kind_of(what: ToMake, begins: Begins) -> RoleKind {
         begins,
         changed: 0,
         sent: None,
+        offered: Vec::new(),
     };
     match what {
-        ToMake::ANote => RoleKind::Note,
+        ToMake::AText => RoleKind::Text,
         ToMake::AQuestion => RoleKind::Question(asking),
         ToMake::ATask => RoleKind::Task(asking),
     }

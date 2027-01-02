@@ -6,7 +6,7 @@ use crate::documents::commands::lay_out_blocks::{LaidOut, LayOutBlocksRequest, l
 use crate::documents::commands::open_document::open_document;
 use crate::documents::queries::every_block::{BlockListed, ShownOrAway, every_block};
 use crate::documents::queries::had_a_block::had_a_block;
-use crate::documents::{DocumentsRefusal, Role, RoleKind};
+use crate::documents::{BlockNumber, DocumentsRefusal, Role, RoleKind};
 use crate::notes::internals::domain::block_files::{
     BlockFile, folder_of_the_blocks, places_of_the_old_notes,
 };
@@ -25,10 +25,9 @@ use crate::workspace::{Author, EntryIs, FilePath, Refusal};
 /// The text of the `.gitignore` beside the notes: Git ignores all that is in the folder, this file too.
 const ALL_OF_THE_FOLDER: &str = "*\n";
 
-/// A plain note that is below nothing.
-const A_NOTE: Role = Role {
-    kind: RoleKind::Note,
-    depth: 0,
+/// What the person writes for themselves.
+const A_TEXT: Role = Role {
+    kind: RoleKind::Text,
 };
 
 /// The `open_blocks` command: the document `notes` shows the person's notes when this returns, one block for each. Where there
@@ -40,7 +39,7 @@ const A_NOTE: Role = Role {
 ///    can be there twice but is never missing.
 /// 3. Take care of the files that no list names, such as that of a block that was taken out, where no undo can show it any
 ///    more. They go to `removed/`, and none is deleted. Where no list was kept, as in a folder without Git, they come back
-///    as notes.
+///    as texts.
 ///    Nothing reads what is in `removed/`: it is there for the person.
 ///
 /// It is no step of the history. Notes that are open already stay as they are.
@@ -145,8 +144,11 @@ fn make_blocks_of_old_notes(notes: &Notes) -> Result<(), NotesRefusal> {
         Ok(read) => read.text,
         Err(refusal) => return Ok(where_there_is_no_file(refusal)?),
     };
-    let mut blocks = files_of_old_notes(notes, &old)?;
-    blocks.extend(blocks_shown(notes)?);
+    let there_already = blocks_shown(notes)?;
+    let last = there_already.iter().map(|block| block.called).max();
+    let free = last.map_or(BlockNumber::FIRST, BlockNumber::next);
+    let mut blocks = files_of_old_notes(notes, &old, free)?;
+    blocks.extend(there_already);
     lay_out(notes, blocks)?;
     Ok(move_to_the_first_free(
         notes,
@@ -163,12 +165,17 @@ fn where_there_is_no_file(refusal: Refusal) -> Result<(), Refusal> {
 }
 
 /// A file for each block that the old notes become. Each one is on the disk before any list names it.
-fn files_of_old_notes(notes: &Notes, old: &str) -> Result<Vec<LaidOut>, NotesRefusal> {
+fn files_of_old_notes(
+    notes: &Notes,
+    old: &str,
+    first_called: BlockNumber,
+) -> Result<Vec<LaidOut>, NotesRefusal> {
     let mut last = BlockFile::BEFORE_ALL;
     let mut files = Vec::new();
-    for block in blocks_of_old_notes(old) {
+    for block in blocks_of_old_notes(old, first_called) {
         last = make_file_after(notes, last, &block.text, Author::Person)?;
         files.push(LaidOut {
+            called: block.called,
             file: last.path()?,
             role: block.role,
         });
@@ -180,9 +187,11 @@ fn files_of_old_notes(notes: &Notes, old: &str) -> Result<Vec<LaidOut>, NotesRef
 fn blocks_shown(notes: &Notes) -> Result<Vec<LaidOut>, NotesRefusal> {
     let shown = blocks_listed(notes)?.into_iter().filter_map(|block| {
         let is_a_block = block.is == ShownOrAway::Shown && BlockFile::of(&block.file).is_some();
-        let role = block.role.filter(|_| is_a_block)?;
-        let file = block.file;
-        Some(LaidOut { file, role })
+        Some(LaidOut {
+            called: block.number,
+            role: block.role.filter(|_| is_a_block)?,
+            file: block.file,
+        })
     });
     Ok(shown.collect())
 }
@@ -215,11 +224,13 @@ fn bring_back_what_no_list_names(notes: &Notes) -> Result<(), NotesRefusal> {
         return set_aside_what_no_list_names(notes);
     }
     let mut blocks = Vec::new();
+    let mut called = BlockNumber::FIRST;
     for block in files_that_no_list_names(notes)? {
         let file = block.path()?;
         if file_text(&notes.workspace, &file).is_ok() {
-            let role = A_NOTE;
-            blocks.push(LaidOut { file, role });
+            let role = A_TEXT;
+            blocks.push(LaidOut { called, file, role });
+            called = called.next();
         }
     }
     if blocks.is_empty() {

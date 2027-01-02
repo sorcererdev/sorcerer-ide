@@ -1,4 +1,4 @@
-//! Code that a person puts into the notes with the list of the definitions: under which block it goes, what is typed behind
+//! Code that a person puts into the notes with the list of the definitions: below which block it goes, what is typed behind
 //! the key, and what is said where it cannot be put there.
 
 mod support;
@@ -30,12 +30,12 @@ fn on_the_notes(old: &str) -> TwoBuffers {
     two
 }
 
-/// Each block of the notes as its depth, what it is and its first line, such as `1 code fn now(&self) -> SystemTime {`.
+/// Each block of the notes as what it is and its first line, such as `code fn now(&self) -> SystemTime {`.
 fn listed(two: &TwoBuffers) -> Vec<String> {
     let in_short = |block: &WireBlock| {
         let role = block.role.as_ref().expect("each block there has a role");
         let first_line = block.text.trim_start().lines().next().unwrap_or_default();
-        format!("{} {} {first_line}", role.depth, role.kind)
+        format!("{} {first_line}", role.kind)
     };
     let blocks = two.view(Buffer::Notes).blocks().iter();
     blocks.map(in_short).collect()
@@ -61,7 +61,7 @@ fn what_is_found_in_the_notes_is_put_under_the_note() {
 
         two.press(PUT_NOW);
 
-        let now = format!("1 code {NOW}");
+        let now = format!("code {NOW}");
         assert_eq!(listed(&two)[1..], [now], "{with_both}");
         assert_eq!(line_of_the_block_with_the_cursor(&two), NOW);
         assert_eq!(two.buffers.view().buffer(), Buffer::Notes);
@@ -77,7 +77,7 @@ fn in_empty_notes_it_is_the_first_block() {
 
     two.press(PUT_NOW);
 
-    assert_eq!(listed(&two), [format!("0 code {NOW}")]);
+    assert_eq!(listed(&two), [format!("code {NOW}")]);
 }
 
 /// Nothing is heard from the core between these keys.
@@ -89,7 +89,7 @@ fn what_is_typed_behind_enter_goes_into_the_code() {
     two.press_at_once("enter O / / space x escape");
     two.settle();
 
-    assert_eq!(listed(&two), ["0 note a wish", "1 code // x"]);
+    assert_eq!(listed(&two), ["text a wish", "code // x"]);
 }
 
 #[test]
@@ -99,13 +99,10 @@ fn a_question_on_the_code_tells_the_agent_of_it() {
 
     two.press("space q w h y escape enter");
 
-    let now = format!("1 code {NOW}");
-    assert_eq!(
-        listed(&two),
-        ["0 note a wish", now.as_str(), "2 question why"]
-    );
+    let now = format!("code {NOW}");
+    assert_eq!(listed(&two), ["text a wish", now.as_str(), "question why"]);
     let told = two.core.task_agents.programs.started()[0].input.clone();
-    let code = format!("  code, {A_PATH}, lines 35 to 37:\n  {NOW}\n");
+    let code = format!("code, {A_PATH}, lines 35 to 37:\n{NOW}\n");
     assert!(told.contains(&code), "{told}");
 }
 
@@ -117,7 +114,7 @@ fn undo_takes_the_code_out() {
     two.press("u");
     two.take_what_has_come();
 
-    assert_eq!(listed(&two), ["0 note a wish"]);
+    assert_eq!(listed(&two), ["text a wish"]);
 }
 
 #[test]
@@ -128,7 +125,7 @@ fn a_whole_file_is_put_there_too() {
 
     let notes = two.view(Buffer::Notes).blocks();
     assert_eq!(listed(&two).len(), 2);
-    assert!(listed(&two)[1].starts_with("1 code "), "{:?}", listed(&two));
+    assert!(listed(&two)[1].starts_with("code "), "{:?}", listed(&two));
     assert_eq!(
         (notes[1].kind.as_str(), notes[1].file.as_str()),
         ("file", A_PATH)

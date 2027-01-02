@@ -60,7 +60,7 @@ pub(crate) enum Asked {
     Left { landing: Position },
     /// An empty block of the notes, to be made.
     Made,
-    /// A block, to be moved, or to have what is under it folded away or shown.
+    /// A block, to be moved, or closed to its header or opened.
     Arranged,
     /// The definition at the cursor, for the question whether to delete it. It is look number `look`.
     Definition { look: usize },
@@ -136,7 +136,7 @@ enum Wanted {
         at: Option<u64>,
         what: WireToMake,
     },
-    /// A block moved, or what is under it folded away or shown.
+    /// A block moved, or closed to its header or opened.
     Arrange(ArrangeStep),
     /// The definition at the cursor, with `request`. It is look number `look`: the core may still be reading the
     /// file.
@@ -602,7 +602,7 @@ impl Exchange {
         self.wanted = Some(Wanted::MakeHere { at, what });
     }
 
-    /// Has a block moved, or what is under it folded away or shown.
+    /// Has a block moved, or closed to its header or opened.
     pub(crate) fn ask_to_arrange(&mut self, step: ArrangeStep) {
         self.wanted = Some(Wanted::Arrange(step));
     }

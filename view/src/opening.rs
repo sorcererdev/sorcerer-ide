@@ -105,7 +105,7 @@ impl Opening {
     /// The core is to have the document show the notes that there are.
     pub(crate) fn of_the_notes() -> Opening {
         Opening::ToSend {
-            request: Request::OpenNoteBlocks,
+            request: Request::OpenFlatNotes,
             then: Awaited::NotesOpen,
         }
     }

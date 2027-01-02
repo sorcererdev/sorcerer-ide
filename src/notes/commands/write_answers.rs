@@ -4,13 +4,12 @@ use crate::agents::WhyFailed;
 use crate::documents::commands::add_block::AddBlockRequest;
 use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_block};
 use crate::documents::commands::set_role::{SetRoleRequest, set_role};
-use crate::documents::commands::show_code_under::{
-    CodeToShow, ShowCodeUnderRequest, show_code_under,
-};
+use crate::documents::commands::show_code_of::{CodeToShow, ShowCodeOfRequest, show_code_of};
+use crate::documents::commands::take_offered::take_offered;
 use crate::documents::queries::every_block::every_block;
 use crate::documents::{
     Asking, AskingState, BlockListed, BlockNumber, BlocksInside, DocumentsRefusal,
-    MOST_BLOCKS_IN_A_CALL, Place, Role, RoleKind, ShownOrAway,
+    MOST_BLOCKS_IN_A_CALL, Offered, Place, Role, RoleKind, ShownOrAway,
 };
 use crate::notes::commands::give_block::give_anew;
 use crate::notes::commands::open_blocks::{list_now, make_file};
@@ -32,18 +31,20 @@ use std::time::SystemTime;
 /// and below it what the agent said last. It is called after each piece of news of the tasks, and after an undo or a redo in
 /// the notes.
 ///
-/// A question that was answered is done, and the answer is a block below all that is under it, one deeper, by the agent.
+/// A question that was answered is done, and the answer is a block right below it, by the agent, that names the question.
 /// One that failed says why, and one that the person stopped is open again. No cursor moves, and it is no step of the
 /// history: an undo is still about what the person did last. One whose agent did not take up an earlier conversation is given
 /// again at once, as one that begins anew.
 ///
-/// What its agent changed is counted on the block, also where it failed or was stopped, and is shown as blocks of code under
-/// the answer, or under the block itself where there is none. They are folded away there (see `show_code_under`). So that no
+/// What its agent changed is counted on the block, also where it failed or was stopped, and is shown as blocks of code below
+/// the answer, or below the block itself where there is none. Each is closed to its header (see `show_code_of`). So that no
 /// change is missed, the end is written once all that came before it was followed: nobody waits for that, and it is news of
 /// the task (see `take_the_end`). Of more than 20 pieces of code the first 20 are shown, and the count has them all.
 ///
 /// A question that was taken out keeps its end waiting until an undo shows it. Once a save has forgotten it there is nowhere
 /// to write, and the answer is with the task. Each end is written once, whoever calls this at the same time.
+///
+/// What the agent offered to show is kept on the block too, however it ended, and is shown nowhere (see `show_offered_here`).
 pub fn write_answers(notes: &Notes) {
     if !is_something_to_write(notes) {
         return;
@@ -106,13 +107,15 @@ fn write_the_end(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), 
     };
     let is_done = matches!(state, AskingState::Done { .. });
     let changed = what_it_changed(notes, task);
-    set_state(notes, block, state, changed.count)?;
-    let answer = if is_done {
-        write_the_answer(notes, block.number, task)?
-    } else {
-        None
+    let left = Left {
+        changed: changed.count,
+        offered: what_it_offered(notes, task),
     };
-    show_the_code(notes, answer.unwrap_or(block.number), changed.code)
+    set_state(notes, block, state, left)?;
+    if is_done {
+        write_the_answer(notes, block.number, task)?;
+    }
+    show_the_code(notes, block.number, changed.code)
 }
 
 /// What the agent of `task` changed and no person has decided on. A task that failed or was stopped has some too.
@@ -123,12 +126,21 @@ fn what_it_changed(notes: &Notes, task: &Task) -> ChangedBy {
     })
 }
 
+/// The code that the agent of `task` offered to show. From here on it is on the block alone.
+fn what_it_offered(notes: &Notes, task: &Task) -> Vec<Offered> {
+    let session = task.session;
+    session.map_or_else(Vec::new, |session| take_offered(&notes.documents, session))
+}
+
 /// The conversation that `task` was to go on from is gone, and nothing was done. So its block is given again as one that
 /// begins anew, which cannot fail for this. The person hears of it only where that is refused.
 fn begin_anew(notes: &Notes, block: &BlockListed, task: &Task) -> Result<(), NotesRefusal> {
     match give_anew(notes, block.number, task) {
         Ok(_) => Ok(()),
-        Err(refusal) => set_state(notes, block, not_given_again(&refusal, task.ended_at), 0),
+        Err(refusal) => {
+            let state = not_given_again(&refusal, task.ended_at);
+            set_state(notes, block, state, Left::default())
+        }
     }
 }
 
@@ -146,14 +158,10 @@ fn not_given_again(refusal: &NotesRefusal, at: Option<SystemTime>) -> AskingStat
 }
 
 /// An agent that said nothing has no answer.
-fn write_the_answer(
-    notes: &Notes,
-    asked: BlockNumber,
-    task: &Task,
-) -> Result<Option<BlockNumber>, NotesRefusal> {
+fn write_the_answer(notes: &Notes, asked: BlockNumber, task: &Task) -> Result<(), NotesRefusal> {
     let text = text_of_a_block(&task.words);
     if text.is_empty() || list_now(notes)?.block(asked).is_none() {
-        return Ok(None);
+        return Ok(());
     }
     let author = task.session.map_or(Author::Person, Author::Session);
     let add = AddBlockRequest {
@@ -161,29 +169,25 @@ fn write_the_answer(
         file: make_file(notes, &text, author)?,
         node: None,
         at: None,
-        place: Place::LastUnder(asked),
+        place: Place::Behind(asked),
     };
     let role = Role {
-        kind: RoleKind::Answer,
-        depth: 0,
+        kind: RoleKind::Answer { of: Some(asked) },
     };
-    let made_by = MadeBy::Itself;
-    let made = make_block(
-        &notes.documents,
-        &MakeBlockRequest {
-            add,
-            role,
-            made_by,
-            inside: BlocksInside::GoAway,
-        },
-    )?;
-    Ok(Some(made.block.number))
+    let request = MakeBlockRequest {
+        add,
+        role,
+        made_by: MadeBy::Itself,
+        inside: BlocksInside::GoAway,
+    };
+    make_block(&notes.documents, &request)?;
+    Ok(())
 }
 
-/// Shows what was changed under `under`, folded away. What cannot be shown was counted all the same.
+/// Shows what was changed as the code of the block `of`, closed. What cannot be shown was counted all the same.
 fn show_the_code(
     notes: &Notes,
-    under: BlockNumber,
+    of: BlockNumber,
     code: Vec<CodeChanged>,
 ) -> Result<(), NotesRefusal> {
     let first = code.into_iter().take(MOST_BLOCKS_IN_A_CALL);
@@ -191,33 +195,42 @@ fn show_the_code(
         file: code.file,
         node: code.node.map(HeldNode::of),
     });
-    let request = ShowCodeUnderRequest {
+    let request = ShowCodeOfRequest {
         document: notes_document()?,
-        under,
+        of,
         code: to_show.collect(),
     };
-    Ok(show_code_under(&notes.documents, &request)?)
+    Ok(show_code_of(&notes.documents, &request)?)
 }
 
-/// Has `block` say how far it is, and that its agent has `changed` so many definitions and files.
+/// What the agent of a task left behind for its block.
+#[derive(Default)]
+struct Left {
+    /// How many definitions and files it changed.
+    changed: usize,
+    offered: Vec<Offered>,
+}
+
+/// Has `block` say how far it is, and what its agent has `left`.
 fn set_state(
     notes: &Notes,
     block: &BlockListed,
     state: AskingState,
-    changed: usize,
+    left: Left,
 ) -> Result<(), NotesRefusal> {
     let Some(role) = block.role.as_ref() else {
         return Ok(());
     };
     let now = |asking: &Asking| Asking {
         state,
-        changed,
+        changed: left.changed,
+        offered: left.offered,
         ..asking.clone()
     };
     let kind = match &role.kind {
         RoleKind::Question(asking) => RoleKind::Question(now(asking)),
         RoleKind::Task(asking) => RoleKind::Task(now(asking)),
-        RoleKind::Note | RoleKind::Answer | RoleKind::Code => return Ok(()),
+        RoleKind::Text | RoleKind::Answer { .. } | RoleKind::Code { .. } => return Ok(()),
     };
     let request = SetRoleRequest {
         document: notes_document()?,
@@ -230,7 +243,7 @@ fn set_state(
 /// A block whose task is gone, as 20 newer ones ended while it was away, would say for good that an agent is at work.
 fn open_what_nobody_works_on(notes: &Notes) {
     for block in blocks_nobody_works_on(notes) {
-        drop(set_state(notes, &block, AskingState::Open, 0));
+        drop(set_state(notes, &block, AskingState::Open, Left::default()));
     }
 }
 

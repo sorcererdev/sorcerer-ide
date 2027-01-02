@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::workspace::{ChangeNumber, FilePath, Refusal, SessionNumber};
 
 use super::block::BlockNumber;
-use super::moving::{Moved, Stood};
+use super::moving::Moved;
 use super::own_changes::BlockBytes;
 use super::refusal::DocumentsRefusal;
 
@@ -117,10 +117,12 @@ pub enum Step {
     Deleted,
     /// They put text back in files, whichever blocks show it, as a reject of an agent's change does.
     PutBack,
-    /// They made a block with a role, such as a note or a question.
+    /// They made a block with a role, such as a text or a question.
     Made,
-    /// They moved a block with all that is under it.
+    /// They moved a block, with its whole exchange.
     Moved(Moved),
+    /// They had the code shown that an agent had offered.
+    ShowedOffered,
     /// Not a person but the agent of this session showed blocks, or took some out, in one call or more.
     ByAnAgent(SessionNumber),
 }
@@ -154,8 +156,6 @@ pub struct BlocksAway {
     pub once_undone: Vec<BlockNumber>,
     /// Those that the agent of the group brought, or the one that a person made. An undo takes them out.
     pub brought: Vec<BlockNumber>,
-    /// Where those stood that went and have a role, top first. They come back there, whatever came into the list since.
-    pub stood: Vec<Stood>,
 }
 
 impl Group {
@@ -274,8 +274,8 @@ impl Groups {
     }
 
     /// The groups once a person took `blocks` out. That is a group of its own, with no change to a file, and nothing is
-    /// added to it. Those undone are forgotten, as by typing. `stood` says where those of them stood that have a role.
-    pub fn took_out(self, blocks: Vec<BlockNumber>, stood: Vec<Stood>) -> Groups {
+    /// added to it. Those undone are forgotten, as by typing.
+    pub fn took_out(self, blocks: Vec<BlockNumber>) -> Groups {
         let number = self.next_number();
         self.with_one_more(Group {
             number,
@@ -283,7 +283,6 @@ impl Groups {
             changes: Vec::new(),
             away: BlocksAway {
                 once_made: blocks,
-                stood,
                 ..BlocksAway::default()
             },
         })
@@ -305,7 +304,7 @@ impl Groups {
         })
     }
 
-    /// The groups once a person moved a block with all that is under it. That is a step too, and it holds no edit: the undo
+    /// The groups once a person moved a block, with its whole exchange. That is a step too, and it holds no edit: the undo
     /// puts it back.
     pub fn moved_a_block(self, moved: Moved) -> Groups {
         let number = self.next_number();
@@ -314,6 +313,22 @@ impl Groups {
             step: Step::Moved(moved),
             changes: Vec::new(),
             away: BlocksAway::default(),
+        })
+    }
+
+    /// The groups once a person had the blocks `brought` shown that an agent had offered, and the blocks `went` made way for
+    /// them. An undo takes out the one and shows the other again.
+    pub fn showed_offered(self, brought: Vec<BlockNumber>, went: Vec<BlockNumber>) -> Groups {
+        let number = self.next_number();
+        self.with_one_more(Group {
+            number,
+            step: Step::ShowedOffered,
+            changes: Vec::new(),
+            away: BlocksAway {
+                once_made: went,
+                brought,
+                ..BlocksAway::default()
+            },
         })
     }
 

@@ -3,7 +3,7 @@
 
 use sorcerer_ide::protocol::messages::{
     Answer, Message, Push, Reply, Request, WireBlock, WireBlockChange, WireBrought, WireEdit,
-    WireMade, WireRefusal,
+    WireMade, WireRefusal, WireRole,
 };
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::view::View;
@@ -165,5 +165,21 @@ pub fn block_after(number: u64, text: &str) -> WireBlock {
         version: version(number),
         last_change: number,
         ..block(1, text)
+    }
+}
+
+/// The role of an open block that is of no other, of this `kind` alone.
+pub fn role(kind: &str) -> WireRole {
+    WireRole {
+        kind: kind.to_string(),
+        of: None,
+        closed: false,
+        state: None,
+        at: None,
+        why: None,
+        place: None,
+        changed: 0,
+        offered: 0,
+        sent: None,
     }
 }

@@ -155,7 +155,7 @@ fn space_x_in_the_notes_takes_one_block_out_and_the_keys_for_definitions_none() 
     two.press("u");
     assert_eq!(
         two.listed_in_the_notes(),
-        ["0 note: a wish", "0 task open: go"]
+        ["0 text: a wish", "0 task open: go"]
     );
 }
 

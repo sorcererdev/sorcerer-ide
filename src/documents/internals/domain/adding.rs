@@ -9,7 +9,6 @@ use super::block::{Block, BlockNumber};
 use super::document::{Document, Place};
 use super::refusal::DocumentsRefusal;
 use super::role::Role;
-use super::runs::depth_given;
 
 /// A place in one text of a file: the byte 1,028 of the version `5613ed51` is the `s` of `self.time`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,38 +143,11 @@ impl Document {
             Place::Top => Ok(0),
             Place::Bottom => Ok(self.blocks.len()),
             Place::Below(above) => Ok(self.index_of(above)? + 1),
-            Place::LastUnder(above) | Place::Behind(above) => {
-                self.index_below_the_run_of(above, place)
+            Place::Behind(above) => {
+                let last = self.exchange_of(above).last().copied();
+                Ok(self.index_of(last.unwrap_or(above))? + 1)
             }
         }
-    }
-
-    /// The index right below all that is under the shown block `above`, for a block that is made at `place`.
-    ///
-    /// The away blocks there that are deeper than the new one go before it. They come back under what is above them, and
-    /// not under the new one. An away block among the shown ones of the run says nothing of where that ends.
-    fn index_below_the_run_of(
-        &self,
-        above: BlockNumber,
-        place: Place,
-    ) -> Result<usize, DocumentsRefusal> {
-        let last = self.run_of(above).last().copied().unwrap_or(above);
-        let below = self.index_of(last)? + 1;
-        let depth = self.depth_at(place).unwrap_or_default();
-        let deeper = self.blocks[below..].iter();
-        let deeper = deeper.take_while(|block| !block.is_shown() && depth_given(block) > depth);
-        Ok(below + deeper.count())
-    }
-
-    /// How deep a block with a role is that is made at `place`. `None` where the place says nothing of that.
-    pub fn depth_at(&self, place: Place) -> Option<usize> {
-        let (above, deeper) = match place {
-            Place::Top | Place::Bottom | Place::Below(_) => return None,
-            Place::LastUnder(above) => (above, 1),
-            Place::Behind(above) => (above, 0),
-        };
-        let index = self.blocks().position(|shown| shown.number() == above)?;
-        Some(self.nesting().depth(index) + deeper)
     }
 
     /// The index of a shown block. An away one is refused as `NoSuchBlock`.

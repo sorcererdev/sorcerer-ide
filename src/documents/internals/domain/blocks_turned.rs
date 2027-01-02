@@ -8,13 +8,13 @@ use crate::workspace::{FilePath, FileText};
 use super::block::{Block, BlockNow, BlockNumber};
 use super::brought::Brought;
 
+use super::closing::{AsListed, Shut};
 use super::document::Document;
 use super::document_event::DocumentEvent;
 use super::document_name::DocumentName;
 use super::finding::FindingNumber;
-use super::folding::AsListed;
 use super::groups::{BlocksAway, Group, Step, Way};
-use super::moving::{Moved, Stood};
+use super::moving::Moved;
 use super::refusal::DocumentsRefusal;
 use super::role::Role;
 
@@ -32,10 +32,8 @@ pub struct BlocksTurned {
     pub stayed_away: Vec<BlockNumber>,
     /// Those that went, whichever way that came.
     went: Vec<BlockNumber>,
-    /// Where those of them stood that have a role.
-    stood: Vec<Stood>,
-    /// Those that the turn is about and that were folded away. What was over them is open now.
-    was_folded_away: Vec<BlockNumber>,
+    /// Those that were closed and are open now, as what was typed in them is changed.
+    opened: Vec<BlockNumber>,
     /// The list as it was before.
     before: Vec<AsListed>,
 }
@@ -48,7 +46,7 @@ impl Document {
     /// - A redo takes those out once more, and shows again the ones that went for them when it was undone. For a
     ///   deleted definition it takes out whatever the deletion leaves blank this time, among `had_text`, the shown
     ///   blocks that had a text before it.
-    /// - Each that is taken out goes with its run. An answer came by itself under the question that is undone, and nobody
+    /// - Each that is taken out goes with its answer and its code. Those came by themselves to the question, and nobody
     ///   made it in a step of its own.
     pub fn with_blocks_turned(
         self,
@@ -59,61 +57,43 @@ impl Document {
     ) -> BlocksTurned {
         let away = &group.away;
         let finding = self.findings.next();
-        let in_sight = BlocksTurned::of(self).with_all_in_sight_of(way, group);
-        if let Step::Moved(moved) = group.step {
-            return in_sight.with_it_moved(way, moved);
-        }
-        let document = &in_sight.document;
-        let turned = match (way, group.step) {
-            (Way::Undo, _) => {
-                let brought = document.runs_of(&away.brought);
-                let without_those_brought = in_sight.without_these(&brought, texts);
-                without_those_brought.with_these_back_in_place(
-                    &away.once_made,
-                    &away.stood,
-                    texts,
-                    finding,
-                )
-            }
+        let brought = self.all_that_goes_with(&away.brought);
+        let went = self.all_that_goes_with(&away.once_made);
+        let in_sight = BlocksTurned::of(self).with_what_was_typed_open(group);
+        match (way, group.step) {
+            (_, Step::Moved(moved)) => in_sight.with_it_moved(way, moved),
+            (Way::Undo, _) => in_sight.without_these(&brought, texts).with_these_back(
+                &away.once_made,
+                texts,
+                finding,
+            ),
             (Way::Redo, Step::Deleted) => in_sight
                 .without_those_left_blank(had_text, texts)
                 .with_these_back(&away.once_undone, texts, finding),
-            (Way::Redo, _) => {
-                let went = document.runs_of(&away.once_made);
-                let without_those_that_went = in_sight.without_these(&went, texts);
-                without_those_that_went.with_these_back_in_place(
-                    &away.once_undone,
-                    &away.stood,
-                    texts,
-                    finding,
-                )
-            }
-        };
-        turned.with_those_shown_in_sight()
+            (Way::Redo, _) => in_sight.without_these(&went, texts).with_these_back(
+                &away.once_undone,
+                texts,
+                finding,
+            ),
+        }
     }
 
-    /// The files of each block that a turn of `group` that way may show, take out or give another depth.
+    /// The files of each block that a turn of `group` that way may show or take out.
     pub fn files_that_turn(&self, way: Way, group: &Group) -> BTreeSet<FilePath> {
         let away = &group.away;
         let taken_out = match way {
-            Way::Undo => self.runs_of(&away.brought),
-            Way::Redo => self.runs_of(&away.once_made),
+            Way::Undo => self.all_that_goes_with(&away.brought),
+            Way::Redo => self.all_that_goes_with(&away.once_made),
         };
         let moved = match group.step {
-            Step::Moved(moved) => {
-                let turned = BlocksTurned::of(self.clone()).with_it_moved(way, moved);
-                let told_anew = turned.document.told_anew_since(&turned.before);
-                [turned.shown, told_anew].concat()
-            }
+            Step::Moved(moved) => vec![moved.block],
             _ => Vec::new(),
         };
-        let files = taken_out.iter().chain(&moved);
-        let files = files.filter_map(|number| self.shown_or_away(*number));
+        let opened = self.closed_among(&typed_in(group));
+        let turned = [taken_out, moved, opened].concat().into_iter();
+        let files = turned.filter_map(|number| self.shown_or_away(number));
         let files = files.map(|block| block.file().clone());
-        files
-            .chain(self.files_of(away))
-            .chain(self.files_of_each_fold())
-            .collect()
+        files.chain(self.files_of(away)).collect()
     }
 
     /// The shown blocks of `file` that have more than blanks in its `text`, to which the document was followed.
@@ -202,7 +182,9 @@ impl Document {
 
     /// The document with the role `role` on its block `number`, shown or away.
     pub fn with_role(self, number: BlockNumber, role: &Role) -> Document {
-        self.with_block_changed(number, |block| block.with_role(Some(role.clone())))
+        let with_it = self.with_block_changed(number, |block| block.with_role(Some(role.clone())));
+        let blocks = with_it.blocks.clone();
+        with_it.with_order(blocks)
     }
 
     pub(super) fn with_block_changed(
@@ -245,39 +227,17 @@ impl BlocksTurned {
             shown: Vec::new(),
             stayed_away: Vec::new(),
             went: Vec::new(),
-            stood: Vec::new(),
-            was_folded_away: Vec::new(),
+            opened: Vec::new(),
         }
     }
 
-    /// This with each block in sight that the turn of `group` changes, takes out or moves. A block that goes with the one
-    /// that it is under is folded away with that, if it was so.
-    fn with_all_in_sight_of(self, way: Way, group: &Group) -> BlocksTurned {
-        let typed_in = group.changes.iter().flat_map(|change| &change.typed_in);
-        let typed_in: Vec<BlockNumber> = typed_in.copied().collect();
-        let away = &group.away;
-        let goes = match (group.step, way) {
-            (Step::Moved(moved), _) => vec![moved.block],
-            (_, Way::Undo) => self.document.topmost_of(&away.brought),
-            (_, Way::Redo) => self.document.topmost_of(&away.once_made),
-        };
-        self.with_in_sight(&typed_in).with_in_sight(&goes)
-    }
-
-    /// This with nothing folded over those that are shown again. One that came back with the block that it is under is
-    /// folded away under that, if it was so.
-    fn with_those_shown_in_sight(self) -> BlocksTurned {
-        let shown = self.document.topmost_of(&self.shown);
-        self.with_in_sight(&shown)
-    }
-
-    fn with_in_sight(mut self, blocks: &[BlockNumber]) -> BlocksTurned {
-        let order = self.document.order();
-        let is_folded_away =
-            |block: &&BlockNumber| self.document.block(**block).is_ok() && !order.contains(block);
-        let folded_away: Vec<BlockNumber> = blocks.iter().filter(is_folded_away).copied().collect();
-        self.document = self.document.with_in_sight(&folded_away);
-        self.was_folded_away.extend(folded_away);
+    /// This with each closed block open in which something was typed that the turn of `group` changes: it is seen.
+    fn with_what_was_typed_open(mut self, group: &Group) -> BlocksTurned {
+        self.opened = self.document.closed_among(&typed_in(group));
+        let opened = self.opened.iter();
+        self.document = opened.fold(self.document, |document, number| {
+            document.with_shut(*number, Shut::Open)
+        });
         self
     }
 
@@ -303,19 +263,23 @@ impl BlocksTurned {
             Way::Undo => moved.from,
             Way::Redo => moved.to,
         };
-        let Some(document) = self.document.with_it_moved(moved.block, to) else {
+        let Some(document) = self.document.with_it_moved(moved.head, to) else {
             return self;
         };
-        let moved = BlocksTurned {
-            document,
-            shown: vec![moved.block],
-            ..self
+        let is_still_in_it = document.exchange_of(moved.head).contains(&moved.block);
+        let goes_to = if is_still_in_it {
+            moved.block
+        } else {
+            moved.head
         };
-        moved.with_those_shown_in_sight()
+        BlocksTurned {
+            document,
+            shown: vec![goes_to],
+            ..self
+        }
     }
 
-    fn without_these(mut self, blocks: &[BlockNumber], texts: &Texts) -> BlocksTurned {
-        self.stood.extend(self.document.where_they_stand(blocks));
+    fn without_these(self, blocks: &[BlockNumber], texts: &Texts) -> BlocksTurned {
         blocks
             .iter()
             .fold(self, |turned, block| turned.without(*block, texts))
@@ -337,39 +301,6 @@ impl BlocksTurned {
             document: self.document.with_block_away(number, text),
             ..self
         }
-    }
-
-    /// This with those of `blocks` shown again that can be. First come those of `stood`, top first, each where it stood: the
-    /// one that it is under is back before it.
-    fn with_these_back_in_place(
-        self,
-        blocks: &[BlockNumber],
-        stood: &[Stood],
-        texts: &Texts,
-        finding: FindingNumber,
-    ) -> BlocksTurned {
-        let (in_place, others): (Vec<BlockNumber>, Vec<BlockNumber>) = blocks
-            .iter()
-            .partition(|block| stood.iter().any(|stood| stood.block == **block));
-        let in_place = stood.iter().filter(|stood| in_place.contains(&stood.block));
-        in_place
-            .fold(self, |turned, stood| {
-                turned.with_this_back_in_place(*stood, texts, finding)
-            })
-            .with_these_back(&others, texts, finding)
-    }
-
-    fn with_this_back_in_place(
-        self,
-        stood: Stood,
-        texts: &Texts,
-        finding: FindingNumber,
-    ) -> BlocksTurned {
-        if self.document.block(stood.block).is_ok() {
-            return self;
-        }
-        let document = self.document.with_it_where_it_stood(stood);
-        BlocksTurned { document, ..self }.with_this_back(stood.block, texts, finding)
     }
 
     /// This with those of `blocks` shown again that can be, from the top of each file down. Of two that begin at
@@ -422,29 +353,25 @@ impl BlocksTurned {
     /// Once undone it remembers which blocks went for those that came back, and which stayed away in the redo
     /// before. Once made again it has those away that went now, or went before and are away still.
     pub fn away_from_now_on(&self, way: Way, before: &BlocksAway) -> BlocksAway {
-        let is_away = |number: &BlockNumber| self.document.block(*number).is_err();
         let still_away = |blocks: &[BlockNumber]| -> Vec<BlockNumber> {
-            blocks.iter().copied().filter(is_away).collect()
+            let blocks = blocks.iter().copied();
+            blocks
+                .filter(|number| self.document.block(*number).is_err())
+                .collect()
         };
         let went = self.went.iter().copied();
         let once_undone = still_away(&before.once_undone).into_iter();
         let brought = before.brought.clone();
-        let went_before = before.stood.iter().copied();
-        let went_before = went_before.filter(|stood| is_away(&stood.block));
-        let went_before = went_before.filter(|stood| !self.went.contains(&stood.block));
-        let stood = went_before.chain(self.stood.iter().copied()).collect();
         match way {
             Way::Undo => BlocksAway {
                 once_made: before.once_made.clone(),
                 once_undone: once_each(once_undone.chain(went)),
                 brought,
-                stood,
             },
             Way::Redo => BlocksAway {
                 once_made: once_each(still_away(&before.once_made).into_iter().chain(went)),
                 once_undone: once_each(once_undone),
                 brought,
-                stood,
             },
         }
     }
@@ -452,7 +379,7 @@ impl BlocksTurned {
     /// The blocks that are shown again, in the order of the document, top first.
     pub fn shown_top_first(&self) -> Vec<BlockNumber> {
         let mut order = self.document.order();
-        order.retain(|number| self.shown.contains(number) || self.was_folded_away.contains(number));
+        order.retain(|number| self.shown.contains(number) || self.opened.contains(number));
         order
     }
 
@@ -499,4 +426,10 @@ impl BlocksTurned {
 fn once_each(blocks: impl Iterator<Item = BlockNumber>) -> Vec<BlockNumber> {
     let once: BTreeSet<BlockNumber> = blocks.collect();
     once.into_iter().collect()
+}
+
+/// The blocks in which the edits of `group` were typed.
+fn typed_in(group: &Group) -> Vec<BlockNumber> {
+    let typed_in = group.changes.iter().flat_map(|change| &change.typed_in);
+    typed_in.copied().collect()
 }

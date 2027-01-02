@@ -1,6 +1,6 @@
 //! The sessions connected now and those that are expected, behind one lock, and the names of all there were.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
@@ -29,6 +29,8 @@ struct Held {
     clients: BTreeMap<SessionNumber, Client>,
     /// Who each session is, whatever it is called, also of those that are closed.
     who: BTreeMap<SessionNumber, WhoItIs>,
+    /// Those that showed the ticket of a program that the core started, closed ones too.
+    started_here: BTreeSet<SessionNumber>,
     next_number: SessionNumber,
 }
 
@@ -49,6 +51,7 @@ impl Default for ConnectedSessions {
                 expected: ExpectedSessions::default(),
                 clients: BTreeMap::new(),
                 who: BTreeMap::new(),
+                started_here: BTreeSet::new(),
                 next_number: SessionNumber::FIRST,
             }),
         }
@@ -139,7 +142,13 @@ impl ConnectedSessions {
             session.may_call = session.may_call.at_most(at_most);
         }
         held.clients.insert(number, is.name);
+        held.started_here.insert(number);
         Claimed::Yes
+    }
+
+    /// Whether session `number`, connected or not, showed the ticket of a program that the core started.
+    pub fn was_started_here(&self, number: SessionNumber) -> bool {
+        self.locked().started_here.contains(&number)
     }
 
     /// The session that showed `ticket`, for as long as the ticket is given out.
