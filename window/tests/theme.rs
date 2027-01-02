@@ -36,6 +36,26 @@ fn a_header_is_easy_to_read_on_both_its_bands_in_every_theme() {
     }
 }
 
+/// Letters on a light that moves are read a moment later where it has gone, so there the 3 of large text is enough.
+#[test]
+fn a_header_at_work_is_read_on_its_band_and_under_the_light_in_every_theme() {
+    for theme in every_theme() {
+        for (name, palette) in [("light", theme.light), ("dark", theme.dark)] {
+            let band = palette.at_work_band();
+            let brightest = band.blend(palette.at_work_light());
+            for (behind, least) in [(band, 4.5), (brightest, 3.0)] {
+                let contrast = contrast_of(palette.at_work(), behind);
+
+                assert!(
+                    contrast >= least,
+                    "{} {name}: {contrast}, not {least}, on {behind:?}",
+                    theme.name
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn the_two_bands_are_told_apart_and_from_the_background() {
     for theme in every_theme() {

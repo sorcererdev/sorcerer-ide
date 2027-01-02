@@ -4,6 +4,7 @@ pub mod choosing_a_theme;
 pub mod coloring;
 pub mod document_window;
 pub mod frame_element;
+pub mod glowing;
 pub mod kept_rows;
 pub mod listeners;
 pub mod measuring;

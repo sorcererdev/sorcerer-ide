@@ -19,6 +19,8 @@ pub(crate) struct DrawnRow {
     pub(crate) x: Pixels,
     /// The color of the band across the window behind a header.
     pub(crate) band: Option<Hsla>,
+    /// Whether it is the header of what an agent works at, so that the light goes over its band.
+    pub(crate) is_at_work: bool,
     /// The colors behind its text, those on top last.
     pub(crate) behind: Vec<Stretch>,
     /// What stands before it, in the margin.

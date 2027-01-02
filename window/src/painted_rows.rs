@@ -171,10 +171,18 @@ fn text_row(row: &Row, palette: &Palette, of_a_star: Hsla) -> Vec<PaintedRun> {
             text,
             brought,
             star,
+            at_work,
             ..
         } => {
-            let text = runs_with_a_star(text, palette.header, *star, of_a_star);
-            header_runs(text, brought.as_deref(), palette)
+            let clock = at_work
+                .as_ref()
+                .and_then(|at_work| at_work.clock.as_deref());
+            let color = match at_work {
+                Some(_) => palette.at_work(),
+                None => palette.header,
+            };
+            let text = runs_with_a_star(text, color, *star, of_a_star);
+            header_runs(text, brought.as_deref(), clock, color)
         }
         Row::Line { runs, .. } => runs
             .iter()
@@ -183,12 +191,19 @@ fn text_row(row: &Row, palette: &Palette, of_a_star: Hsla) -> Vec<PaintedRun> {
     }
 }
 
-/// The header's `text`, and two blanks behind it which agent `brought` the block and why. Both have the one color that is
+/// The header's `text`, and two blanks behind it which agent `brought` the block and why. All have the one `color` that is
 /// easy to read on the band.
-/// The view has cut that to the columns that are left.
-fn header_runs(text: Vec<PaintedRun>, brought: Option<&str>, palette: &Palette) -> Vec<PaintedRun> {
-    let brought = brought.map(|brought| run(&format!("  {brought}"), palette.header));
-    text.into_iter().chain(brought).collect()
+/// The view has cut that to the columns that are left. Behind the header of what an agent works at is its `clock`, with the
+/// blanks before it.
+fn header_runs(
+    text: Vec<PaintedRun>,
+    brought: Option<&str>,
+    clock: Option<&str>,
+    color: Hsla,
+) -> Vec<PaintedRun> {
+    let brought = brought.map(|brought| run(&format!("  {brought}"), color));
+    let clock = clock.map(|clock| run(clock, color));
+    text.into_iter().chain(brought).chain(clock).collect()
 }
 
 /// The rows of the tree beside the text, those that there is room for above an open list. There are none while it is

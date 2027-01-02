@@ -42,3 +42,9 @@ pub const CORE_WAIT: Duration = Duration::from_millis(250);
 
 /// How long keys that have begun wait for the next one before the menu shows what goes on with them.
 pub const KEYS_WAIT: Duration = Duration::from_millis(250);
+
+/// How long the light takes to go once over the header of what an agent works at.
+pub const LIGHT: Duration = Duration::from_millis(2_600);
+
+/// How often the clock of an agent at work has another text.
+pub const A_SECOND: Duration = Duration::from_secs(1);
