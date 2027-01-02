@@ -17,8 +17,6 @@ pub struct RowOfText<'a> {
     bytes: Range<usize>,
     /// The blanks that it is drawn with and that are no text. A first row has none.
     hang: usize,
-    /// The blanks before those, which every row of its block has, as that is under another.
-    inset: usize,
     is_first: bool,
     is_last: bool,
 }
@@ -32,7 +30,6 @@ impl<'a> RowOfText<'a> {
         let end = if is_last { line.end() } else { between.end };
         RowOfText {
             bytes: between.start.max(line.edge())..end,
-            inset: room.inset(),
             hang: if is_first {
                 0
             } else {
@@ -70,11 +67,6 @@ impl RowOfText<'_> {
         self.hang
     }
 
-    /// How many blanks are drawn before that, as its block is under another.
-    pub(crate) fn inset(&self) -> usize {
-        self.inset
-    }
-
     pub(crate) fn is_first(&self) -> bool {
         self.is_first
     }
@@ -93,17 +85,16 @@ impl RowOfText<'_> {
         last.map_or(self.bytes.start, |(at, _)| self.bytes.start + at)
     }
 
-    /// The column that `byte` is drawn at, the inset and the hang included. The line end has one column, and all of it is there: in
+    /// The column that `byte` is drawn at, the hang included. The line end has one column, and all of it is there: in
     /// `a\r\n` bytes 1, 2 and 3 are all at column 1. `byte` must be at a character boundary of the block's text: inside
     /// a character, this panics.
     pub fn column_of(&self, byte: usize) -> usize {
-        self.inset + self.column_from(self.begins_at(), byte)
+        self.column_from(self.begins_at(), byte)
     }
 
     /// The byte of the character drawn at `column`. In the blanks before it, it is the row's first, and past the last it
     /// is [`RowOfText::end`].
     pub fn byte_at(&self, column: usize) -> usize {
-        let column = column.saturating_sub(self.inset);
         self.text()
             .char_indices()
             .scan(self.hang, |end, (at, character)| {
@@ -133,19 +124,14 @@ impl RowOfText<'_> {
             let end = self.column_from((from, start), to);
             *reached = (to, end);
             let line_end = usize::from(to > self.bytes.end);
-            Some(Some(self.drawn_further_in(start..end + line_end)))
+            Some(Some(start..end + line_end))
         });
         columns.flatten().collect()
     }
 
-    /// Its first byte and the column of that, without the inset: the stops of a tab are those of the text.
+    /// Its first byte and the column of that.
     fn begins_at(&self) -> (usize, usize) {
         (self.bytes.start, self.hang)
-    }
-
-    /// `columns` of its text, as they are drawn.
-    fn drawn_further_in(&self, columns: Range<usize>) -> Range<usize> {
-        self.inset + columns.start..self.inset + columns.end
     }
 
     /// The column `byte` is drawn at, where the byte and the column of `known` are those of a place on the row. Only

@@ -149,15 +149,13 @@ fn one_of_every_action() -> Vec<Action> {
     actions.extend(
         [
             AgentAction::FirstNote,
-            AgentAction::Insert(WireToMake::ANote),
+            AgentAction::Insert(WireToMake::AText),
             AgentAction::Insert(WireToMake::AQuestion),
             AgentAction::Insert(WireToMake::ATask),
             AgentAction::GiveBlock,
             AgentAction::Fold,
             AgentAction::MoveBlock(WireDirection::Up),
             AgentAction::MoveBlock(WireDirection::Down),
-            AgentAction::MoveBlock(WireDirection::Out),
-            AgentAction::MoveBlock(WireDirection::In),
             AgentAction::CodeOfTask(3),
             AgentAction::CodeAt {
                 file: "src/a file.rs".to_string(),

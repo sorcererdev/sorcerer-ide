@@ -17,16 +17,6 @@ const SPARE_COLUMNS: usize = 2;
 /// How much further in than its line a row begins that goes on with a line of code.
 const FURTHER_IN: usize = 2;
 
-/// How much further in a block is drawn than the one that it is under.
-const DEEPER_BY: usize = 2;
-
-/// How many columns in a block at `depth` is drawn in a window of so many `columns`: 2 for each level, and a third of the
-/// window at most, so a block that is very deep has room for its text. In 40 columns depth 1 is at 2 and depth 9 at 13.
-pub(crate) fn inset_of(depth: usize, columns: Option<usize>) -> usize {
-    let at_most = columns.map_or(usize::MAX, |columns| columns / 3);
-    (depth * DEEPER_BY).min(at_most)
-}
-
 /// How much a row holds. The default is endless: no width is known yet, and every line is one row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Room {
@@ -34,8 +24,6 @@ pub struct Room {
     cells: usize,
     /// How much further in than its line a row begins that goes on with it.
     further_in: usize,
-    /// How many columns in the whole block is drawn, as it is below another. The cells begin behind them.
-    inset: usize,
 }
 
 impl Default for Room {
@@ -55,7 +43,6 @@ impl Room {
         Room {
             cells: columns.saturating_sub(SPARE_COLUMNS).max(1),
             further_in,
-            inset: 0,
         }
     }
 
@@ -64,22 +51,7 @@ impl Room {
         Room {
             cells,
             further_in: 0,
-            inset: 0,
         }
-    }
-
-    /// The same with each row `inset` columns further in, and so with less room for it: 36 cells of 38 for an inset of 2.
-    pub fn further_in_by(self, inset: usize) -> Room {
-        Room {
-            cells: self.cells.saturating_sub(inset).max(1),
-            inset,
-            ..self
-        }
-    }
-
-    /// How many columns in each row begins. Nothing of the text is there.
-    pub(crate) fn inset(self) -> usize {
-        self.inset
     }
 
     /// The column at which the rows begin that go on with the line `drawn`: that of its first character and a little

@@ -312,11 +312,9 @@ keys."space o" = { do = ["insert_note", "set mode insert"], name = "write a note
 keys."space q" = { do = ["insert_question", "set mode insert"], name = "write a question for an agent" }
 keys."space t" = { do = ["insert_task", "set mode insert"], name = "write a task for an agent" }
 keys."enter" = { do = "give_block", name = "give this to an agent, or go to its code" }
-keys."tab" = { do = "fold", name = "show or hide what is under this block" }
-keys."alt-j" = { do = "move_block down", name = "move this block down" }
-keys."alt-k" = { do = "move_block up", name = "move this block up" }
-keys."alt-h" = { do = "move_block out", name = "move this block out of the one that it is under" }
-keys."alt-l" = { do = "move_block in", name = "move this block under the one above" }
+keys."tab" = { do = "fold", name = "show or hide this block" }
+keys."alt-j" = { do = "move_block down", name = "move this, and its answer, down" }
+keys."alt-k" = { do = "move_block up", name = "move this, and its answer, up" }
 keys."space a" = { do = "find_definition", name = "put code here" }
 keys."space f" = { do = ["other_buffer", "find_file"], name = "open a file" }
 keys."space e" = { do = ["other_buffer", "tree"], name = "the files and their definitions" }

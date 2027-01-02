@@ -6,25 +6,11 @@ use sorcerer_ide::protocol::messages::{WireBlock, WirePlaceAsked, WireRole};
 use sorcerer_ide_view::frame::Row;
 use sorcerer_ide_view::local_time::LocalTime;
 use sorcerer_ide_view::view::View;
-use support::by_hand::{list_changed, pushed, replacing};
+use support::by_hand::{list_changed, pushed, replacing, role};
 use support::{block, document_at, view_of_blocks_with_mapping};
 
 /// 2026-12-31 15:31 in UTC.
 const AT: u64 = 1_798_731_060;
-
-fn role(kind: &str) -> WireRole {
-    WireRole {
-        kind: kind.to_string(),
-        depth: 0,
-        folded: false,
-        state: None,
-        at: None,
-        why: None,
-        place: None,
-        changed: 0,
-        sent: None,
-    }
-}
 
 fn is(kind: &str, state: &str, at: Option<u64>) -> WireRole {
     WireRole {
@@ -62,7 +48,7 @@ fn header_of(role: WireRole) -> String {
 #[test]
 fn a_header_says_what_its_block_is_and_how_far() {
     let said = [
-        (role("note"), "note"),
+        (role("text"), "text"),
         (role("answer"), "answer"),
         (is("question", "open", None), "○ question"),
         (is("task", "open", None), "□ task"),
@@ -126,6 +112,50 @@ fn how_much_an_agent_changed_is_behind_all_that_became_of_it() {
     }
 }
 
+/// The header where nothing is beside it: the block asked, and no answer of it is shown.
+#[test]
+fn the_places_that_an_agent_offers_are_at_the_end() {
+    let offers = |offered: usize, role: WireRole| WireRole { offered, ..role };
+    let changed = WireRole {
+        changed: 2,
+        ..is("task", "done", Some(AT))
+    };
+    let said = [
+        (
+            offers(3, changed),
+            "■ task  done 12-31 15:31 · 2 changed · 3 places",
+        ),
+        (
+            offers(1, is("question", "failed", None)),
+            "✗ question  failed · 1 place",
+        ),
+    ];
+    for (role, header) in said {
+        assert_eq!(header_of(role), header);
+    }
+}
+
+/// Each number is told once: that of the places stands with the answer, and not with what was asked as well.
+#[test]
+fn a_question_with_an_answer_leaves_the_places_to_that() {
+    for (offered, places) in [(3, "answer · 3 places"), (1, "answer · 1 place")] {
+        let asked = WireRole {
+            offered,
+            ..is("question", "done", None)
+        };
+        let answer = WireRole {
+            of: Some(1),
+            ..role("answer")
+        };
+        let blocks = vec![
+            with(block(1, "why\n"), asked),
+            with(block(2, "so\n"), answer),
+        ];
+
+        assert_eq!(headers(&view_of(blocks)), ["● question  answered", places]);
+    }
+}
+
 #[test]
 fn code_among_the_notes_says_its_file_and_its_first_line() {
     let now = WireBlock {
@@ -175,7 +205,7 @@ fn the_times_are_those_of_the_person() {
 fn unsaved_and_lost_stand_behind_the_role() {
     let unsaved = WireBlock {
         unsaved: true,
-        ..with(block(1, "one\n"), role("note"))
+        ..with(block(1, "one\n"), role("text"))
     };
     let lost = WireBlock {
         state: "lost".to_string(),
@@ -185,7 +215,7 @@ fn unsaved_and_lost_stand_behind_the_role() {
 
     assert_eq!(
         headers(&view_of(vec![unsaved, lost])),
-        ["note  unsaved", "answer  lost"]
+        ["text  unsaved", "answer  lost"]
     );
 }
 

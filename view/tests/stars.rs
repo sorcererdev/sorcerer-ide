@@ -11,22 +11,15 @@ use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::star::Star;
 use sorcerer_ide_view::view::View;
-use support::by_hand::answered;
+use support::by_hand::{answered, role};
 use support::{block, document_at, press, view_of_blocks_with_mapping};
 
 const BUILT_IN: &str = "name = \"test\"\nparent = \"vim\"\n";
 
-fn is(kind: &str, state: Option<&str>, depth: usize) -> WireRole {
+fn is(kind: &str, state: Option<&str>) -> WireRole {
     WireRole {
-        kind: kind.to_string(),
-        depth,
-        folded: false,
         state: state.map(str::to_string),
-        at: None,
-        why: None,
-        place: None,
-        changed: 0,
-        sent: None,
+        ..role(kind)
     }
 }
 
@@ -89,11 +82,11 @@ fn status(frame: &Frame) -> (&str, Option<&str>) {
 #[test]
 fn a_block_has_the_star_while_an_agent_is_at_work_on_it() {
     let view = view_of(vec![
-        with(1, is("note", None, 0)),
-        with(2, is("question", Some("at_work"), 1)),
-        with(3, is("task", Some("at_work"), 2)),
-        with(4, is("task", Some("done"), 0)),
-        with(5, is("question", Some("open"), 0)),
+        with(1, is("text", None)),
+        with(2, is("question", Some("at_work"))),
+        with(3, is("task", Some("at_work"))),
+        with(4, is("task", Some("done"))),
+        with(5, is("question", Some("open"))),
     ]);
 
     let expected = [
@@ -112,7 +105,7 @@ fn a_block_has_the_star_while_an_agent_is_at_work_on_it() {
 fn a_star_in_a_reason_is_a_letter() {
     let failed = WireRole {
         why: Some("✦ no answer".to_string()),
-        ..is("task", Some("failed"), 0)
+        ..is("task", Some("failed"))
     };
     let view = view_of(vec![with(1, failed)]);
 
@@ -122,7 +115,7 @@ fn a_star_in_a_reason_is_a_letter() {
 
 #[test]
 fn a_star_that_is_scrolled_away_is_not_in_sight() {
-    let at_work = with(1, is("task", Some("at_work"), 0));
+    let at_work = with(1, is("task", Some("at_work")));
     let mut view = view_of(vec![at_work, block(2, &"line\n".repeat(20))]);
     view.take(Input::Resize { rows: 5 });
     assert!(view.frame().has_a_star_in_sight());

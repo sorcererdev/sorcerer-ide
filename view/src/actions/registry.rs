@@ -294,12 +294,12 @@ static REGISTRY: &[Entry] = &[
     entry(
         "fold",
         "",
-        "Folds away all that is under the block with the cursor, or shows it again.",
+        "Closes the block with the cursor to its header, or opens it again.",
     ),
     entry(
         "move_block",
-        "<up, down, out or in>",
-        "Moves the block with the cursor one place, with all that is under it.",
+        "<up or down>",
+        "Moves the block with the cursor one place, with the exchange that it is in.",
     ),
     entry(
         "code_of_task",

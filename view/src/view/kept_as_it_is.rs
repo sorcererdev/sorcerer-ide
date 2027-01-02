@@ -5,7 +5,6 @@ use sorcerer_ide::protocol::messages::WireBlock;
 
 use crate::actions::edits::PlannedEdits;
 use crate::frame::CursorShape;
-use crate::layout::nesting_of;
 use crate::role_header::{is_at_work, is_kept_as_it_is};
 use crate::view::View;
 use crate::view::starting::key_at_the_start;
@@ -46,18 +45,21 @@ impl View {
         Some(format!("{what}, so it stays as it is: {key} writes a note"))
     }
 
-    /// The blocks that go as all are taken out: every one but those that an agent is at work on, each with what it is
-    /// under and what is under it. The core keeps more where an agent is at work on a block that is folded away.
+    /// The blocks that go as all are taken out: every one but those that an agent is at work on, each with all that
+    /// belongs to it.
     pub(super) fn blocks_that_go_with_all(&self) -> Vec<u64> {
         let blocks = self.blocks();
-        let nesting = nesting_of(blocks);
         let is_at_work =
-            |block: &WireBlock| has_an_agent_at_work(block) || self.was_sent_just_now(block);
-        let at_work = (0..blocks.len()).filter(|index| is_at_work(&blocks[*index]));
-        let stay = at_work.flat_map(|index| nesting.with_those_it_is_under(index));
-        let stay: Vec<usize> = stay.collect();
-        let go = (0..blocks.len()).filter(|index| !stay.contains(index));
-        go.map(|index| blocks[index].number).collect()
+            |block: &&WireBlock| has_an_agent_at_work(block) || self.was_sent_just_now(block);
+        let at_work: Vec<u64> = blocks
+            .iter()
+            .filter(is_at_work)
+            .map(|block| block.number)
+            .collect();
+        let go = blocks
+            .iter()
+            .filter(|block| !at_work.contains(&exchange_of(block)));
+        go.map(|block| block.number).collect()
     }
 
     fn is_kept(&self, block: &WireBlock) -> bool {
@@ -67,4 +69,10 @@ impl View {
 
 fn has_an_agent_at_work(block: &WireBlock) -> bool {
     block.role.as_deref().is_some_and(is_at_work)
+}
+
+/// The number of the question or the task that `block` belongs to, or its own where it belongs to none.
+fn exchange_of(block: &WireBlock) -> u64 {
+    let of = block.role.as_deref().and_then(|role| role.of);
+    of.unwrap_or(block.number)
 }

@@ -189,7 +189,8 @@ impl TwoBuffers {
         self.view(Buffer::Notes).blocks()[0].text.clone()
     }
 
-    /// Each block of the notes as its depth, what it is, how far, and its text, such as `1 question done: why?`.
+    /// Each block of the notes as 1 where it belongs to a question or a task and 0 where not, what it is, how far, whether it
+    /// is closed, and its text, such as `0 question done: why?` and `1 answer closed: It is so.`.
     pub fn listed_in_the_notes(&self) -> Vec<String> {
         let blocks = self.view(Buffer::Notes).blocks().iter();
         blocks.map(in_short).collect()
@@ -213,8 +214,10 @@ pub fn some_block_has(text: &str) -> impl Fn(&View) -> bool + '_ {
 
 fn in_short(block: &WireBlock) -> String {
     let role = block.role.as_ref().unwrap();
+    let belongs = usize::from(role.of.is_some());
     let state = role.state.iter().map(|state| format!(" {state}"));
     let state: String = state.collect();
+    let closed = if role.closed { " closed" } else { "" };
     let text = block.text.trim_end_matches('\n');
-    format!("{} {}{state}: {text}", role.depth, role.kind)
+    format!("{belongs} {}{state}{closed}: {text}", role.kind)
 }

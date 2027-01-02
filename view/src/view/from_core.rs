@@ -42,8 +42,8 @@ const NO_ANSWER_TO_ADDING: &str = "the core did not say what can be added";
 /// Shown when the core answers with something else than that the block is taken out, which it never does.
 const NO_ANSWER_TO_REMOVING: &str = "the core did not say whether the block was taken out";
 
-/// Shown when the core answers with something else than that the block is moved or folded, which it never does.
-const NO_ANSWER_TO_ARRANGING: &str = "the core did not say whether the block was moved or folded";
+/// Shown when the core answers with something else than that the block is moved or closed, which it never does.
+const NO_ANSWER_TO_ARRANGING: &str = "the core did not say whether the block was moved or closed";
 
 /// Shown after an undo or a redo of a block that cannot be shown again: its text went from the file, or a larger
 /// block shows it. And after one that changed a text of a shown block's file which no shown block has.
@@ -237,7 +237,7 @@ impl View {
             }
             (
                 Some(Asked::Arranged),
-                Reply::Ok(Answer::BlockMoved { .. } | Answer::BlockFolded { .. }),
+                Reply::Ok(Answer::BlockMoved { .. } | Answer::BlockClosed { .. }),
             ) => self.exchange.read_again(),
             (Some(Asked::Arranged), reply) => {
                 self.end_the_row_saying(why_not_done(reply, NO_ANSWER_TO_ARRANGING));

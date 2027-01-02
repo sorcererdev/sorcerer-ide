@@ -2,13 +2,7 @@
 
 mod support;
 
-use sorcerer_ide::documents::commands::show_code_under::{
-    CodeToShow, ShowCodeUnderRequest, show_code_under,
-};
-use sorcerer_ide::documents::{BlockNumber, DocumentName};
-use sorcerer_ide::protocol::commands::pass_told_on::pass_told_on;
 use sorcerer_ide::protocol::messages::Request;
-use sorcerer_ide::workspace::FilePath;
 use sorcerer_ide_view::buffers::{Buffer, Buffers, Panes};
 use sorcerer_ide_view::color::colors::NoColors;
 use sorcerer_ide_view::frame::{Frame, Row};
@@ -472,12 +466,14 @@ fn the_notes_are_saved_as_their_pane_is_left() {
 
 /// Nothing in sight is unsaved then.
 #[test]
-fn a_note_that_is_folded_away_is_saved_too_as_the_pane_is_left() {
+fn a_note_that_is_closed_is_saved_too_as_the_pane_is_left() {
     let mut two = side_by_side("one\n");
-    two.press("ctrl-l space o t w o escape alt-l");
+    two.press("ctrl-l space o t w o escape tab");
     let note = two.view(Buffer::Notes).blocks()[1].file.clone();
-    two.press("g g tab");
-    assert_eq!(two.view(Buffer::Notes).blocks().len(), 1, "folded away");
+    assert_eq!(
+        two.listed_in_the_notes(),
+        ["0 text: one", "0 text closed: two"]
+    );
     assert_ne!(two.core.disk.read(&note).as_deref(), Some("two"));
 
     two.press("ctrl-h");
@@ -491,21 +487,7 @@ fn with_unsaved_code_in_the_notes() -> TwoBuffers {
     let mut two = side_by_side("a wish\n");
     two.core
         .agent_replaces(A_PATH, "self.time", "self.time.later()");
-    let request = ShowCodeUnderRequest {
-        document: DocumentName::new("notes").unwrap(),
-        under: BlockNumber(1),
-        code: vec![CodeToShow {
-            file: FilePath::new(A_PATH).unwrap(),
-            node: None,
-        }],
-    };
-    show_code_under(&two.core.documents, &request).unwrap();
-    pass_told_on(&two.core.protocol);
-    two.take_until(Buffer::Notes, |notes| {
-        let role = notes.blocks()[0].role.as_ref();
-        role.is_some_and(|role| role.folded)
-    });
-    two.press("ctrl-l tab");
+    two.press("ctrl-l : f i n d _ f i l e enter f i x e d enter");
     assert!(two.view(Buffer::Notes).blocks()[1].unsaved);
     two
 }
@@ -519,7 +501,7 @@ fn the_code_among_the_notes_is_not_saved_as_they_are_left() {
     let asked = two.notes.requests_seen();
     assert!(!asked[sent..].contains(&Request::SaveNotes), "{asked:?}");
 
-    two.press("ctrl-l i a escape ctrl-h");
+    two.press("ctrl-l g g i a escape ctrl-h");
 
     let saved = two.core.disk.read(FIRST_NOTE);
     assert_eq!(saved.as_deref(), Some("aa wish\n"));
@@ -583,6 +565,6 @@ fn words_typed_ahead_at_the_end_stay_out_of_the_question_of_the_code() {
     two.press("e n d escape");
     assert_eq!(
         two.listed_in_the_notes(),
-        ["0 note: a wishxyzend", "0 question at_work: why"]
+        ["0 text: a wishxyzend", "0 question at_work: why"]
     );
 }

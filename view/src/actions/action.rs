@@ -225,8 +225,8 @@ pub enum RowStep {
 /// What a person does about the agents where they write: in the notes, and in the code that agents changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentAction {
-    /// Makes an empty block in the notes, for what a person writes next: below the block with the cursor and all that is
-    /// under it. An empty block that nobody was asked about becomes it.
+    /// Makes an empty block in the notes, for what a person writes next: below the block with the cursor and all that
+    /// belongs to it. An empty block that nobody was asked about becomes it.
     Insert(WireToMake),
     /// Makes an empty note in notes that show no block. With a block there it cannot run, so its key is free for what it does
     /// in a text.
@@ -234,9 +234,9 @@ pub enum AgentAction {
     /// Gives the block with the cursor to an agent, a question or a task of the notes. On one that is done it goes to its
     /// code.
     GiveBlock,
-    /// Folds away all that is under the block with the cursor, or shows it again.
+    /// Closes the block with the cursor to its header, or opens it again.
     Fold,
-    /// Moves the block with the cursor one place this way, with all that is under it.
+    /// Moves the block with the cursor one place this way, with the exchange that it is in.
     MoveBlock(WireDirection),
     /// Goes to the first change to review that the agent of the task with this number made.
     CodeOfTask(u64),
@@ -444,7 +444,7 @@ static PLAIN: &[(&str, Action)] = &[
     ("first_note", Action::Agent(AgentAction::FirstNote)),
     (
         "insert_note",
-        Action::Agent(AgentAction::Insert(WireToMake::ANote)),
+        Action::Agent(AgentAction::Insert(WireToMake::AText)),
     ),
     (
         "insert_question",
@@ -609,12 +609,8 @@ const ROW_STEPS: &[(&str, RowStep)] = &[
     ("last", RowStep::Last),
 ];
 
-const DIRECTIONS: &[(&str, WireDirection)] = &[
-    ("up", WireDirection::Up),
-    ("down", WireDirection::Down),
-    ("out", WireDirection::Out),
-    ("in", WireDirection::In),
-];
+const DIRECTIONS: &[(&str, WireDirection)] =
+    &[("up", WireDirection::Up), ("down", WireDirection::Down)];
 
 /// The operators, each by its word, which is also the value of the context `waiting` while it waits.
 const OPERATORS: &[(&str, OperatorName)] = &[

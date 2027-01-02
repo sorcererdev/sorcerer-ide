@@ -1,6 +1,6 @@
 //! What the header of a block says that has a role: what it is, and how far its agent is.
 
-use sorcerer_ide::protocol::messages::{WirePlaceAsked, WireRole};
+use sorcerer_ide::protocol::messages::{WireBlock, WirePlaceAsked, WireRole};
 
 use crate::local_time::LocalTime;
 use crate::star::STAR;
@@ -9,7 +9,7 @@ use crate::star::STAR;
 ///
 /// | Kind and state | Header |
 /// |---|---|
-/// | note, answer | `note`, `answer` |
+/// | text, answer | `text`, `answer` |
 /// | open | `○ question`, `□ task` |
 /// | at work | `✦ question  since 15:40` |
 /// | done | `● question  answered 12-31 15:31`, `■ task  done 12-31 15:52` |
@@ -19,8 +19,8 @@ use crate::star::STAR;
 /// whose time nobody knows is told without one. A kind or a state that this window does not know is its word.
 ///
 /// Where the agent of a task changed definitions or files their number is at the end, whatever became of it:
-/// `■ task  done 12-31 15:52 · 2 changed`.
-pub(crate) fn role_text(role: &WireRole, time: LocalTime) -> String {
+/// `■ task  done 12-31 15:52 · 2 changed`. Behind that are the `places` that an agent offers to show, if any: `answer · 3 places`.
+pub(crate) fn role_text(role: &WireRole, places: usize, time: LocalTime) -> String {
     let kind = role.kind.as_str();
     let named = match sign_of(kind, role.state.as_deref()) {
         Some(sign) => format!("{sign} {kind}"),
@@ -33,10 +33,14 @@ pub(crate) fn role_text(role: &WireRole, time: LocalTime) -> String {
         .and_then(|state| state_text(role, state, time));
     let parts = [Some(named), place, said];
     let text = parts.into_iter().flatten().collect::<Vec<_>>().join("  ");
-    match role.changed {
-        0 => text,
-        changed => format!("{text} · {changed} changed"),
-    }
+    let changed = (role.changed > 0).then(|| format!("{} changed", role.changed));
+    let places = match places {
+        0 => None,
+        1 => Some("1 place".to_string()),
+        places => Some(format!("{places} places")),
+    };
+    let all = [Some(text), changed, places];
+    all.into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 /// Whether an agent is at work on a block with `role`. Its header begins with the star then.
@@ -53,6 +57,40 @@ pub(crate) fn is_code(role: &WireRole) -> bool {
 /// says the same of it, and refuses an edit there.
 pub(crate) fn is_kept_as_it_is(role: &WireRole) -> bool {
     role.kind == "answer" || matches!(role.state.as_deref(), Some("at_work" | "done"))
+}
+
+/// Whether `block` is closed to its header. Its text is there all the same.
+pub(crate) fn is_closed(block: &WireBlock) -> bool {
+    block.role.as_deref().is_some_and(|role| role.closed)
+}
+
+/// How many places in the code the header of `block`, one of `blocks`, says that an agent offers. They are told of once: on the
+/// answer, or on the question or the task itself while it has none.
+pub(crate) fn places_told_on(block: &WireBlock, blocks: &[WireBlock]) -> usize {
+    let Some(role) = block.role.as_deref() else {
+        return 0;
+    };
+    match role.of {
+        Some(asked) if is_an_answer(role) => places_offered_for(asked, blocks),
+        _ if has_an_answer(block.number, blocks) => 0,
+        _ => role.offered,
+    }
+}
+
+/// How many the agent offers that worked on the block `asked`.
+fn places_offered_for(asked: u64, blocks: &[WireBlock]) -> usize {
+    let asked = blocks.iter().find(|block| block.number == asked);
+    let role = asked.and_then(|block| block.role.as_deref());
+    role.map_or(0, |role| role.offered)
+}
+
+fn has_an_answer(asked: u64, blocks: &[WireBlock]) -> bool {
+    let mut roles = blocks.iter().filter_map(|block| block.role.as_deref());
+    roles.any(|role| is_an_answer(role) && role.of == Some(asked))
+}
+
+fn is_an_answer(role: &WireRole) -> bool {
+    role.kind == "answer"
 }
 
 fn sign_of(kind: &str, state: Option<&str>) -> Option<&'static str> {

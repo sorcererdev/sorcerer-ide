@@ -1,14 +1,14 @@
-//! What a person has done with a block and all that is under it, which changes no text.
+//! What a person has done with a block of the notes, which changes no text.
 
 use sorcerer_ide::protocol::messages::{Request, WireDirection};
 
 /// One such step, for the block with this number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ArrangeStep {
-    /// It is moved one place.
+    /// It is moved one place, with the exchange that it is in.
     Move { block: u64, to: WireDirection },
-    /// What is under it is folded away, or shown again.
-    Fold { block: u64, folded: bool },
+    /// It is closed to its header, or opened again.
+    Close { block: u64, closed: bool },
 }
 
 impl ArrangeStep {
@@ -21,10 +21,10 @@ impl ArrangeStep {
                 block,
                 to,
             },
-            ArrangeStep::Fold { block, folded } => Request::FoldBlock {
+            ArrangeStep::Close { block, closed } => Request::CloseBlock {
                 document,
                 block,
-                folded,
+                closed,
             },
         }
     }
