@@ -620,7 +620,7 @@ fn band_behind(shown: &Row, palette: &Palette) -> Option<Hsla> {
             ..
         } => Some(palette.header_band_here),
         Row::Header { .. } => Some(palette.header_band),
-        Row::Gap | Row::Line { .. } => None,
+        Row::Gap | Row::Line { .. } | Row::Doing { .. } => None,
     }
 }
 
@@ -725,7 +725,7 @@ fn bytes_of_the_runs(runs: &[PaintedRun]) -> impl Iterator<Item = Range<usize>> 
 
 fn selected_columns(row: &Row) -> &[Range<usize>] {
     match row {
-        Row::Gap | Row::Header { .. } => &[],
+        Row::Gap | Row::Header { .. } | Row::Doing { .. } => &[],
         Row::Line { selected, .. } => selected,
     }
 }

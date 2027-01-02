@@ -37,7 +37,7 @@ fn text_on(frame: &Frame, row: usize) -> String {
     match &frame.rows[row] {
         Row::Line { runs, .. } => runs.iter().map(|run| run.text.as_str()).collect(),
         Row::Header { text, .. } => text.clone(),
-        Row::Gap => String::new(),
+        Row::Gap | Row::Doing { .. } => String::new(),
     }
 }
 

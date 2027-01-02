@@ -36,7 +36,7 @@ fn headers(view: &View) -> Vec<String> {
     let rows = view.frame().rows.into_iter();
     rows.filter_map(|row| match row {
         Row::Header { text, .. } => Some(text),
-        Row::Gap | Row::Line { .. } => None,
+        Row::Gap | Row::Doing { .. } | Row::Line { .. } => None,
     })
     .collect()
 }
@@ -225,7 +225,7 @@ fn unsaved_and_lost_stand_behind_the_role() {
 }
 
 #[test]
-fn a_state_that_changes_changes_the_header_alone() {
+fn a_state_that_changes_changes_the_header_and_no_row_of_the_text() {
     let asked = with(block(1, "one\ntwo\n"), is("question", "open", None));
     let mut view = view_of(vec![asked.clone()]);
     let rows = view.frame().rows;
@@ -234,7 +234,8 @@ fn a_state_that_changes_changes_the_header_alone() {
     view.take(list_changed(1, &[1], vec![at_work]));
 
     assert_eq!(headers(&view), ["✦ question  since 15:31"]);
-    assert_eq!(view.frame().rows[1..], rows[1..]);
+    assert_eq!(view.frame().rows[1..3], rows[1..]);
+    assert!(matches!(&view.frame().rows[3..], [Row::Doing { .. }]));
 }
 
 /// The push was on its way as the person typed, so its text is the older one. The role is the newer one all the same.

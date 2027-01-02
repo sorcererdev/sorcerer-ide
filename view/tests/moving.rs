@@ -729,7 +729,7 @@ fn selected_columns(view: &View) -> Vec<(usize, Vec<(usize, usize)>)> {
         .into_iter()
         .filter_map(|row| match row {
             Row::Line { line, selected, .. } => Some((line, pairs(selected))),
-            Row::Gap | Row::Header { .. } => None,
+            Row::Gap | Row::Doing { .. } | Row::Header { .. } => None,
         })
         .collect()
 }
@@ -751,7 +751,7 @@ fn first_and_last_line(frame: &Frame) -> (usize, usize) {
         .iter()
         .filter_map(|row| match row {
             Row::Line { line, .. } => Some(*line),
-            Row::Gap | Row::Header { .. } => None,
+            Row::Gap | Row::Doing { .. } | Row::Header { .. } => None,
         })
         .collect();
     (numbers[0], numbers[numbers.len() - 1])

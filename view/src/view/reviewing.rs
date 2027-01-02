@@ -347,12 +347,14 @@ impl View {
     pub(super) fn hear_of_the_tasks(&mut self, working: usize, tasks: &[WireTask]) {
         self.tasks.hear_of(working, tasks);
         self.have_the_panel_follow_the_tasks();
+        self.show_what_the_agents_do();
     }
 
     /// The core told what the agents at work do now, and what they wrote on.
     pub(super) fn hear_of_progress(&mut self, progress: &[WireProgress]) {
         self.tasks.take_progress(progress);
         self.have_the_panel_follow_the_tasks();
+        self.show_what_the_agents_do();
     }
 
     fn have_the_panel_follow_the_tasks(&mut self) {

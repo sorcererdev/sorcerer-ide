@@ -13,6 +13,7 @@ use crate::input::{Colored, Pointer};
 use crate::kept_blocks::KeptBlocks;
 use crate::layout::{Arrival, DocumentLayout};
 use crate::local_time::LocalTime;
+use crate::progress::ProgressTold;
 use crate::scroll::Scroll;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
@@ -52,8 +53,24 @@ struct HeldPlace {
 /// the window.
 #[derive(Clone, Copy)]
 pub(crate) struct RowSeen {
-    pub(crate) at: Position,
+    pub(crate) at: SeenAt,
     pub(crate) rows_above: usize,
+}
+
+/// What is read on a row.
+#[derive(Clone, Copy)]
+pub(crate) enum SeenAt {
+    /// The text of a block.
+    Text(Position),
+    /// The words that the agent of the block `asked` writes, from `byte` of them on.
+    OfAnAnswer { asked: u64, byte: usize },
+}
+
+/// Whether a row that was seen is still there to be held.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Held {
+    IsWhereItWas,
+    IsGone,
 }
 
 impl ShownDocument {
@@ -396,17 +413,69 @@ impl ShownDocument {
     /// The rows of text that are seen, for one of them to be held where it is while the list of blocks changes: first that
     /// of `cursor`, if it is seen, and then each one from the top on.
     pub(crate) fn rows_to_hold(&self, cursor: Option<Position>) -> Vec<RowSeen> {
-        let text = self.text();
         let top = self.scroll.top();
-        let of_the_cursor = cursor.and_then(|cursor| self.seen_at(cursor));
+        let of_the_cursor = cursor.and_then(|cursor| {
+            let (at, rows_above) = self.seen_at(cursor)?;
+            let at = SeenAt::Text(at);
+            Some(RowSeen { at, rows_above })
+        });
         let in_the_window = self.first_row_with_a_line()..top + self.scroll.rows_shown();
         let from_the_top = in_the_window.filter_map(|number| {
-            let row = text.text_row(number)?;
-            Some((row.at(row.start()), number - top))
+            let at = self.what_is_on(number)?;
+            let rows_above = number - top;
+            Some(RowSeen { at, rows_above })
         });
-        let seen = of_the_cursor.into_iter().chain(from_the_top);
-        seen.map(|(at, rows_above)| RowSeen { at, rows_above })
-            .collect()
+        of_the_cursor.into_iter().chain(from_the_top).collect()
+    }
+
+    /// The start of what is to be read on the row `number`, or `None` where that is a header, a gap or the line of an agent.
+    fn what_is_on(&self, number: usize) -> Option<SeenAt> {
+        if let Some(row) = self.text().text_row(number) {
+            return Some(SeenAt::Text(row.at(row.start())));
+        }
+        let (asked, byte) = self.layout.place_in_an_answer(number)?;
+        Some(SeenAt::OfAnAnswer { asked, byte })
+    }
+
+    /// Has the window begin `rows_above` above the row that `at` is on now, or as near to that as the rows allow. It says
+    /// whether there is such a row: where there is none, nothing moves.
+    pub(crate) fn hold(&mut self, at: SeenAt, rows_above: usize) -> Held {
+        let row = match at {
+            SeenAt::Text(position) => self.text().row_at(position),
+            SeenAt::OfAnAnswer { asked, byte } => self.layout.row_in_an_answer(asked, byte),
+        };
+        let Some(row) = row else {
+            return Held::IsGone;
+        };
+        let total = self.layout.total_rows();
+        self.scroll = self
+            .scroll
+            .beginning_at(row.saturating_sub(rows_above), total);
+        Held::IsWhereItWas
+    }
+
+    /// Has the window begin at the last row of the text of the block `number`, below the header on the top row.
+    pub(crate) fn begin_at_the_end_of(&mut self, number: u64) {
+        let text = self.text();
+        let lines = text.lines_of_the_block(number);
+        let last = lines.and_then(|lines| text.line(lines.end.checked_sub(1)?));
+        if let Some(end) = last.map(|line| line.at(line.end())) {
+            self.begin_above(end, 1);
+        }
+    }
+
+    /// Shows what `told` says that the agents at work do. The window begins at the same row as before, so whoever calls
+    /// this has to hold what is read.
+    pub(crate) fn take_progress(&mut self, told: ProgressTold, colors: &dyn Colors) {
+        let layout = std::mem::take(&mut self.layout);
+        self.layout = layout.with_progress(told, self.copy.blocks(), colors);
+        self.scroll = self.scroll.within(self.layout.total_rows());
+        self.held = None;
+    }
+
+    /// Whether what `told` says is shown already.
+    pub(crate) fn has_the_progress(&self, told: &ProgressTold) -> bool {
+        self.layout.has_the_progress(told)
     }
 
     /// How many rows a person has scrolled the window in all, down less up, as [`Frame::scrolled`] has it.

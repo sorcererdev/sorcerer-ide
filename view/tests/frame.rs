@@ -72,7 +72,7 @@ fn line_numbers(frame: &Frame) -> Vec<usize> {
         .iter()
         .filter_map(|row| match row {
             Row::Line { line, .. } => Some(*line),
-            Row::Gap | Row::Header { .. } => None,
+            Row::Gap | Row::Doing { .. } | Row::Header { .. } => None,
         })
         .collect()
 }
@@ -82,7 +82,7 @@ fn texts(frame: &Frame) -> Vec<String> {
         .rows
         .iter()
         .map(|row| match row {
-            Row::Gap => String::new(),
+            Row::Gap | Row::Doing { .. } => String::new(),
             Row::Header { text, .. } => format!("# {text}"),
             Row::Line { runs, .. } => runs.iter().map(|run| run.text.as_str()).collect(),
         })
@@ -606,7 +606,7 @@ fn cursor_marks(frame: &Frame) -> Vec<bool> {
         .iter()
         .filter_map(|row| match row {
             Row::Header { has_the_cursor, .. } => Some(*has_the_cursor),
-            Row::Gap | Row::Line { .. } => None,
+            Row::Gap | Row::Doing { .. } | Row::Line { .. } => None,
         })
         .collect()
 }

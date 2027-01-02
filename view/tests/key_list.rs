@@ -565,7 +565,7 @@ fn last_line(view: &View) -> usize {
 fn lines_shown(view: &View) -> Vec<usize> {
     let line_of = |row: &Row| match row {
         Row::Line { line, .. } => Some(*line),
-        Row::Gap | Row::Header { .. } => None,
+        Row::Gap | Row::Doing { .. } | Row::Header { .. } => None,
     };
     view.frame().rows.iter().filter_map(line_of).collect()
 }

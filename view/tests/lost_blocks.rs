@@ -170,7 +170,7 @@ fn headers(view: &View) -> Vec<String> {
     let rows = view.frame().rows.into_iter();
     rows.filter_map(|row| match row {
         Row::Header { text, .. } => Some(text),
-        Row::Gap | Row::Line { .. } => None,
+        Row::Gap | Row::Doing { .. } | Row::Line { .. } => None,
     })
     .collect()
 }

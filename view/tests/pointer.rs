@@ -288,7 +288,7 @@ fn first_line(frame: &Frame) -> usize {
         .iter()
         .find_map(|row| match row {
             Row::Line { line, .. } => Some(*line),
-            Row::Gap | Row::Header { .. } => None,
+            Row::Gap | Row::Doing { .. } | Row::Header { .. } => None,
         })
         .unwrap()
 }

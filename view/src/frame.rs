@@ -53,6 +53,9 @@ pub enum Row {
         /// Those of the match that the head of the first selection is in.
         found_here: Option<Range<usize>>,
     },
+    /// The one row below the text of `block` that says what its agent does now: `reading src/clock.rs`. It is cut at the
+    /// last column of the window. No cursor goes there.
+    Doing { block: u64, text: String },
 }
 
 /// What the window shows: the rows of the document that fit it, the cursor, and the status row's

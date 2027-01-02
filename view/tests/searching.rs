@@ -50,7 +50,7 @@ fn marks(view: &View) -> Marks {
         Row::Line {
             found, found_here, ..
         } => Some((found, found_here)),
-        Row::Gap | Row::Header { .. } => None,
+        Row::Gap | Row::Doing { .. } | Row::Header { .. } => None,
     })
     .collect()
 }
@@ -64,7 +64,7 @@ fn first_line_shown(view: &View) -> usize {
     let rows = view.frame().rows.into_iter();
     let mut numbers = rows.filter_map(|row| match row {
         Row::Line { line, .. } => Some(line),
-        Row::Gap | Row::Header { .. } => None,
+        Row::Gap | Row::Doing { .. } | Row::Header { .. } => None,
     });
     numbers.next().unwrap()
 }

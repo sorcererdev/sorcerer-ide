@@ -166,6 +166,7 @@ fn panel_runs(row: &PanelRow, palette: &Palette, of_a_star: Hsla) -> Vec<Painted
 fn text_row(row: &Row, palette: &Palette, of_a_star: Hsla) -> Vec<PaintedRun> {
     match row {
         Row::Gap => Vec::new(),
+        Row::Doing { text, .. } => vec![run(text, palette.status)],
         Row::Header {
             text,
             brought,

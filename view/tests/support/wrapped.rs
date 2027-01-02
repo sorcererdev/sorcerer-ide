@@ -37,7 +37,7 @@ pub fn in_cells(cells: usize) -> Input {
 pub fn drawn(view: &View) -> Vec<String> {
     let rows = view.frame().rows.into_iter();
     rows.map(|row| match row {
-        Row::Gap => String::new(),
+        Row::Gap | Row::Doing { .. } => String::new(),
         Row::Header { .. } => "#".to_string(),
         Row::Line { runs, .. } => runs.into_iter().map(|run| run.text).collect(),
     })

@@ -100,6 +100,7 @@ pub fn whole_file<'a>(number: u64, text: &'a str, line_starts: &'a LineStarts) -
         first_line_in_file: 1,
         matches: &[],
         marks: MarksOfABlock::default(),
+        rows_below: 0,
     }
 }
 
