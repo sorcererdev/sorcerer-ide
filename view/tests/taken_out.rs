@@ -77,7 +77,7 @@ fn header_of_block(desk: &Desk, block: u64) -> String {
     let headers = desk.view.frame().rows.into_iter();
     let mut headers = headers.filter_map(|row| match row {
         Row::Header { text, .. } => Some(text),
-        Row::Gap | Row::Line { .. } => None,
+        Row::Gap | Row::Doing { .. } | Row::Line { .. } => None,
     });
     let index = numbers(desk).iter().position(|one| *one == block);
     headers.nth(index.expect("the block is shown")).unwrap()

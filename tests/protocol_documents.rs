@@ -57,6 +57,7 @@ fn taken_in(workspace: &Workspace, disk: &TestDisk) {
 fn watch(name: &str) -> Request {
     Request::Watch {
         document: name.to_string(),
+        progress: true,
     }
 }
 
@@ -316,7 +317,7 @@ fn a_block_whose_file_is_not_utf8_reads_unreadable_with_its_reason() {
 fn the_watch_request_is_one_line_of_json() {
     let json = serde_json::to_string(&watch("main")).unwrap();
 
-    assert_eq!(json, r#"{"ask":"watch","document":"main"}"#);
+    assert_eq!(json, r#"{"ask":"watch","document":"main","progress":true}"#);
 }
 
 /// The versions of the design's example: A, and B, which has `(` typed at byte 1,037 of A.

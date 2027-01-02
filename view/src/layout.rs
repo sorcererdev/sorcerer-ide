@@ -6,17 +6,20 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use sorcerer_ide::kernel::sought::Sought;
-use sorcerer_ide::protocol::messages::WireBlock;
+use sorcerer_ide::protocol::messages::{WireBlock, WireRole};
 
+use crate::below::{AnswerSoFar, Below};
 use crate::brought::brought_beside;
 use crate::choosing::WHOLE_FILE;
+use crate::clock::{WithAClock, clock_text};
 use crate::color::carried::{carried, replaced_stretch};
 use crate::color::colors::{Color, Colors, Span};
 use crate::effect::ColorsOwed;
-use crate::frame::{Row, Run};
+use crate::frame::{AtWork, Row, Run};
 use crate::input::Colored;
 use crate::local_time::LocalTime;
 use crate::out_of_date::{is_up_to_date, why_out_of_date};
+use crate::progress::{Progress, ProgressTold};
 use crate::role_header::{is_at_work, is_closed, is_code, places_told_on, role_text};
 use crate::selections::hidden_indent::{FirstLine, HiddenIndent};
 use crate::selections::indentation::Level;
@@ -28,6 +31,7 @@ use crate::selections::text::{
     BlockText, DocumentText, LineStarts, Shown, column_after, rows_of_a_block,
 };
 use crate::selections::through_the_list::first_line_of;
+use crate::star::STAR;
 use crate::to_review::{Margin, MarksOfABlock};
 
 /// The bytes of a block's text from which on it is not colored at once, as a key would wait for that. A
@@ -60,6 +64,8 @@ pub struct DocumentLayout {
     columns: Option<usize>,
     /// By which a header tells when something was asked or answered.
     time: LocalTime,
+    /// What was told of the agents at work, for what stands below the blocks that they work on.
+    progress: ProgressTold,
 }
 
 impl DocumentLayout {
@@ -79,6 +85,7 @@ impl DocumentLayout {
             .map(|block| previous.still_in_force(block, blocks, arrival))
             .collect();
         let (sought, columns, time) = (previous.sought, previous.columns, previous.time);
+        let progress = previous.progress;
         let mut previous: Vec<Option<BlockLayout>> =
             previous.blocks.into_iter().map(Some).collect();
         let each = blocks.iter().zip(still_in_force);
@@ -92,12 +99,14 @@ impl DocumentLayout {
             layout
                 .in_columns(columns, block)
                 .with_the_header_of(block, blocks, time)
+                .with_the_progress(progress.below(block, blocks), block, columns, colors)
         });
         DocumentLayout {
             blocks: laid_out.collect(),
             sought,
             columns,
             time,
+            progress,
         }
     }
 
@@ -118,8 +127,7 @@ impl DocumentLayout {
                 .map(|(layout, block)| layout.with_the_matches_of(sought.as_ref(), block))
                 .collect(),
             sought,
-            columns: self.columns,
-            time: self.time,
+            ..self
         }
     }
 
@@ -131,9 +139,8 @@ impl DocumentLayout {
             blocks: laid_out
                 .map(|(layout, block)| layout.in_columns(Some(columns), block))
                 .collect(),
-            sought: self.sought,
             columns: Some(columns),
-            time: self.time,
+            ..self
         }
     }
 
@@ -194,7 +201,8 @@ impl DocumentLayout {
     /// `count` rows from row `top` on, or fewer at the end. `blocks` is the copy this layout was
     /// made from, and `covered` is what the selections cover, for each row to say which of its
     /// columns are selected. The matches are those of [`DocumentLayout::looking_for`], and the one that
-    /// `cursor` is in is told from the others.
+    /// `cursor` is in is told from the others. `now` is the time, in seconds since the start of 1970, for how long an agent
+    /// works.
     pub fn rows(
         &self,
         blocks: &[WireBlock],
@@ -202,7 +210,12 @@ impl DocumentLayout {
         count: usize,
         covered: &[Covered],
         cursor: Option<Position>,
+        now: Option<u64>,
     ) -> Vec<Row> {
+        let window = WindowTold {
+            columns: self.columns,
+            now,
+        };
         let text = self.text(blocks);
         let below_the_top = top.saturating_add(1)..top.saturating_add(count).min(self.total_rows());
         let mut rows = Vec::new();
@@ -211,7 +224,8 @@ impl DocumentLayout {
             let end = first_row_of_block + layout.row_count();
             let cursor = cursor.filter(|cursor| cursor.block == block.number);
             if (first_row_of_block..end).contains(&top) {
-                rows.push(layout.header_row(block, self.columns, cursor.is_some()));
+                let row = top - first_row_of_block;
+                rows.push(layout.header_on_top(block, row, window, cursor.is_some()));
             }
             let wanted = below_the_top.start.max(first_row_of_block)..below_the_top.end.min(end);
             if !wanted.is_empty() {
@@ -222,7 +236,7 @@ impl DocumentLayout {
                     selected: selected.collect(),
                     cursor: cursor.map(|cursor| cursor.byte),
                     marks: layout.marks_of(block, blocks),
-                    columns: self.columns,
+                    window,
                 };
                 rows.extend(wanted.map(|row| layout.row(block, row - first_row_of_block, &on_it)));
             }
@@ -255,6 +269,69 @@ impl DocumentLayout {
             layout.colors.take_the_answer(colored.spans);
         }
     }
+
+    // --- What agents at work do ---
+
+    /// This with what `told` says that the agents at work on `blocks` do, the copy it was made from. Nothing else is laid
+    /// out again. From then on what is laid out for other blocks has it too.
+    pub(crate) fn with_progress(
+        self,
+        told: ProgressTold,
+        blocks: &[WireBlock],
+        colors: &dyn Colors,
+    ) -> DocumentLayout {
+        let each = self.blocks.into_iter().zip(blocks);
+        let laid_out = each.map(|(layout, block)| {
+            let below = told.below(block, blocks);
+            layout.with_the_progress(below, block, self.columns, colors)
+        });
+        DocumentLayout {
+            blocks: laid_out.collect(),
+            progress: told,
+            ..self
+        }
+    }
+
+    /// Whether `told` is what this has already.
+    pub(crate) fn has_the_progress(&self, told: &ProgressTold) -> bool {
+        self.progress == *told
+    }
+
+    /// The question or the task whose answer is still written on `row`, and the byte of its words that the row begins with.
+    /// `None` on every other row, also on the header of those words.
+    pub(crate) fn place_in_an_answer(&self, row: usize) -> Option<(u64, usize)> {
+        let (layout, first_row) = self.each_with_its_first_row().find(|(layout, first_row)| {
+            (*first_row..first_row + layout.row_count()).contains(&row)
+        })?;
+        let (answer, row) = layout.answer_on(row - first_row)?;
+        Some((layout.from.number, answer.byte_on(row)?))
+    }
+
+    /// Whether `row` is of no block, as what an agent at work does or writes stands there.
+    pub(crate) fn is_of_no_block(&self, row: usize) -> bool {
+        self.each_with_its_first_row().any(|(layout, first_row)| {
+            let first_below = first_row + layout.rows_above_what_is_below();
+            (first_below..first_below + layout.below.row_count()).contains(&row)
+        })
+    }
+
+    /// The row with `byte` of the words below the block `asked`. `None` where there are none, or not so many.
+    pub(crate) fn row_in_an_answer(&self, asked: u64, byte: usize) -> Option<usize> {
+        let mut each = self.each_with_its_first_row();
+        let (layout, first_row) = each.find(|(layout, _)| layout.from.number == asked)?;
+        // The row of the gap is the first below the text.
+        let header = layout.rows_above_what_is_below() + 1;
+        let (answer, _) = layout.answer_on(header)?;
+        Some(first_row + header + answer.row_of(byte)?)
+    }
+
+    fn each_with_its_first_row(&self) -> impl Iterator<Item = (&BlockLayout, usize)> {
+        self.blocks.iter().scan(0, |next, layout| {
+            let first_row = *next;
+            *next += layout.row_count();
+            Some((layout, first_row))
+        })
+    }
 }
 
 /// The layout among `previous` of the block that `block` is, taken out of it.
@@ -283,12 +360,20 @@ struct OnTheBlock<'a> {
     /// The first head, when it is in the block.
     cursor: Option<usize>,
     marks: MarksOfABlock<'a>,
-    /// Those of the window, once it has told them: a header ends at the last.
+    window: WindowTold,
+}
+
+/// What the window has told that a header goes by.
+#[derive(Clone, Copy)]
+struct WindowTold {
+    /// How many columns it has: a header ends at the last.
     columns: Option<usize>,
+    /// What time it is, in seconds since the start of 1970.
+    now: Option<u64>,
 }
 
 /// The header text, where each line and each row starts, and the color of one block.
-struct BlockLayout {
+pub(crate) struct BlockLayout {
     from: LaidOutFrom,
     header: String,
     shown: Shown,
@@ -301,6 +386,8 @@ struct BlockLayout {
     colors: ShownColors,
     /// The drawn bytes that match what is looked for, in the text and what is hidden of it as they are now.
     matches: Vec<Range<usize>>,
+    /// What an agent that works on it does or writes, which is no text of the document.
+    below: Below,
 }
 
 impl BlockLayout {
@@ -317,8 +404,8 @@ impl BlockLayout {
     ) -> BlockLayout {
         let had_a_text = before.as_ref().is_some_and(BlockLayout::has_a_text);
         let level_before = before.as_ref().map(|before| before.level);
-        let (hidden, shown) = before
-            .map(|before| (before.hidden, before.colors))
+        let (hidden, shown, below) = before
+            .map(|before| (before.hidden, before.colors, before.below))
             .unwrap_or_default();
         if !is_up_to_date(block) {
             return BlockLayout {
@@ -330,6 +417,7 @@ impl BlockLayout {
                 hidden,
                 colors: shown,
                 matches: Vec::new(),
+                below,
             };
         }
         let hidden_before = had_a_text.then_some(&hidden);
@@ -347,6 +435,7 @@ impl BlockLayout {
             hidden,
             colors: shown.of_the_next_text(block, colors),
             matches: Vec::new(),
+            below,
         }
     }
 
@@ -389,15 +478,19 @@ impl BlockLayout {
 
     /// This with the lines of `block`, whose text it lays out, broken into rows for a window of so many `columns`, or
     /// each on one row while no width is known.
-    fn in_columns(self, columns: Option<usize>, block: &WireBlock) -> BlockLayout {
+    pub(crate) fn in_columns(self, columns: Option<usize>, block: &WireBlock) -> BlockLayout {
         let room = columns.map_or(Room::default(), |columns| {
             Room::in_a_window(columns, &block.file)
         });
-        if self.line_starts.rows().room() == room {
-            return self;
-        }
+        let below = self.below.in_columns(columns);
+        let line_starts = if self.line_starts.rows().room() == room {
+            self.line_starts
+        } else {
+            self.line_starts.wrapped(&block.text, &self.hidden, room)
+        };
         BlockLayout {
-            line_starts: self.line_starts.wrapped(&block.text, &self.hidden, room),
+            line_starts,
+            below,
             ..self
         }
     }
@@ -441,8 +534,8 @@ impl BlockLayout {
         })
     }
 
-    fn row_count(&self) -> usize {
-        rows_of_a_block(self.shown, self.line_starts.rows().count())
+    pub(crate) fn row_count(&self) -> usize {
+        rows_of_a_block(self.shown, self.rows_of_the_text(), self.below.row_count())
     }
 
     /// The text of `block`, one of `blocks`, which this lays out.
@@ -459,6 +552,7 @@ impl BlockLayout {
                 first_line_in_file: block.lines.0,
                 matches: &self.matches,
                 marks: self.marks_of(block, blocks),
+                rows_below: self.below.row_count(),
             },
         }
     }
@@ -472,16 +566,17 @@ impl BlockLayout {
     /// shows of the selections.
     fn row(&self, block: &WireBlock, row: usize, on_it: &OnTheBlock) -> Row {
         let Some(index) = row.checked_sub(1) else {
-            return self.header_row(block, on_it.columns, on_it.cursor.is_some());
+            return self.header_row(block, on_it.window, on_it.cursor.is_some());
         };
-        let row = match self.shown {
-            Shown::ItsHeaderAlone => None,
-            Shown::ItsText => self
-                .line_starts
-                .row(block.number, &block.text, index, &self.hidden),
-        };
-        let Some(row) = row else {
+        if self.shown == Shown::ItsHeaderAlone {
             return Row::Gap;
+        }
+        let text_row = self
+            .line_starts
+            .row(block.number, &block.text, index, &self.hidden);
+        let Some(row) = text_row else {
+            let below = index.saturating_sub(self.rows_of_the_text());
+            return self.below.row(below, block.number, on_it.window.columns);
         };
         let matches = self.matches_in(row.bytes());
         // Each match is what is drawn of it and touches the row, so each has its columns.
@@ -509,16 +604,135 @@ impl BlockLayout {
     }
 
     /// The header of `block`, which this lays out, in a window of so many `columns`.
-    fn header_row(&self, block: &WireBlock, columns: Option<usize>, has_the_cursor: bool) -> Row {
-        let text = self.header.clone();
-        let brought = block.brought.as_deref();
-        let has_a_star = block.role.as_deref().is_some_and(is_at_work);
-        Row::Header {
-            brought: brought.and_then(|brought| brought_beside(&text, brought, columns)),
-            text,
-            star: has_a_star.then_some(0),
-            has_the_cursor,
+    fn header_row(&self, block: &WireBlock, window: WindowTold, has_the_cursor: bool) -> Row {
+        let role = block.role.as_deref().filter(|role| is_at_work(role));
+        match role {
+            Some(role) => self.header_at_work(block, role, window, has_the_cursor),
+            None => {
+                let brought = block.brought.as_deref();
+                Row::Header {
+                    brought: brought
+                        .and_then(|brought| brought_beside(&self.header, brought, window.columns)),
+                    text: self.header.clone(),
+                    star: None,
+                    has_the_cursor,
+                    block: block.number,
+                    at_work: None,
+                }
+            }
         }
+    }
+
+    /// The same for a block that an agent works on, which no agent has brought. The clock counts from when its `role` began.
+    fn header_at_work(
+        &self,
+        block: &WireBlock,
+        role: &WireRole,
+        window: WindowTold,
+        has_the_cursor: bool,
+    ) -> Row {
+        let times = role.at.zip(window.now);
+        let with_a_clock = times.map(|(since, now)| {
+            WithAClock::of(&self.header, &clock_text(since, now), window.columns)
+        });
+        let (text, clock) = match with_a_clock {
+            Some(WithAClock { header, clock }) => (header, Some(clock)),
+            None => (self.header.clone(), None),
+        };
+        Row::Header {
+            brought: None,
+            star: text.starts_with(STAR).then_some(0),
+            text,
+            has_the_cursor,
+            block: block.number,
+            at_work: Some(AtWork { clock }),
+        }
+    }
+
+    /// The header that is drawn on the top row of a window which begins at `row` of these: that of `block`, or from the
+    /// header of an answer on that one.
+    fn header_on_top(
+        &self,
+        block: &WireBlock,
+        row: usize,
+        window: WindowTold,
+        has_the_cursor: bool,
+    ) -> Row {
+        match self.answer_on(row) {
+            Some((answer, _)) => answer.layout.header_row(&answer.block, window, false),
+            None => self.header_row(block, window, has_the_cursor),
+        }
+    }
+
+    // --- What is below it ---
+
+    /// The layout of `block`, which is in no document: nothing is sought in it or selected.
+    pub(crate) fn of_no_block(
+        block: &WireBlock,
+        time: LocalTime,
+        colors: &dyn Colors,
+    ) -> BlockLayout {
+        let still = StillInForce::default();
+        BlockLayout::of(block, FirstLine::Whole, None, still, colors).with_the_header_of(
+            block,
+            &[],
+            time,
+        )
+    }
+
+    /// Row `row` of `block`, which is in no document.
+    pub(crate) fn row_of_no_block(
+        &self,
+        block: &WireBlock,
+        row: usize,
+        columns: Option<usize>,
+    ) -> Row {
+        let nothing_on_it = OnTheBlock {
+            selected: Vec::new(),
+            cursor: None,
+            marks: MarksOfABlock::default(),
+            window: WindowTold { columns, now: None },
+        };
+        self.row(block, row, &nothing_on_it)
+    }
+
+    /// This with what `progress` has below `block`, whose text it lays out.
+    fn with_the_progress(
+        self,
+        progress: Option<&Progress>,
+        block: &WireBlock,
+        columns: Option<usize>,
+        colors: &dyn Colors,
+    ) -> BlockLayout {
+        BlockLayout {
+            below: self.below.goes_on_with(progress, block, columns, colors),
+            ..self
+        }
+    }
+
+    /// How many rows are above what is below it: its header, and those of its text.
+    fn rows_above_what_is_below(&self) -> usize {
+        1 + self.rows_of_the_text()
+    }
+
+    fn rows_of_the_text(&self) -> usize {
+        self.line_starts.rows().count()
+    }
+
+    /// The answer below it that row `row` of these is of, and the row of that one: 0 is its header.
+    fn answer_on(&self, row: usize) -> Option<(&AnswerSoFar, usize)> {
+        let below = row.checked_sub(self.rows_above_what_is_below())?;
+        self.below.answer_on(below)
+    }
+
+    /// The byte that row `row` of the text, from 0, begins with.
+    pub(crate) fn first_byte_of_row(&self, row: usize) -> Option<usize> {
+        self.line_starts.rows().start_of(row)
+    }
+
+    /// The row of the text, from 0, that `byte` is on.
+    pub(crate) fn row_with_the_byte(&self, byte: usize) -> Option<usize> {
+        self.line_starts.rows().index_of(byte)
     }
 }
 

@@ -13,6 +13,8 @@ use crate::input::{Colored, Pointer};
 use crate::kept_blocks::KeptBlocks;
 use crate::layout::{Arrival, DocumentLayout};
 use crate::local_time::LocalTime;
+use crate::progress::ProgressTold;
+use crate::role_header::the_answer_to;
 use crate::scroll::Scroll;
 use crate::selections::position::Position;
 use crate::selections::selection::Covered;
@@ -52,8 +54,24 @@ struct HeldPlace {
 /// the window.
 #[derive(Clone, Copy)]
 pub(crate) struct RowSeen {
-    pub(crate) at: Position,
+    pub(crate) at: SeenAt,
     pub(crate) rows_above: usize,
+}
+
+/// What is read on a row.
+#[derive(Clone, Copy)]
+pub(crate) enum SeenAt {
+    /// The text of a block.
+    Text(Position),
+    /// The words that the agent of the block `asked` writes, from `byte` of them on.
+    OfAnAnswer { asked: u64, byte: usize },
+}
+
+/// Whether a row that was seen is still there to be held.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Held {
+    IsWhereItWas,
+    IsGone,
 }
 
 impl ShownDocument {
@@ -198,11 +216,13 @@ impl ShownDocument {
     }
 
     /// The rows in the window, `covered` being what the selections cover. A window of 20 rows over
-    /// 39 gives the header and lines 1 to 19; a window of no rows gives none.
+    /// 39 gives the header and lines 1 to 19; a window of no rows gives none. `now` is the time, in seconds since the start
+    /// of 1970.
     pub(crate) fn rows_in_the_window(
         &self,
         covered: &[Covered],
         cursor: Option<Position>,
+        now: Option<u64>,
     ) -> Vec<Row> {
         self.layout.rows(
             self.copy.blocks(),
@@ -210,6 +230,7 @@ impl ShownDocument {
             self.scroll.rows_shown(),
             covered,
             cursor,
+            now,
         )
     }
 
@@ -223,14 +244,17 @@ impl ShownDocument {
         })
     }
 
-    /// The place in the text nearest to `pointer`, or `None` where no text is shown.
+    /// The place in the text nearest to `pointer`. `None` where no text is shown, and on what an agent at work does or writes:
+    /// that is no text, and the nearest can be many windows away.
     pub(crate) fn position_nearest_to(&self, pointer: Pointer) -> Option<Position> {
         // Over the header of an open block it goes to what is below that.
         let row = self.scroll.top().saturating_add(pointer.row);
-        self.text().nearest_to_place(Place {
-            row: row.max(self.first_row_with_a_line()),
-            column: pointer.column,
-        })
+        let row = row.max(self.first_row_with_a_line());
+        if self.layout.is_of_no_block(row) {
+            return None;
+        }
+        let column = pointer.column;
+        self.text().nearest_to_place(Place { row, column })
     }
 
     /// The rows of the window, those of an open list too.
@@ -396,17 +420,77 @@ impl ShownDocument {
     /// The rows of text that are seen, for one of them to be held where it is while the list of blocks changes: first that
     /// of `cursor`, if it is seen, and then each one from the top on.
     pub(crate) fn rows_to_hold(&self, cursor: Option<Position>) -> Vec<RowSeen> {
-        let text = self.text();
         let top = self.scroll.top();
-        let of_the_cursor = cursor.and_then(|cursor| self.seen_at(cursor));
+        let of_the_cursor = cursor.and_then(|cursor| {
+            let (at, rows_above) = self.seen_at(cursor)?;
+            let at = SeenAt::Text(at);
+            Some(RowSeen { at, rows_above })
+        });
         let in_the_window = self.first_row_with_a_line()..top + self.scroll.rows_shown();
         let from_the_top = in_the_window.filter_map(|number| {
-            let row = text.text_row(number)?;
-            Some((row.at(row.start()), number - top))
+            let at = self.what_is_on(number)?;
+            let rows_above = number - top;
+            Some(RowSeen { at, rows_above })
         });
-        let seen = of_the_cursor.into_iter().chain(from_the_top);
-        seen.map(|(at, rows_above)| RowSeen { at, rows_above })
-            .collect()
+        of_the_cursor.into_iter().chain(from_the_top).collect()
+    }
+
+    /// The start of what is to be read on the row `number`, or `None` where that is a header, a gap or the line of an agent.
+    fn what_is_on(&self, number: usize) -> Option<SeenAt> {
+        if let Some(row) = self.text().text_row(number) {
+            return Some(SeenAt::Text(row.at(row.start())));
+        }
+        let (asked, byte) = self.layout.place_in_an_answer(number)?;
+        Some(SeenAt::OfAnAnswer { asked, byte })
+    }
+
+    /// Has the window begin `rows_above` above the row that `at` is on now, or as near to that as the rows allow. It says
+    /// whether there is such a row: where there is none, nothing moves.
+    pub(crate) fn hold(&mut self, at: SeenAt, rows_above: usize) -> Held {
+        let row = match at {
+            SeenAt::Text(position) => self.text().row_at(position),
+            SeenAt::OfAnAnswer { asked, byte } => self.row_of_an_answer(asked, byte),
+        };
+        let Some(row) = row else {
+            return Held::IsGone;
+        };
+        let total = self.layout.total_rows();
+        self.scroll = self
+            .scroll
+            .beginning_at(row.saturating_sub(rows_above), total);
+        Held::IsWhereItWas
+    }
+
+    /// The row with `byte` of the answer to the block `asked`: of its words while they are written, and then of its block.
+    fn row_of_an_answer(&self, asked: u64, byte: usize) -> Option<usize> {
+        self.layout.row_in_an_answer(asked, byte).or_else(|| {
+            let block = the_answer_to(asked, self.blocks())?.number;
+            self.text().row_at(Position { block, byte })
+        })
+    }
+
+    /// Has the window begin at the last row of the text of the block `number`, below the header on the top row.
+    pub(crate) fn begin_at_the_end_of(&mut self, number: u64) {
+        let text = self.text();
+        let lines = text.lines_of_the_block(number);
+        let last = lines.and_then(|lines| text.line(lines.end.checked_sub(1)?));
+        if let Some(end) = last.map(|line| line.at(line.end())) {
+            self.begin_above(end, 1);
+        }
+    }
+
+    /// Shows what `told` says that the agents at work do. The window begins at the same row as before, so whoever calls
+    /// this has to hold what is read.
+    pub(crate) fn take_progress(&mut self, told: ProgressTold, colors: &dyn Colors) {
+        let layout = std::mem::take(&mut self.layout);
+        self.layout = layout.with_progress(told, self.copy.blocks(), colors);
+        self.scroll = self.scroll.within(self.layout.total_rows());
+        self.held = None;
+    }
+
+    /// Whether what `told` says is shown already.
+    pub(crate) fn has_the_progress(&self, told: &ProgressTold) -> bool {
+        self.layout.has_the_progress(told)
     }
 
     /// How many rows a person has scrolled the window in all, down less up, as [`Frame::scrolled`] has it.
@@ -434,6 +518,18 @@ impl ShownDocument {
     pub(crate) fn has_in_the_window(&self, position: Position) -> bool {
         let place = self.text().place_of(position);
         place.is_some_and(|place| self.shows_the_line_on(place.row))
+    }
+
+    /// Whether some words that an agent still writes are in the window.
+    pub(crate) fn has_words_in_the_window(&self) -> bool {
+        let mut seen = self.first_row_with_a_line()..self.scroll.top() + self.scroll.rows_shown();
+        seen.any(|row| self.layout.place_in_an_answer(row).is_some())
+    }
+
+    /// The start of the first row of text in the window, or `None` where there is none in it.
+    pub(crate) fn first_text_in_the_window(&self) -> Option<Position> {
+        let (position, _) = self.first_row_seen()?;
+        self.has_in_the_window(position).then_some(position)
     }
 
     /// Whether the line on `row` is seen. The first row of the window shows a header in place of the top row, so

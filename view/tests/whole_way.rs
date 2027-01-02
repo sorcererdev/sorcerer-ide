@@ -4,11 +4,12 @@ mod support;
 
 use sorcerer_ide_view::buffers::{Buffer, Buffers};
 use sorcerer_ide_view::color::colors::NoColors;
+use sorcerer_ide_view::frame::{Cursor, Row};
 use sorcerer_ide_view::input::Input;
 use sorcerer_ide_view::keys::built_in::default_mapping;
 use sorcerer_ide_view::view::View;
 use support::two_buffers::{NOTES, TwoBuffers, some_block_has};
-use support::{A_PATH, RecordingLink, SYSTEM_CLOCK_PATH, TestCore};
+use support::{A_PATH, RecordingLink, SYSTEM_CLOCK_PATH, TestCore, rows_drawn};
 
 const NOW: &str = "fn now(&self) -> SystemTime {";
 const START: &str = "const START_OF_2026: u64 = 1_767_225_600;";
@@ -134,4 +135,53 @@ fn two_that_are_given_at_once_on_the_start_page() {
     ];
     assert_eq!(two.listed_in_the_notes(), notes);
     assert!(shows_the_start_page(&two));
+}
+
+/// What the pane of the code shows, and where its cursor is.
+fn code_shown(two: &TwoBuffers) -> (Vec<Row>, Option<Cursor>) {
+    let frame = two.view(Buffer::Code).frame();
+    (rows_drawn(&frame), frame.cursor)
+}
+
+fn has_a_row(text: &str) -> impl Fn(&View) -> bool + '_ {
+    move |view| {
+        let drawn = |row: &Row| match row {
+            Row::Line { runs, .. } => runs.iter().map(|run| run.text.as_str()).collect(),
+            Row::Header { text, .. } | Row::Doing { text, .. } => text.clone(),
+            Row::Gap => String::new(),
+        };
+        view.frame().rows.iter().any(|row| drawn(row) == text)
+    }
+}
+
+/// The person goes on in the code. Nothing there moves from the question to its answer, and a key does what it always does.
+#[test]
+fn a_question_from_the_code_is_followed_with_the_keys_in_the_code() {
+    let mut two = TwoBuffers::over_version_a();
+    two.press("space p space p 3 j space q w h y enter");
+    let before = code_shown(&two);
+    two.take_until(Buffer::Notes, has_a_row("thinking"));
+    let begun_at = two.view(Buffer::Notes).blocks()[0].role.as_ref();
+    let seconds = begun_at.unwrap().at.unwrap() + 4;
+    two.buffers.take(Input::TimeIs { seconds });
+    let has_the_clock = |view: &View| view.frame().status.contains("1 at work 0:04");
+
+    two.take_until(Buffer::Code, has_the_clock);
+    two.core.task_agents.connects(0);
+    two.core.task_agents.calls(0, "read_node");
+    two.take_until(Buffer::Notes, has_a_row("reading"));
+    assert_eq!(code_shown(&two), before);
+
+    two.press("j k");
+    two.core.task_agents.writes(0, "It is so.");
+    two.take_until(Buffer::Notes, has_a_row("It is so."));
+    assert!(!has_a_row("reading")(two.view(Buffer::Notes)));
+    assert_eq!(code_shown(&two), before);
+    assert!(has_the_clock(two.view(Buffer::Code)));
+
+    agent_answers(&mut two, 0, "It is so.");
+    assert!(has_a_row("It is so.")(two.view(Buffer::Notes)));
+    assert_eq!(code_shown(&two), before);
+    assert_eq!(two.buffers.shown(), Buffer::Code);
+    assert!(!two.view(Buffer::Code).frame().status.contains("at work"));
 }

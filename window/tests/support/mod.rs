@@ -2,6 +2,7 @@
 //! window over them, and keys to press. Each test file uses some of these, so an unused one is not a fault.
 #![allow(dead_code, unused_imports)]
 
+pub mod at_work;
 pub mod chance;
 pub mod core;
 pub mod keys;

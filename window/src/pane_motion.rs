@@ -5,8 +5,11 @@ use std::mem;
 use std::time::{Duration, Instant};
 
 use gpui::{App, Pixels, ScrollDelta};
+use sorcerer_ide_view::frame::Row;
 
+use crate::glowing::{GlowFading, GlowsShown};
 use crate::kept_rows::{InSight, KeptRows, SlidingRows};
+use crate::lines_pushed::{LinesShown, PaintedPush};
 use crate::moving::{Homes, Moving};
 use crate::shaped_rows::LINE_HEIGHT;
 
@@ -19,6 +22,10 @@ pub(crate) struct PaneMotion {
     kept: KeptRows,
     /// The part of a row the wheel has turned.
     wheel: Wheel,
+    /// What the agents did as it was painted last.
+    lines: LinesShown,
+    /// The headers that glowed as they were painted last.
+    glows: GlowsShown,
 }
 
 impl PaneMotion {
@@ -47,6 +54,22 @@ impl PaneMotion {
         self.kept.in_sight(text_away)
     }
 
+    /// What changes of what the pane shows of its agents, now that `rows` are painted in it, each `width` wide. It is `now`,
+    /// or `None` while nothing of it is to move: then all is in its place.
+    pub(crate) fn agents_go_on(
+        &mut self,
+        rows: &[Row],
+        width: Pixels,
+        now: Option<Instant>,
+    ) -> AgentsChange {
+        self.lines = mem::take(&mut self.lines).with(rows, width, now);
+        self.glows = mem::take(&mut self.glows).with(rows, now);
+        now.map_or_else(AgentsChange::default, |now| AgentsChange {
+            pushed: self.lines.pushed_out(rows, now),
+            fading: self.glows.fading(rows, now),
+        })
+    }
+
     /// The next cursor is in its place at once: the pane has another width, at which nobody has moved it.
     pub(crate) fn forget_the_cursor(&mut self) {
         self.moving = mem::take(&mut self.moving).without_the_cursor();
@@ -59,6 +82,19 @@ impl PaneMotion {
         let (wheel, rows) = self.wheel.turned(-delta.pixel_delta(LINE_HEIGHT).y);
         self.wheel = wheel;
         rows
+    }
+}
+
+/// What is on its way of what a pane shows of its agents. At rest both are empty.
+#[derive(Default)]
+pub(crate) struct AgentsChange {
+    pub(crate) pushed: Vec<PaintedPush>,
+    pub(crate) fading: Vec<GlowFading>,
+}
+
+impl AgentsChange {
+    pub(crate) fn is_at_rest(&self) -> bool {
+        self.pushed.is_empty() && self.fading.is_empty()
     }
 }
 

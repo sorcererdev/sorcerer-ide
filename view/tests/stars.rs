@@ -42,7 +42,7 @@ fn from_the_stars(view: &View) -> Vec<Option<String>> {
     let rows = view.frame().rows.into_iter();
     rows.filter_map(|row| match row {
         Row::Header { text, star, .. } => Some(star.map(|star| text[star..].to_string())),
-        Row::Gap | Row::Line { .. } => None,
+        Row::Gap | Row::Doing { .. } | Row::Line { .. } => None,
     })
     .collect()
 }
@@ -59,6 +59,7 @@ fn task(number: u64, state: &str) -> WireTask {
         tool: None,
         why: None,
         words: String::new(),
+        doing: None,
         session: None,
         noted: false,
         in_block: None,
@@ -150,6 +151,76 @@ fn the_star_of_the_status_row_is_not_seen_behind_a_prompt() {
     press(&mut view, ":");
 
     assert!(!view.frame().has_a_star_in_sight());
+}
+
+/// A task that an agent works on since the second `since`.
+fn begun_at(number: u64, since: u64) -> WireTask {
+    WireTask {
+        given_at: since,
+        ..task(number, "working")
+    }
+}
+
+/// With two at work the clock is that of the one that began first. One that is over has none.
+#[test]
+fn the_status_row_counts_how_long_the_first_works() {
+    let over = WireTask {
+        given_at: 10,
+        ..task(1, "done")
+    };
+    let mut view = view_of(vec![block(1, "one\n")]);
+    view.take(told(1, vec![over.clone(), begun_at(2, 100)]));
+    assert_eq!(view.frame().status, "main  1 block  ✦ 1 at work");
+    assert!(!view.frame().is_at_work);
+
+    view.take(Input::TimeIs { seconds: 104 });
+    let frame = view.frame();
+    let expected = ("main  1 block  ✦ 1 at work 0:04", Some("✦ 1 at work 0:04"));
+    assert_eq!(status(&frame), expected);
+    assert!(frame.is_at_work);
+
+    let two = vec![over.clone(), begun_at(3, 103), begun_at(2, 100)];
+    view.take(told(2, two));
+    assert_eq!(view.frame().status, "main  1 block  ✦ 2 at work 0:04");
+
+    view.take(told(0, vec![over]));
+    assert_eq!(view.frame().status, "main  1 block");
+    assert!(!view.frame().is_at_work);
+}
+
+/// An open prompt has the status row for itself, so nothing counts there.
+#[test]
+fn no_clock_is_seen_behind_a_prompt() {
+    let mut view = view_of(vec![block(1, "one\n")]);
+    view.take(Input::TimeIs { seconds: 104 });
+    view.take(told(1, vec![begun_at(2, 100)]));
+    press(&mut view, ":");
+
+    assert!(!view.frame().is_at_work);
+}
+
+/// Notes that come later have the time too.
+#[test]
+fn both_panes_have_the_time() {
+    let view = |blocks| {
+        let mut view = View::opening(None, Box::new(NoColors), default_mapping());
+        view.take(document_at(0, blocks));
+        view.take(told(1, vec![begun_at(2, 100)]));
+        view
+    };
+    let mut buffers = Buffers::of(view(vec![block(1, "one\n")]));
+    buffers.take(Input::TimeIs { seconds: 104 });
+    buffers.take_in_the_notes(view(Vec::new()));
+    let counts = |buffers: &Buffers, clock: &str| {
+        for buffer in [Buffer::Code, Buffer::Notes] {
+            let status = buffers.frame_of(buffer).status.clone();
+            assert!(status.ends_with(clock), "{status}");
+        }
+    };
+    counts(&buffers, "✦ 1 at work 0:04");
+
+    buffers.take(Input::TimeIs { seconds: 105 });
+    counts(&buffers, "✦ 1 at work 0:05");
 }
 
 // --- The header of a task --------------------------------------------------------------------------

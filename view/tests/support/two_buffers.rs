@@ -145,7 +145,7 @@ impl TwoBuffers {
         }
     }
 
-    fn has_heard_that_the_tasks_are_over(&self) -> bool {
+    pub fn has_heard_that_the_tasks_are_over(&self) -> bool {
         let given = self.notes.messages_given();
         let mut of_the_tasks = given.iter().rev().filter_map(|message| match message {
             Message::Push(Push::Tasks { working, tasks }) => Some((*working, tasks)),

@@ -105,7 +105,7 @@ fn colors_go_on_over_a_break() {
 
     let rows = layout
         .in_columns(18, &blocks)
-        .rows(&blocks, 0, 9, &[], None);
+        .rows(&blocks, 0, 9, &[], None, None);
 
     let of_the_text = |row: &Row| match row {
         Row::Line { runs, .. } => {

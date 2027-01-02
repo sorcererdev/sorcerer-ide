@@ -2,23 +2,19 @@
 
 use serde_json::Value;
 
-use crate::agents::internals::domain::program_said::{
-    ProgramEnd, ProgramSaid, ToolCalled, WhyFailed,
-};
+use crate::agents::internals::domain::program_said::{ProgramEnd, ProgramSaid, WhyFailed};
 
 use crate::agents::internals::domain::program_start::ProgramStart;
 
-use super::claude_command::TOOLS_OF_THE_CORE;
+use super::claude_call::call_in;
 
 /// The most that a line may hold: 16 MiB, as a message to the core's tools. A longer one is dropped as it comes.
 const LONGEST_LINE: usize = 16 * 1024 * 1024;
 
-/// Tools that the program gives an agent to find and wait for the others, and to end. They reach nothing.
-const HARMLESS: [&str; 3] = ["ToolSearch", "WaitForMcpServers", "EndConversation"];
-
 /// The output of one program, read as it comes, in pieces of any size.
 ///
-/// Two kinds of line count: `assistant`, with what the agent said and the tools it called, and `result`, with how it ended.
+/// Three kinds of line count: `assistant`, with what the agent said and the tools it called, `stream_event`, with a part of
+/// that as it is written, and `result`, with how it ended.
 /// Any other is skipped, also one that is no JSON. Of the first line of all only that it came is kept, as it names folders and
 /// the kind of the person's account.
 #[derive(Default)]
@@ -92,6 +88,7 @@ impl ClaudeOutput {
                 Vec::new()
             }
             Some("assistant") => self.said_by_the_agent(&message),
+            Some("stream_event") => said_in_part(&message).into_iter().collect(),
             Some("result") => {
                 self.end = Some(self.end_in(&message));
                 Vec::new()
@@ -140,20 +137,35 @@ fn said_in(block: &Value) -> Option<ProgramSaid> {
     match block["type"].as_str()? {
         "text" => Some(ProgramSaid::Words(block["text"].as_str()?.to_string())),
         // A tool of the service behind the program is a `server_tool_use`.
-        "tool_use" | "server_tool_use" => called(block["name"].as_str()?),
+        "tool_use" | "server_tool_use" => call_in(block).map(ProgramSaid::Called),
         _ => None,
     }
 }
 
-fn called(name: &str) -> Option<ProgramSaid> {
-    if HARMLESS.contains(&name) {
+/// What a `stream_event` line says: that a part of a message begins, or how a text goes on. All else is skipped, and all that
+/// belongs to an agent of the agent's own.
+fn said_in_part(message: &Value) -> Option<ProgramSaid> {
+    if !message["parent_tool_use_id"].is_null() {
         return None;
     }
-    let tool = match name.strip_prefix(TOOLS_OF_THE_CORE) {
-        Some(tool) => ToolCalled::OfTheCore(tool.to_string()),
-        None => ToolCalled::Other(name.to_string()),
-    };
-    Some(ProgramSaid::Called(tool))
+    let event = &message["event"];
+    match event["type"].as_str()? {
+        "content_block_start" => begun_in(&event["content_block"]),
+        "content_block_delta" if event["delta"]["type"] == "text_delta" => {
+            let piece = event["delta"]["text"].as_str()?;
+            Some(ProgramSaid::Piece(piece.to_string()))
+        }
+        _ => None,
+    }
+}
+
+fn begun_in(block: &Value) -> Option<ProgramSaid> {
+    match block["type"].as_str()? {
+        "text" => Some(ProgramSaid::BeginsToSpeak),
+        "thinking" => Some(ProgramSaid::Thinks),
+        "tool_use" | "server_tool_use" => call_in(block).map(ProgramSaid::Called),
+        _ => None,
+    }
 }
 
 /// The kind of a fault that the program names in one word.

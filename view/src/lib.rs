@@ -1,9 +1,11 @@
 // spellbook:region view-top-level-files (from view/src/*.rs; edit .sorcerer/spellbook/regions.toml, not this block)
 pub mod arrange_step;
+pub mod below;
 pub mod brought;
 pub mod buffers;
 pub mod changes;
 pub mod choosing;
+pub mod clock;
 pub mod code_of_a_task;
 pub mod columns;
 pub mod composition;
@@ -11,6 +13,7 @@ pub mod context;
 pub mod copy;
 pub mod core_wait;
 pub mod cursor_told;
+pub mod doing;
 pub mod effect;
 pub mod exchange;
 pub mod finding;
@@ -29,6 +32,7 @@ pub mod opening;
 pub mod out_of_date;
 pub mod own_file_fault;
 pub mod pointed;
+pub mod progress;
 pub mod prompt;
 pub mod question;
 pub mod register;

@@ -1318,7 +1318,7 @@ fn first_line_shown(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext)
         .iter()
         .find_map(|row| match row {
             Row::Line { line, .. } => Some(*line),
-            Row::Gap | Row::Header { .. } => None,
+            Row::Gap | Row::Doing { .. } | Row::Header { .. } => None,
         })
 }
 
@@ -1353,7 +1353,7 @@ fn color_of_the_first_keyword(painted: &Painted) -> gpui::Hsla {
                 .iter()
                 .position(|run| run.color == Color::Keyword)
                 .map(|run| (row, run)),
-            Row::Gap | Row::Header { .. } => None,
+            Row::Gap | Row::Doing { .. } | Row::Header { .. } => None,
         })
         .expect("the frame holds a keyword");
     painted.rows[row][run].color
@@ -1382,7 +1382,7 @@ fn colored_runs(window: &Entity<DocumentWindow>, cx: &mut VisualTestContext) -> 
     let rows = last_painted(window, cx).frame.rows;
     let runs = rows.into_iter().flat_map(|row| match row {
         Row::Line { runs, .. } => runs,
-        Row::Gap | Row::Header { .. } => Vec::new(),
+        Row::Gap | Row::Doing { .. } | Row::Header { .. } => Vec::new(),
     });
     runs.filter(|run| run.color != Color::Plain)
         .map(|run| run.text)

@@ -170,7 +170,7 @@ fn headers(view: &View) -> Vec<String> {
     let rows = view.frame().rows.into_iter();
     rows.filter_map(|row| match row {
         Row::Header { text, .. } => Some(text),
-        Row::Gap | Row::Line { .. } => None,
+        Row::Gap | Row::Doing { .. } | Row::Line { .. } => None,
     })
     .collect()
 }
@@ -199,6 +199,8 @@ fn only_the_header_changes_when_a_block_is_lost() {
     let header = |state: &str| Row::Header {
         text: format!("src/b.rs  lines 1-2{state}"),
         star: None,
+        block: 2,
+        at_work: None,
         brought: None,
         has_the_cursor: true,
     };

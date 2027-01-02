@@ -27,6 +27,7 @@ impl RecordingLink {
         let link = InProcessCoreLink::watching(core, document)?;
         let watch = Request::Watch {
             document: document.to_string(),
+            progress: true,
         };
         Ok(RecordingLink {
             link,

@@ -833,6 +833,11 @@ impl Target {
         matches!(self, Target::NextMatch | Target::PreviousMatch)
     }
 
+    /// Whether it is half a window away, and the window moves with it.
+    pub(crate) fn is_a_half_window(&self) -> bool {
+        matches!(self, Target::HalfWindowDown | Target::HalfWindowUp)
+    }
+
     /// Whether an operator may take the text up to it. A match and a place to review may be in another block.
     pub(crate) fn is_for_an_operator(&self) -> bool {
         let is_a_place_to_review = matches!(self, Target::NextToReview | Target::PreviousToReview);

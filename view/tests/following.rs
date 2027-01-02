@@ -142,7 +142,7 @@ fn saved(version: String) -> Input {
 /// The first line the window shows, below the header that is its first row.
 fn top_line(view: &View) -> Option<usize> {
     match view.frame().rows[1] {
-        Row::Gap | Row::Header { .. } => None,
+        Row::Gap | Row::Doing { .. } | Row::Header { .. } => None,
         Row::Line { line, .. } => Some(line),
     }
 }

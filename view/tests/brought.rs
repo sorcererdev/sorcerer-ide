@@ -67,7 +67,7 @@ fn said_by_the_headers(view: &View) -> Vec<Option<String>> {
     let rows = view.frame().rows.into_iter();
     rows.filter_map(|row| match row {
         Row::Header { brought, .. } => Some(brought),
-        Row::Gap | Row::Line { .. } => None,
+        Row::Gap | Row::Doing { .. } | Row::Line { .. } => None,
     })
     .collect()
 }

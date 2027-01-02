@@ -16,11 +16,12 @@ use crate::finding::WhatWasFound;
 use crate::keys::lookup::PendingKeys;
 use crate::opening::{Awaited, Opening, ToShow};
 use crate::out_of_date::{is_in_the_list, why_out_of_date};
+use crate::progress::ProgressTold;
 use crate::selections::position::Position;
 use crate::selections::selection::Selection;
 use crate::selections::selection_set::SelectionSet;
 use crate::selections::through_the_list::ThroughTheList;
-use crate::shown_document::RowSeen;
+use crate::shown_document::{Held, RowSeen, SeenAt};
 use crate::tasks::Tasks;
 use crate::to_review::{Marks, SaidToReview};
 use crate::view::View;
@@ -715,7 +716,9 @@ impl View {
     /// again once the core has answered.
     pub(super) fn take_push(&mut self, push: &Push) {
         self.have_the_tree_follow(push);
-        if self.exchange.is_deleting() && !matches!(push, Push::Tasks { .. }) {
+        if self.exchange.is_deleting()
+            && !matches!(push, Push::Tasks { .. } | Push::Progress { .. })
+        {
             return;
         }
         match push {
@@ -744,6 +747,7 @@ impl View {
                 marks: Marks { lines, taken_out },
             }),
             Push::Tasks { working, tasks } => self.hear_of_the_tasks(*working, tasks),
+            Push::Progress { tasks } => self.hear_of_progress(tasks),
             Push::ListRead { what } => self.hear_of_another_list(*what),
         }
         self.note_the_line_again();
@@ -816,11 +820,45 @@ impl View {
     /// With a block of 40 lines taken out above, the cursor on line 20 of the block below stays on row 4 of the window.
     pub(super) fn hold_the_first_that_is_left(&mut self, seen: &[RowSeen], before: &DocumentCopy) {
         let through = ThroughTheList::of(before.blocks(), self.document.blocks());
-        let left = seen.iter().find(|row| through.still_shows(row.at));
-        let now_at = left.and_then(|row| Some((through.place(row.at)?, row.rows_above)));
-        if let Some((at, rows_above)) = now_at {
-            self.document.begin_above(at, rows_above);
+        let now_at = |at: SeenAt| match at {
+            SeenAt::Text(at) if !through.still_shows(at) => None,
+            SeenAt::Text(at) => through.place(at).map(SeenAt::Text),
+            of_an_answer @ SeenAt::OfAnAnswer { .. } => Some(of_an_answer),
+        };
+        let left = seen.iter().filter_map(|row| {
+            let at = now_at(row.at)?;
+            Some(RowSeen { at, ..*row })
+        });
+        let left: Vec<RowSeen> = left.collect();
+        self.hold_the_first_of(&left);
+    }
+
+    /// Has the first of the rows `seen` that there is still be where it was in the window. Where the window showed nothing but
+    /// words of an agent, and they are gone, it begins with what the agent was asked.
+    fn hold_the_first_of(&mut self, seen: &[RowSeen]) {
+        let mut rows = seen.iter();
+        let is_held = rows.any(|row| self.document.hold(row.at, row.rows_above) != Held::IsGone);
+        let asked = seen.iter().find_map(|row| match row.at {
+            SeenAt::OfAnAnswer { asked, .. } => Some(asked),
+            SeenAt::Text(_) => None,
+        });
+        if let Some(asked) = asked.filter(|_| !is_held) {
+            self.document.begin_at_the_end_of(asked);
         }
+    }
+
+    /// Shows below each block that an agent works on what it does now. The row of the cursor stays where it is, or with that
+    /// out of sight the first row that is seen. Nobody has scrolled, so nothing is counted.
+    pub(super) fn show_what_the_agents_do(&mut self) {
+        let told = ProgressTold::of(self.tasks.listed());
+        if self.document.has_the_progress(&told) {
+            return;
+        }
+        self.keeping_the_head_in_the_window(|view| {
+            let seen = view.document.rows_to_hold(view.first_head());
+            view.document.take_progress(told, view.colors.as_ref());
+            view.hold_the_first_of(&seen);
+        });
     }
 
     /// Whether the status row says how many blocks there are, and nothing of what somebody did.

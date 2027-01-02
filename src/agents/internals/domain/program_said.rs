@@ -3,9 +3,16 @@
 /// What is told of one program, in order. The last thing told is `Ended`, always and once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProgramSaid {
-    /// The agent said this.
+    /// The agent thinks. What it thinks is not told.
+    Thinks,
+    /// The agent begins to write a saying, which comes in pieces.
+    BeginsToSpeak,
+    /// The saying goes on with this.
+    Piece(String),
+    /// The agent said this. It is a whole saying, and takes the place of the pieces of it that came before.
     Words(String),
-    /// The agent called a tool.
+    /// The agent called a tool. A call is told twice where the program prints in parts: as it begins, about nothing yet,
+    /// and once it is whole.
     Called(ToolCalled),
     /// The program is gone.
     Ended(ProgramEnd),
@@ -16,8 +23,9 @@ pub type Heard = Box<dyn Fn(ProgramSaid) + Send>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolCalled {
-    /// One of the core's tools, such as `replace_node`.
-    OfTheCore(String),
+    /// One of the core's tools, such as `replace_node`, and what it is about: a file, a name or a text that is looked for.
+    /// It is for the person's eyes alone, so it goes in no log and no store.
+    OfTheCore { tool: String, about: Option<String> },
     /// Any other, by the program's own name for it. It should have none.
     Other(String),
 }

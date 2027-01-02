@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use sorcerer_ide::protocol::messages::{
-    Answer, Reply, WireBlock, WireBlockChange, WireReviewGroup, WireReviewRow, WireRowRefused,
-    WireRowSeen, WireTask,
+    Answer, Reply, WireBlock, WireBlockChange, WireProgress, WireReviewGroup, WireReviewRow,
+    WireRowRefused, WireRowSeen, WireTask,
 };
 
 use crate::actions::action::PanelAction;
@@ -346,6 +346,18 @@ impl View {
     /// The core told of its tasks, all of them: `working` are at work. The headers in the panel go with it, and no row.
     pub(super) fn hear_of_the_tasks(&mut self, working: usize, tasks: &[WireTask]) {
         self.tasks.hear_of(working, tasks);
+        self.have_the_panel_follow_the_tasks();
+        self.show_what_the_agents_do();
+    }
+
+    /// The core told what the agents at work do now, and what they wrote on.
+    pub(super) fn hear_of_progress(&mut self, progress: &[WireProgress]) {
+        self.tasks.take_progress(progress);
+        self.have_the_panel_follow_the_tasks();
+        self.show_what_the_agents_do();
+    }
+
+    fn have_the_panel_follow_the_tasks(&mut self) {
         if let Some(panel) = self.keys.review_panel_mut() {
             panel.hear_of_the_tasks(self.tasks.listed());
         }

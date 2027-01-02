@@ -13,7 +13,8 @@ use sorcerer_ide::protocol::commands::next_reply::next_reply;
 use sorcerer_ide::protocol::commands::push::push;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::messages::{
-    Answer, LinkError, Message, Push, Reply, Request, WireBlockChange, WireNode, WirePlace,
+    Answer, LinkError, Message, Push, Reply, Request, WhoWatches, WireBlockChange, WireNode,
+    WirePlace,
 };
 use sorcerer_ide::workspace::commands::delete_file::{DeleteFileRequest, delete_file};
 use sorcerer_ide::workspace::commands::replace_node::{ReplaceNodeRequest, replace_node};
@@ -27,6 +28,13 @@ use support::watched_core::{
     read_while_typing_200_edits, summary, typed_at,
 };
 use support::{A_PATH, NOW_COMMENTED, VERSION_A, held};
+/// A connection that watches `document` and hears no progress.
+fn watching(document: &str) -> WhoWatches {
+    WhoWatches {
+        document: document.to_string(),
+        progress: false,
+    }
+}
 
 /// The most lines that may wait for a connection.
 const MOST_WAITING: usize = 10_000;
@@ -396,7 +404,7 @@ fn block_lost_is_one_line_of_json() {
         line,
         r#"{"push":"block_lost","document":"main","block":1,"list":1}"#
     );
-    assert!(lost.is_for_a_watcher_of("main") && !lost.is_for_a_watcher_of("other"));
+    assert!(lost.is_for(&watching("main")) && !lost.is_for(&watching("other")));
     assert_eq!(
         serde_json::from_str::<Message>(&line).unwrap(),
         Message::Push(lost)
@@ -422,7 +430,7 @@ fn blocks_changed_is_one_line_of_json() {
         r#"{{"push":"blocks_changed","document":"main","list":1,"order":[2,1],"blocks":[{block}]}}"#
     );
     assert_eq!(line, expected);
-    assert!(changed.is_for_a_watcher_of("main") && !changed.is_for_a_watcher_of("other"));
+    assert!(changed.is_for(&watching("main")) && !changed.is_for(&watching("other")));
     assert_eq!(
         serde_json::from_str::<Message>(&line).unwrap(),
         Message::Push(changed)

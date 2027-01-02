@@ -10,6 +10,10 @@ use crate::theme_list::Themes;
 
 /// One thing for the view to take: a message from the core, or something the window saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "an input is taken as it comes, and no long list of them is kept"
+)]
 pub enum Input {
     /// A reply, in the order the requests were sent, or a push between two of them.
     FromCore(Message),
@@ -50,6 +54,9 @@ pub enum Input {
     /// All the stars are to go one step on, as the window has it at a steady pace. It is no key: nothing
     /// that has begun ends. Where no star is in sight it changes nothing that is seen.
     StarsMoveOn,
+    /// It is so many seconds since the start of 1970 now, in UTC. The window tells it with each second while an agent is at
+    /// work, for the clocks that say how long. It is no key: nothing that has begun ends.
+    TimeIs { seconds: u64 },
     /// This has lasted 250 ms, and the view still had it among its `View::core_waits`. Until then nothing is said of a
     /// wait. One that is over by now changes nothing. It is no key: nothing that has begun ends.
     CoreWaitedFor(CoreWait),

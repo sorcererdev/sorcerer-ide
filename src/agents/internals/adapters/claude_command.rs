@@ -15,6 +15,7 @@ pub const TOOLS_OF_THE_CORE: &str = "mcp__sorcerer__";
 /// it is for the program's input, so nothing in it can be taken for a flag.
 ///
 /// By the documentation of version 2.1.358:
+/// - `--include-partial-messages` has it print what the agent writes as it is written, and a call as it begins.
 /// - `--tools ""` takes the built-in tools away. `--strict-mcp-config` has it load no server that the person or the
 ///   repository has set up. The few that come with it are turned off one by one: publishing pages, the browser and
 ///   charts.
@@ -31,6 +32,7 @@ pub fn arguments(start: &ProgramStart, core: &str) -> Vec<String> {
         "--output-format",
         "stream-json",
         "--verbose",
+        "--include-partial-messages",
         "--tools",
         "",
         "--strict-mcp-config",

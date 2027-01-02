@@ -9,16 +9,14 @@ use crate::documents::BlockNumber;
 use crate::workspace::{EventsAnnounced, SessionNumber};
 
 use super::refusal::TasksRefusal;
-use super::task::{Changes, Noted, State, Task, TaskNumber, Why};
+use super::saying::{Saying, kept_of};
+use super::task::{Changes, Doing, Noted, State, Task, TaskNumber, Why};
 
 /// How many tasks may be at work at one time.
 pub const MOST_AT_ONCE: usize = 4;
 
 /// How many tasks are kept, the newest ones. One that is at work is always kept.
 const MOST_KEPT: usize = 20;
-
-/// The most that is kept of what an agent said last, in bytes.
-const LONGEST_WORDS: usize = 8 * 1024;
 
 /// The most that is kept of the name of a tool, in characters.
 const LONGEST_TOOL: usize = 64;
@@ -62,6 +60,7 @@ pub enum ToolsAtTheEnd {
 #[derive(Debug)]
 struct Held<Program> {
     task: Task,
+    saying: Saying,
     /// `None` until it was started.
     program: Option<Program>,
     stop: Option<Stop>,
@@ -107,6 +106,7 @@ impl<Program: Clone> HeldTasks<Program> {
         let number = TaskNumber(self.last_number);
         let held = Held {
             task: task(number),
+            saying: Saying::default(),
             program: None,
             stop: None,
             before_its_end: None,
@@ -144,6 +144,31 @@ impl<Program: Clone> HeldTasks<Program> {
         }
     }
 
+    /// The agent thinks.
+    pub fn thinks(&mut self, number: TaskNumber, session: Option<SessionNumber>) {
+        if let Some(held) = self.tasks.get_mut(&number) {
+            held.task.doing = Doing::Thinks;
+            held.is_at_work(None, session);
+        }
+    }
+
+    /// The agent begins to write a saying. What it did before stands until there is a letter of it.
+    pub fn begins_to_speak(&mut self, number: TaskNumber, session: Option<SessionNumber>) {
+        if let Some(held) = self.tasks.get_mut(&number) {
+            held.saying.begin();
+            held.is_at_work(None, session);
+        }
+    }
+
+    /// The saying that the agent writes goes on with `piece`.
+    pub fn speaks_on(&mut self, number: TaskNumber, piece: &str) {
+        if let Some(held) = self.tasks.get_mut(&number) {
+            held.saying.go_on_with(piece);
+            let so_far = held.saying.kept().to_string();
+            held.keep_words(&so_far);
+        }
+    }
+
     /// The agent called a tool. One that is not the core's stops the task: the program to stop is given, if it is known.
     pub fn called(
         &mut self,
@@ -152,8 +177,9 @@ impl<Program: Clone> HeldTasks<Program> {
         session: Option<SessionNumber>,
     ) -> Option<ToStop<Program>> {
         let held = self.tasks.get_mut(&number)?;
+        held.task.doing = call_of(tool);
         match tool {
-            ToolCalled::OfTheCore(tool) => {
+            ToolCalled::OfTheCore { tool, .. } => {
                 held.is_at_work(Some(short_name(tool)), session);
                 None
             }
@@ -314,9 +340,12 @@ impl<Program: Clone> Held<Program> {
         };
     }
 
+    /// Keeps `words` as what the agent said last, once there is a letter in them.
     fn keep_words(&mut self, words: &str) {
-        if !words.trim().is_empty() {
-            self.task.words = first_bytes(words.trim(), LONGEST_WORDS).to_string();
+        let kept = kept_of(words);
+        if !kept.is_empty() {
+            self.task.words = kept.to_string();
+            self.task.doing = Doing::Says;
         }
     }
 
@@ -352,12 +381,12 @@ fn short_name(tool: &str) -> String {
     letters.take(LONGEST_TOOL).collect()
 }
 
-/// The first `most` bytes of `text`, or a few fewer where a letter would be cut.
-fn first_bytes(text: &str, most: usize) -> &str {
-    let ends = (0..=most.min(text.len())).rev();
-    let whole = ends
-        .into_iter()
-        .find(|end| text.is_char_boundary(*end))
-        .unwrap_or(0);
-    &text[..whole]
+/// What an agent does that called `tool`.
+fn call_of(tool: &ToolCalled) -> Doing {
+    let (tool, about) = match tool {
+        ToolCalled::OfTheCore { tool, about } => (tool, about.clone()),
+        ToolCalled::Other(tool) => (tool, None),
+    };
+    let tool = short_name(tool);
+    Doing::Calls { tool, about }
 }

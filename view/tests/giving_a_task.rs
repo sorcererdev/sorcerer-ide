@@ -1189,6 +1189,7 @@ fn given() -> Input {
             tool: None,
             why: None,
             words: String::new(),
+            doing: None,
             session: None,
             noted: false,
             in_block: None,

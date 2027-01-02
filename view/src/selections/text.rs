@@ -327,6 +327,9 @@ pub struct BlockText<'a> {
     pub matches: &'a [Range<usize>],
     /// What of the block's file is to review.
     pub marks: MarksOfABlock<'a>,
+    /// How many rows are drawn below the text that are of no block, as what an agent at work writes. No cursor goes there,
+    /// and a place there is as one on a gap.
+    pub rows_below: usize,
 }
 
 impl BlockText<'_> {
@@ -345,6 +348,7 @@ impl BlockText<'_> {
             first_line_in_file,
             matches: &[],
             marks: MarksOfABlock::default(),
+            rows_below: 0,
         }
     }
 }
@@ -404,7 +408,7 @@ impl<'a> DocumentText<'a> {
                 let (first_row, first_line) = *above;
                 let rows = block.line_starts.rows().count();
                 *above = (
-                    first_row + rows_of_a_block(block.shown, rows),
+                    first_row + rows_of_a_block(block.shown, rows, block.rows_below),
                     first_line + block.line_starts.count(),
                 );
                 Some(BlockInDocument {
@@ -787,12 +791,13 @@ impl<'a> DocumentText<'a> {
     }
 }
 
-/// The rows that a block takes whose lines take `rows`: its header, those, and the gap before the block below.
+/// The rows that a block takes whose lines take `rows`: its header, those, the rows `below` that are of no block, and the gap
+/// before the block below.
 /// The last block of a document has none below it, and so no gap. A block of 3 short lines takes 5 rows, and one that is
 /// closed 2, whatever text it has.
-pub(crate) fn rows_of_a_block(shown: Shown, rows: usize) -> usize {
+pub(crate) fn rows_of_a_block(shown: Shown, rows: usize, below: usize) -> usize {
     match shown {
-        Shown::ItsText => 1 + rows + 1,
+        Shown::ItsText => 1 + rows + below + 1,
         Shown::ItsHeaderAlone => 1 + 1,
     }
 }

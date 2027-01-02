@@ -5,12 +5,12 @@ use crate::documents::commands::make_block::{MadeBy, MakeBlockRequest, make_bloc
 use crate::documents::{
     Asking, AskingState, Begins, BlockNumber, BlocksInside, Place, PlaceAsked, Role, RoleKind,
 };
+use crate::kernel::words::text_of_words;
 use crate::notes::commands::give_block::sent_with;
 use crate::notes::commands::open_blocks::{make_file, open_where_nobody_has};
 use crate::notes::commands::write_answers::write_each_answer;
 use crate::notes::internals::domain::places::notes_document;
 use crate::notes::internals::domain::refusal::NotesRefusal;
-use crate::notes::internals::domain::told::text_of_a_block;
 use crate::notes::main::Notes;
 use crate::notes::queries::what_is_seen::what_is_seen;
 use crate::tasks::commands::give_task::{GiveTaskRequest, give_task};
@@ -50,7 +50,7 @@ pub fn ask_from_code(notes: &Notes, request: &GiveTaskRequest) -> Result<Task, T
 /// Makes the block of `task` at the end of the notes, and gives its number.
 fn make_its_block(notes: &Notes, task: &Task) -> Result<BlockNumber, NotesRefusal> {
     open_where_nobody_has(notes)?;
-    let text = text_of_a_block(&task.instruction);
+    let text = text_of_words(&task.instruction);
     let add = AddBlockRequest {
         document: notes_document()?,
         file: make_file(notes, &text, Author::Person)?,

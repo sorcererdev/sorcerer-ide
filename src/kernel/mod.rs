@@ -12,6 +12,7 @@
 //! - node ids (`node_id`): the name of a node in one version of a file;
 //! - carry (`carry`): which node of an old tree is which node of a new one;
 //! - a text that is looked for (`sought`): where it is in another text, in any case or in its own;
+//! - words that somebody said (`words`), as the text of a block.
 //!
 //! Everything here is deterministic and fast. The same input always gives the same output: no
 //! files, no processes, no network, no clock, no randomness and no ports. An id is worked out
@@ -34,4 +35,5 @@ pub mod node_id;
 pub mod sought;
 pub mod text;
 pub mod tree;
+pub mod words;
 // spellbook:end kernel-files

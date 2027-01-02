@@ -15,7 +15,10 @@ use sorcerer_ide_view::frame::{CursorShape, Frame, Row};
 use sorcerer_ide_view::to_review::Margin;
 
 use crate::document_window::DocumentWindow;
+
+use crate::glowing::{GlowFading, light_at, moment_of_the_movement, paint_the_light};
 use crate::kept_rows::{DrawnRow, RowAt, RowBeside, SlidingRows, Stretch};
+use crate::lines_pushed::{LinesOfAPush, PaintedPush};
 use crate::listeners::{
     listen_to_the_input_method, listen_to_the_keys, listen_to_the_pointer, listen_to_the_wheel,
 };
@@ -23,6 +26,7 @@ use crate::moving::{CursorHome, CursorIsOn, Homes, Moving};
 use crate::painted_rows::{
     PaintedRun, PlacedRow, Places, marks_of_the_side, placed_rows, rows_of_the_side, star_run,
 };
+use crate::pane_motion::AgentsChange;
 use crate::shaped_rows::{
     LINE_BETWEEN, LINE_HEIGHT, MARGIN, beside_the_side, columns_that_fit, parts_of_the_panes,
     past_the_margin, rows_that_fit, shaped, shaped_open_text, width_of_a_space, width_of_the_side,
@@ -57,6 +61,11 @@ pub struct Painted {
     /// The band behind each header, over all the width there is for the text. That of the block with the cursor is stronger. A
     /// panel has the stronger one behind the row with its cursor, and no other.
     pub bands: Vec<PaintedTint>,
+    /// Where the headers of what agents work at are. Their bands are among `bands`, in a color of their own.
+    pub at_work: Vec<PaintedSpan>,
+    /// The part of each of these headers that the light is over, which can be beside it. `None` where there is no such header,
+    /// while the window is not in front, and with the movement off.
+    pub light: Option<Range<Pixels>>,
     /// The marks of the lines to review. They stand in the margin; every `x` here is counted from its right edge, where
     /// the text begins, but for those of `bands`.
     pub margin: Vec<PaintedMark>,
@@ -78,6 +87,8 @@ pub struct Painted {
     /// apart from `composition`, as the system has not marked it and is told nothing of it.
     pub typed_so_far: Option<PaintedOpenText>,
     pub rows: Vec<Vec<PaintedRun>>,
+    /// The lines that are on their way out of their rows, pushed by the ones that are in `rows`.
+    pub pushed: Vec<PaintedPush>,
     /// The star left of the status row, while an answer of the core takes long.
     pub star_in_the_margin: Option<PaintedRun>,
     /// The tree of the files beside the text, while it is open. The text and what is drawn with it have the width that
@@ -103,6 +114,27 @@ impl Painted {
     fn band_on(&self, row: usize) -> Option<Hsla> {
         let band = self.bands.iter().find(|band| band.span.row == row)?;
         Some(band.color)
+    }
+
+    fn is_at_work_on(&self, row: usize) -> bool {
+        self.at_work.iter().any(|header| header.row == row)
+    }
+
+    /// The line of row `row` and the one that it pushes out, both shaped, where there is one: that fades, and the other
+    /// comes.
+    fn push_on(&self, row: usize, window: &Window) -> Option<LinesOfAPush> {
+        let PaintedPush { text, gone, .. } = self.pushed.iter().find(|push| push.row == row)?;
+        let comes = self.rows.get(row)?.first()?;
+        let faint = |text: &str, seen| PaintedRun {
+            text: text.to_string(),
+            color: comes.color.opacity(seen),
+            behind: None,
+        };
+        Some(LinesOfAPush {
+            goes: shaped(&[faint(text, 1. - gone)], window),
+            comes: shaped(&[faint(&comes.text, *gone)], window),
+            gone: *gone,
+        })
     }
 
     /// The colors behind the text of row `row`, those on top last. What is selected has the color `selection`.
@@ -221,12 +253,51 @@ impl FrameElement {
         cx: &mut App,
     ) -> PaneToPaint {
         let (frame, palette) = self.window.read(cx).frame_now(pane);
-        let still = still_frame_of(frame, palette, rows, bounds.size.width, window);
+        let width = bounds.size.width;
+        let change = self.agents_go_on(pane, &frame, rows, width, window, cx);
+        let an_agents_change_goes_on = !change.is_at_rest();
+        let mut still = still_frame_of(frame, palette, rows, width, change, window);
+        still.painted.light = self.light_over(&still.painted.at_work, window, cx);
         PaneToPaint {
             pane,
             bounds,
             prepainted: on_its_way(still, pane, &self.window, window, cx),
+            an_agents_change_goes_on,
         }
+    }
+
+    /// What is on its way of what `pane` shows of its agents, now that it shows `frame`, where `rows` rows fit and each is
+    /// `width` wide. An open list hides rows, and so what is on these.
+    fn agents_go_on(
+        &self,
+        pane: Buffer,
+        frame: &Frame,
+        rows: usize,
+        width: Pixels,
+        window: &Window,
+        cx: &mut App,
+    ) -> AgentsChange {
+        let in_sight = Places::of(frame, rows).text.end.min(frame.rows.len());
+        let width = width - width_of_the_side(frame, width_of_a_space(window));
+        let now = moment_of_the_movement(window, cx);
+        self.window.update(cx, |document, _| {
+            let motion = document.motion_mut(pane);
+            motion.agents_go_on(&frame.rows[..in_sight], width, now)
+        })
+    }
+
+    /// The part of each of the headers `at_work` that the light is over now.
+    fn light_over(
+        &self,
+        at_work: &[PaintedSpan],
+        window: &Window,
+        cx: &mut App,
+    ) -> Option<Range<Pixels>> {
+        let width = at_work.first()?.to_x;
+        let since_it_began = self
+            .window
+            .update(cx, |document, cx| document.light_goes_on(window, cx))?;
+        Some(light_at(since_it_began, width))
     }
 
     /// Listens to what the pointer and the wheel do in `pane`, and in the one with the keys to the input method.
@@ -283,6 +354,8 @@ pub struct PaneToPaint {
     pane: Buffer,
     bounds: Bounds<Pixels>,
     prepainted: Prepainted,
+    /// Whether a line is pushed out or a glow fades in it.
+    an_agents_change_goes_on: bool,
 }
 
 impl PaneToPaint {
@@ -304,7 +377,8 @@ impl PaneToPaint {
     }
 
     fn has_something_on_its_way(&self) -> bool {
-        !self.prepainted.moving.is_at_rest()
+        let has_a_light = self.prepainted.painted.light.is_some();
+        has_a_light || self.an_agents_change_goes_on || !self.prepainted.moving.is_at_rest()
     }
 
     fn as_painted(&self) -> (Buffer, Painted) {
@@ -380,6 +454,7 @@ impl Element for FrameElement {
         let columns = columns_that_fit(bounds.size.width, space);
         self.window.update(cx, |document, cx| {
             document.tell_the_size(rows.saturating_sub(1), columns, window, cx);
+            document.tell_the_time(window, cx);
         });
         let panes = parts_of_the_panes(bounds, self.window.read(cx).panes(), space);
         let to_paint = panes
@@ -424,6 +499,7 @@ fn still_frame_of(
     palette: Palette,
     rows: usize,
     width: Pixels,
+    change: AgentsChange,
     window: &Window,
 ) -> StillFrame {
     let places = Places::of(&frame, rows);
@@ -451,9 +527,12 @@ fn still_frame_of(
         None => (None, open_text),
     };
     let text = &lines[places.text.clone()];
+    let bands = painted_bands(&frame, text, &palette, width_for_the_text);
     let painted = Painted {
         background: palette.background,
-        bands: painted_bands(&frame, text, &palette, width_for_the_text),
+        bands: with_the_glows(bands, &change.fading, &palette),
+        at_work: headers_at_work(&frame, text, width_for_the_text),
+        light: None,
         margin: painted_margin(&frame, text),
         tints: painted_tints(&placed, &lines),
         found: painted_matches(&frame, text, &palette, space),
@@ -462,6 +541,7 @@ fn still_frame_of(
         composition,
         typed_so_far,
         rows: placed.into_iter().map(|placed| placed.runs).collect(),
+        pushed: change.pushed,
         star_in_the_margin: star_in_the_margin(&frame, &palette, status_row_x),
         side,
         start_page_x: painted_start_page_x(&frame, space, width_for_the_text),
@@ -472,7 +552,7 @@ fn still_frame_of(
     };
     let star = painted.star_in_the_margin.as_ref();
     let star = star.and_then(|star| star_in_its_place(star, &places, window));
-    let rows = rows_in_their_places(lines, &painted, &palette, &places, status_row_x);
+    let rows = rows_in_their_places(lines, &painted, &palette, &places, status_row_x, window);
     StillFrame {
         homes: homes_of(&painted, &places, space),
         rows: rows.into_iter().chain(star).collect(),
@@ -607,6 +687,26 @@ fn painted_bands(
         .collect()
 }
 
+/// `bands` with what is left of each glow that fades over them.
+fn with_the_glows(
+    bands: Vec<PaintedTint>,
+    fading: &[GlowFading],
+    palette: &Palette,
+) -> Vec<PaintedTint> {
+    let left_on = |row| {
+        let glow = fading.iter().find(|glow| glow.row == row);
+        glow.map_or(0., |glow| glow.left)
+    };
+    let with_its_glow = |band: PaintedTint| {
+        let glow = palette.at_work_band().opacity(left_on(band.span.row));
+        PaintedTint {
+            color: band.color.blend(glow),
+            ..band
+        }
+    };
+    bands.into_iter().map(with_its_glow).collect()
+}
+
 /// The panel's cursor is a row and not a character. Its title is on row 0.
 fn row_with_the_panels_cursor(frame: &Frame) -> Option<usize> {
     Some(1 + frame.panel.as_ref()?.cursor?)
@@ -616,12 +716,38 @@ fn row_with_the_panels_cursor(frame: &Frame) -> Option<usize> {
 fn band_behind(shown: &Row, palette: &Palette) -> Option<Hsla> {
     match shown {
         Row::Header {
+            at_work: Some(_), ..
+        } => Some(palette.at_work_band()),
+        Row::Header {
             has_the_cursor: true,
             ..
         } => Some(palette.header_band_here),
         Row::Header { .. } => Some(palette.header_band),
-        Row::Gap | Row::Line { .. } => None,
+        Row::Gap | Row::Line { .. } | Row::Doing { .. } => None,
     }
+}
+
+/// Where the headers of what agents work at are among `text`, the rows of the frame as they are placed: each from the left
+/// edge to `width`.
+fn headers_at_work(frame: &Frame, text: &[PlacedLine], width: Pixels) -> Vec<PaintedSpan> {
+    let is_at_work = |shown: &Row| {
+        matches!(
+            shown,
+            Row::Header {
+                at_work: Some(_),
+                ..
+            }
+        )
+    };
+    text.iter()
+        .zip(&frame.rows)
+        .filter(|(_, shown)| is_at_work(shown))
+        .map(|(placed, _)| PaintedSpan {
+            row: placed.row,
+            from_x: px(0.),
+            to_x: width,
+        })
+        .collect()
 }
 
 /// What stands in the margin of each row of text, but for those with nothing there.
@@ -725,7 +851,7 @@ fn bytes_of_the_runs(runs: &[PaintedRun]) -> impl Iterator<Item = Range<usize>> 
 
 fn selected_columns(row: &Row) -> &[Range<usize>] {
     match row {
-        Row::Gap | Row::Header { .. } => &[],
+        Row::Gap | Row::Header { .. } | Row::Doing { .. } => &[],
         Row::Line { selected, .. } => selected,
     }
 }
@@ -859,6 +985,7 @@ fn rows_in_their_places(
     palette: &Palette,
     places: &Places,
     status_row_x: Pixels,
+    window: &Window,
 ) -> Vec<RowAt> {
     let start_page_x = painted.start_page_x.unwrap_or_default();
     let x_of = |row| match places.what_is_on(row) {
@@ -870,8 +997,10 @@ fn rows_in_their_places(
         top: top_of(row),
         drawn: DrawnRow {
             line,
+            push: painted.push_on(row, window),
             x: x_of(row),
             band: painted.band_on(row),
+            is_at_work: painted.is_at_work_on(row),
             behind: painted.stretches_on(row, palette.selection),
             margin: painted.margin_of(row),
         },
@@ -896,9 +1025,11 @@ fn star_in_its_place(star: &PaintedRun, places: &Places, window: &Window) -> Opt
     Some(RowAt {
         top: top_of(places.status?),
         drawn: DrawnRow {
+            push: None,
             x: -line.width(),
             line,
             band: None,
+            is_at_work: false,
             behind: Vec::new(),
             margin: Margin::Nothing,
         },
@@ -958,14 +1089,14 @@ fn paint_behind_the_letters(prepainted: &Prepainted, bounds: Bounds<Pixels>, win
     within(
         places.where_the_text_slides(part_of_the_text),
         window,
-        |window| paint_behind(&prepainted.sliding, palette, part_of_the_text, window),
+        |window| paint_behind(&prepainted.sliding, prepainted, part_of_the_text, window),
     );
     for row in places.keys.clone().chain(places.choices.clone()) {
         let covered = on_row(row, px(0.), bounds.size.width, bounds);
         window.paint_quad(fill(covered, palette.key_list));
     }
-    paint_behind(&prepainted.in_place, palette, part_of_the_text, window);
-    paint_behind(&prepainted.below, palette, bounds, window);
+    paint_behind(&prepainted.in_place, prepainted, part_of_the_text, window);
+    paint_behind(&prepainted.below, prepainted, bounds, window);
     paint_behind_the_side(prepainted, bounds, window);
     paint_the_cursor(prepainted, past_the_margin(bounds), window);
 }
@@ -984,12 +1115,22 @@ fn paint_behind_the_side(prepainted: &Prepainted, bounds: Bounds<Pixels>, window
 }
 
 /// Paints the band of each header, the colors behind code and over them what is selected, and the marks in the margin.
-fn paint_behind(rows: &[RowAt], palette: &Palette, bounds: Bounds<Pixels>, window: &mut Window) {
+fn paint_behind(
+    rows: &[RowAt],
+    prepainted: &Prepainted,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+) {
+    let palette = &prepainted.palette;
     let text = past_the_margin(bounds);
     for at in rows {
         if let Some(color) = at.drawn.band {
             let covered = at_height(at.top, px(0.), bounds.size.width, bounds);
             window.paint_quad(fill(covered, color));
+            let light = prepainted.painted.light.as_ref();
+            if let Some(light) = light.filter(|_| at.drawn.is_at_work) {
+                paint_the_light(light, covered, palette.at_work_light(), window);
+            }
         }
         for Stretch { across, color } in &at.drawn.behind {
             let covered = at_height(at.top, across.start, across.end - across.start, text);
@@ -1128,8 +1269,20 @@ fn within(seen_in: Bounds<Pixels>, window: &mut Window, paint: impl FnOnce(&mut 
 fn paint_letters(rows: &[RowAt], text: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     for RowAt { top, drawn } in rows {
         let covered = at_height(*top, drawn.x, text.size.width, text);
-        paint_line(&drawn.line, covered, window, cx);
+        match &drawn.push {
+            Some(push) => paint_the_push(push, covered, window, cx),
+            None => paint_line(&drawn.line, covered, window, cx),
+        }
     }
+}
+
+/// Paints both lines of `push`, and nothing of them outside their row at `covered`.
+fn paint_the_push(push: &LinesOfAPush, covered: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    within(covered, window, |window| {
+        for (line, place) in push.in_their_places(covered) {
+            paint_line(line, place, window, cx);
+        }
+    });
 }
 
 /// Paints `line` from the left edge of `covered` on.

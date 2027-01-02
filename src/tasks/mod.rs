@@ -11,4 +11,4 @@ pub mod queries;
 
 pub use internals::domain::asked::{Asked, ToolsOfTasks};
 pub use internals::domain::refusal::TasksRefusal;
-pub use internals::domain::task::{Changes, Noted, State, Task, TaskNumber, Why};
+pub use internals::domain::task::{Changes, Doing, Noted, State, Task, TaskNumber, Why};

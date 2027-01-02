@@ -26,12 +26,16 @@ use sorcerer_ide::protocol::commands::ask::ask;
 use sorcerer_ide::protocol::commands::listen::listen;
 use sorcerer_ide::protocol::commands::next_reply::next_reply;
 use sorcerer_ide::protocol::commands::push::push;
+use sorcerer_ide::protocol::commands::push_tasks::push_tasks;
 use sorcerer_ide::protocol::commands::send::send;
 use sorcerer_ide::protocol::commands::serve::serve;
 use sorcerer_ide::protocol::commands::watch::watch;
 use sorcerer_ide::protocol::main::Protocol;
-use sorcerer_ide::protocol::messages::{Answer, LinkError, Message, Reply, Request, WireNode};
+use sorcerer_ide::protocol::messages::{
+    Answer, LinkError, Message, Push, Reply, Request, WireNode,
+};
 use sorcerer_ide::workspace::main::Workspace;
+use support::task_core::says;
 use support::watched_core::{
     WatchedCore, all_until_closed, assert_a_client_can_close_its_connection,
     assert_a_connection_holds_the_block_of_its_cursor, assert_an_added_block_reaches_every_watcher,
@@ -620,6 +624,42 @@ fn a_slow_reader_does_not_block_a_push() {
     assert!(read.iter().map(summary).eq(in_order));
     // One write to the slow one waits 30 seconds for it.
     assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+/// A window from before an agent's words came in pieces could not read such a push, and would close its link. It gets the whole
+/// list each time, and a window of now gets what was added.
+#[test]
+fn a_window_that_does_not_hear_progress_gets_the_whole_list() {
+    let dir = repository();
+    let core = watched_core_on(&dir);
+
+    let (older, newer) = core.while_serving(|| {
+        let mut older = UnixStream::connect(socket_of(&dir)).unwrap();
+        older
+            .write_all(b"{\"ask\":\"watch\",\"document\":\"main\"}\n")
+            .unwrap();
+        let mut older = BufReader::new(older).lines().map(Result::unwrap);
+        older.next().unwrap();
+        let newer = core.watching("main");
+        let asked = "{\"ask\":\"give_at_no_code\",\"asked\":\"an_answer\",\"instruction\":\"why\"}";
+        send(&core.protocol, &serde_json::from_str(asked).unwrap()).unwrap();
+        core.programs.prints(0, says("I look"));
+        push_tasks(&core.protocol);
+        core.programs.prints(0, says("I look at it."));
+        push_tasks(&core.protocol);
+        let older: Vec<String> = older.take(2).collect();
+        (older, next_ones(&newer, 2))
+    });
+
+    let read = |line: &String| serde_json::from_str::<Message>(line).unwrap();
+    let told: Vec<Message> = older.iter().map(read).collect();
+    let Message::Push(Push::Tasks { working: 1, tasks }) = &told[1] else {
+        panic!("expected all tasks, got {told:?}");
+    };
+    assert_eq!(tasks[0].words, "I look at it.");
+    assert_eq!(told[0], newer[0]);
+    let is_progress = matches!(newer[1], Message::Push(Push::Progress { .. }));
+    assert!(is_progress, "{newer:?}");
 }
 
 #[test]

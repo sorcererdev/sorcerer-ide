@@ -22,7 +22,9 @@ use crate::platform::ports::core_sockets::{
 use crate::protocol::internals::adapters::message_queue::MessageQueue;
 use crate::protocol::internals::adapters::watchers::Watchers;
 use crate::protocol::internals::ports::link::{Link, OneClient, RequestListener, Watching};
-use crate::protocol::messages::{LinkError, Message, Push, Reply, Request, WireRefusal};
+use crate::protocol::messages::{
+    LinkError, Message, Push, Reply, Request, WhoWatches, WireRefusal,
+};
 
 /// How long each end waits for the other's whole line: a client for its reply, the core for the
 /// first request on a connection it has taken.
@@ -88,6 +90,7 @@ impl Link for SocketLink {
             .map_err(link_error)?;
         let watch = Request::Watch {
             document: document.to_string(),
+            progress: true,
         };
         write_request(&*connection, &watch)?;
         Ok(Box::new(SocketWatching::over(connection)))
@@ -96,6 +99,10 @@ impl Link for SocketLink {
     /// Puts `push` in the queues, and writes nothing itself.
     fn push(&self, push: &Push) {
         self.watchers.tell(push);
+    }
+
+    fn push_progress(&self, progress: &Push, whole: &Push) {
+        self.watchers.tell_progress(progress, whole);
     }
 
     /// Finishes the queues, and closes no connection itself: each one's writing thread does.
@@ -229,8 +236,9 @@ impl SocketRequestListener {
     fn answer_connection(&self, connection: &dyn Connection, client: &dyn OneClient) {
         let mut requests = Requests::on(connection);
         match requests.next() {
-            Some(Asked::Request(Request::Watch { document })) => {
-                self.serve_a_watcher(connection, document, requests, client);
+            Some(Asked::Request(Request::Watch { document, progress })) => {
+                let who = WhoWatches { document, progress };
+                self.serve_a_watcher(connection, who, requests, client);
             }
             Some(asked) => self.answer_once(connection, asked, client),
             None => {}
@@ -256,20 +264,20 @@ impl SocketRequestListener {
     fn serve_a_watcher(
         &self,
         connection: &dyn Connection,
-        document: String,
+        who: WhoWatches,
         requests: Requests<'_>,
         client: &dyn OneClient,
     ) {
         std::thread::scope(|scope| {
             // Dropped as the requests end, or on a panic, which ends the writing thread too.
-            let watcher = self.watchers.add(&document);
+            let watcher = self.watchers.add(who.clone());
             let queue = Arc::clone(&watcher.queue);
             let writing = Builder::new().spawn_scoped(scope, move || {
                 write_what_waits(connection, &queue);
             });
             // With no thread to be had, the connection is closed unanswered.
             if writing.is_ok() {
-                self.answer_a_watcher(&watcher.queue, document, requests, client);
+                self.answer_a_watcher(&watcher.queue, who, requests, client);
             }
         });
     }
@@ -279,11 +287,14 @@ impl SocketRequestListener {
     fn answer_a_watcher(
         &self,
         queue: &MessageQueue,
-        document: String,
+        who: WhoWatches,
         mut requests: Requests<'_>,
         client: &dyn OneClient,
     ) {
-        let watch = Request::Watch { document };
+        let watch = Request::Watch {
+            document: who.document,
+            progress: who.progress,
+        };
         let reply = client.answer(watch.clone());
         if !reply.keeps_the_connection_open(&watch) {
             return queue.last_reply(reply);

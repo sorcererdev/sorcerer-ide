@@ -140,6 +140,12 @@ short form.
   stops every
   program (`stop_every_task`) before the sessions end, after a panic too. An agent that has lost the core ends: a bridge
   that was given a ticket ends the program that started it, unless its input was closed. One without a ticket never does.
+- **What an agent does is told as it does it, 10 times in a second at most.** A task keeps what its agent does now (`Doing`) and
+  the words of its last saying, 8 KiB at most. `news_due` says when news can be told: 100 ms after the last, and the end of a
+  task at once. `push_tasks` sends what is new alone (`Push::Progress`) where nothing else is, to each connection that said in its
+  `watch` that it hears progress; any other gets the whole list. Of a call the file, the name or the text that is looked for is
+  read and no other argument, as those are code. None of it goes in a log, a store or a file, and no block is made before the
+  answer is whole.
 - **The notes are the person's, and a question is a block.** `notes` shows the document `notes`: each block is the whole of a
   small file in `.sorcerer-ide/blocks/`, and what it is, a text, a question, a task or an answer, is its role. No mark is in
   any text, and nothing guesses from a text that it is for an agent. `open_blocks` has the list ready, and makes no file where
@@ -254,7 +260,9 @@ The rules above are the core's. The two other crates have their own, short:
 - **`view/` (`sorcerer-ide-view`) holds what to show, as plain values.** Input goes in and a frame
   comes out. It does no I/O outside `view/src/link/` (the core's socket, the clock, the files it
   looks for: a person's mapping file is one, and the system's time zone), and no toolkit type. It rests on the core as a
-  library, for its messages and the kernel's matching of a text (`kernel/sought.rs`).
+  library, for its messages, the kernel's matching of a text (`kernel/sought.rs`) and its making of a text from words
+  (`kernel/words.rs`).
+
 
 - **No key is handled outside the mapping.** A key, a click, the drag and the wheel find their
   action in a mapping file (`view/src/keys/vim.toml` is the built-in one). The one default is an
@@ -354,6 +362,17 @@ The rules above are the core's. The two other crates have their own, short:
   (`View::core_waits`), the window times it (`CORE_WAIT`) and gives it back (`Input::CoreWaitedFor`). No text says
   `reading…`, and none moves for a star: that of an answer stands in the margin left of the status row. One timer turns all
   stars (`STAR_STEP`), and only while one was painted, the window is the active one and movement is on.
+- **What an agent does now stands below its question, and is no text.** `view/src/below.rs` draws one line there (`Row::Doing`), or
+  the words so far, laid out as the block that the answer will be (`text_of_words` of `kernel/words.rs` makes both), so no row
+  moves when it comes. No cursor goes there and nothing copies it: half a window goes through it with the cursor left behind, and a
+  click there moves nothing. What comes leaves the row of the cursor where it is, or with the
+  cursor out of sight the first row seen. A clock counts in the header and in the status row; the window tells the view the time
+  (`Input::TimeIs`).
+
+- **Two things move by themselves: the stars, and what shows an agent at work.** The light over a header that glows, a line that
+  pushes out the one before (`lines_pushed.rs`) and a glow that fades (`glowing.rs`) ask for each frame of the display while they
+  are seen, and the clock has one timer, which goes off with each second while one was painted. All of it runs only while the
+  window is the active one. With movement off the clock alone goes on. What was not painted before neither pushes nor fades.
 
 - **The core never names the view or the window.** The view's tests are in `view/tests/` and need
   no window; the window's are in `window/tests/` and run on macOS only. The two new crates declare

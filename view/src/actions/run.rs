@@ -405,6 +405,7 @@ pub(crate) fn run_in_order(row: &mut Row, view: &mut View) -> RowIs {
         }
         view.rest_the_heads();
         match to_the_heads(&action) {
+            ToTheHeads::MovesThem if view.has_left_the_head_behind(&action) => {}
             ToTheHeads::MovesThem if heads_of_the_operator == Some(view.heads()) => {
                 view.show_the_head();
             }

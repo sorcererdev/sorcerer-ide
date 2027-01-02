@@ -45,7 +45,7 @@ fn place_in_the_notes(two: &TwoBuffers) -> (String, usize) {
 fn rows_shown(two: &TwoBuffers) -> Vec<String> {
     let text_of = |row: &Row| match row {
         Row::Line { runs, .. } => runs.iter().map(|run| run.text.as_str()).collect(),
-        Row::Gap | Row::Header { .. } => String::new(),
+        Row::Gap | Row::Doing { .. } | Row::Header { .. } => String::new(),
     };
     two.buffers.frame().rows.iter().map(text_of).collect()
 }

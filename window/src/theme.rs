@@ -2,7 +2,7 @@
 //! What a theme is: the colors the window paints in, one palette for a light system and one for a
 //! dark one. The themes that come with the window have a file each in `built_in_themes/`.
 
-use gpui::{Hsla, WindowAppearance, rgb};
+use gpui::{Hsla, WindowAppearance, black, rgb, white};
 use sorcerer_ide_view::color::colors::Color;
 use sorcerer_ide_view::frame::CursorShape;
 
@@ -98,6 +98,25 @@ impl Palette {
             Color::Attribute => self.code.attribute,
             Color::Heading => self.code.heading,
         }
+    }
+
+    /// The text of the header of what an agent works at: the color of a key's name, a fifth of the way to black in a light
+    /// palette and to white in a dark one. So it is read on [`Palette::at_work_band`], also under the light, in every theme.
+    pub fn at_work(&self) -> Hsla {
+        let is_dark = self.header_band.l < 0.5;
+        let farther_from_the_band = if is_dark { white() } else { black() };
+        self.key_name.blend(farther_from_the_band.opacity(0.2))
+    }
+
+    /// Behind that header, over the whole width, with the cursor in its block or not: the band of any header with 15 %
+    /// of a key's name over it.
+    pub fn at_work_band(&self) -> Hsla {
+        self.header_band.blend(self.key_name.opacity(0.15))
+    }
+
+    /// What the light that goes over that band adds to it where it is brightest.
+    pub fn at_work_light(&self) -> Hsla {
+        self.key_name.opacity(0.25)
     }
 }
 

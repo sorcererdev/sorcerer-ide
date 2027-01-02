@@ -20,6 +20,7 @@ pub mod kept_record;
 pub mod lines_of_nodes;
 pub mod money_test;
 pub mod moved_clock;
+pub mod partly;
 pub mod review_core;
 pub mod review_over;
 pub mod serving;

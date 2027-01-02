@@ -23,6 +23,7 @@ use crate::built_in_themes::flatwhite;
 use crate::choosing_a_theme::{theme_named, themes_to_tell};
 use crate::coloring::Coloring;
 use crate::frame_element::{FrameElement, Painted};
+use crate::glowing::WorkShown;
 use crate::measuring::{Paint, tell_of_the_paint};
 use crate::messages::{Asked, Connection, TimedWait};
 use crate::pane_motion::PaneMotion;
@@ -57,6 +58,8 @@ pub struct DocumentWindow {
     pub(crate) keys_wait: Option<(KeysWait, Task<()>)>,
     /// The next step of all the stars, while it is timed. `None` while they are still.
     pub(crate) stars: Option<Task<()>>,
+    /// The time that the views are told, and the light, while an agent is at work.
+    pub(crate) work: WorkShown,
     /// What the views wait for of their cores, each with its timer. It stays here while it is waited for, also once the
     /// view was told that it lasts.
     pub(crate) core_waits: Vec<TimedWait>,
@@ -114,6 +117,7 @@ impl DocumentWindow {
                     document.became_active(window, cx);
                 }
                 document.follow_the_stars(window, cx);
+                document.show_the_work_anew(window, cx);
             });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -131,6 +135,7 @@ impl DocumentWindow {
             moment: None,
             keys_wait: None,
             stars: None,
+            work: WorkShown::nothing_yet(),
             core_waits: Vec::new(),
             marked_by_the_system: None,
             rows_told: None,
@@ -297,6 +302,7 @@ impl DocumentWindow {
             tell_of_the_paint(told, painted);
         }
         self.follow_the_stars(window, cx);
+        self.follow_the_work(window, cx);
         self.follow_the_waits(window, cx);
     }
 
@@ -306,6 +312,18 @@ impl DocumentWindow {
         painted.any(|painted| {
             painted.star_in_the_margin.is_some() || painted.frame.has_a_star_in_sight()
         })
+    }
+
+    /// Whether the last frame had the clock of an agent at work, in any pane.
+    pub(crate) fn has_painted_work(&self) -> bool {
+        let mut painted = self.painted.iter().map(|(_, painted)| painted);
+        painted.any(|painted| !painted.at_work.is_empty() || painted.frame.is_at_work)
+    }
+
+    /// Whether the light went over a header in the last frame, in any pane.
+    pub(crate) fn has_painted_a_light(&self) -> bool {
+        let mut painted = self.painted.iter().map(|(_, painted)| painted);
+        painted.any(|painted| painted.light.is_some())
     }
 
     /// What moves in `pane`, as it was painted last.

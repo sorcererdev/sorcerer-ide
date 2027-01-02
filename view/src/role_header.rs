@@ -11,7 +11,7 @@ use crate::star::STAR;
 /// |---|---|
 /// | text, answer | `text`, `answer` |
 /// | open | `○ question`, `□ task` |
-/// | at work | `✦ question  since 15:40` |
+/// | at work | `✦ question`, and a clock at the end of the row |
 /// | done | `● question  answered 12-31 15:31`, `■ task  done 12-31 15:52` |
 /// | failed | `✗ task  failed 12-31 15:52: claude ended with no answer` |
 ///
@@ -86,9 +86,16 @@ fn places_offered_for(asked: u64, blocks: &[WireBlock]) -> usize {
     role.map_or(0, |role| role.offered)
 }
 
-fn has_an_answer(asked: u64, blocks: &[WireBlock]) -> bool {
-    let mut roles = blocks.iter().filter_map(|block| block.role.as_deref());
-    roles.any(|role| is_an_answer(role) && role.of == Some(asked))
+pub(crate) fn has_an_answer(asked: u64, blocks: &[WireBlock]) -> bool {
+    the_answer_to(asked, blocks).is_some()
+}
+
+/// The block among `blocks` that answers the question or the task in the block `asked`.
+pub(crate) fn the_answer_to(asked: u64, blocks: &[WireBlock]) -> Option<&WireBlock> {
+    blocks.iter().find(|block| {
+        let role = block.role.as_deref();
+        role.is_some_and(|role| is_an_answer(role) && role.of == Some(asked))
+    })
 }
 
 fn is_an_answer(role: &WireRole) -> bool {
@@ -120,11 +127,10 @@ fn state_text(role: &WireRole, state: &str, time: LocalTime) -> Option<String> {
     };
     let text = match state {
         "open" => return None,
-        // It began in this run of the core, and mostly minutes ago.
-        "at_work" => match role.at {
-            Some(at) => format!("since {}", time.hour_and_minute(at)),
-            None => "at work".to_string(),
-        },
+        // A clock at the end of the header counts how long by now.
+        // Where nobody knows since when, a word says it.
+        "at_work" if role.at.is_some() => return None,
+        "at_work" => "at work".to_string(),
         "done" if role.kind == "question" => ended("answered"),
         "done" => ended("done"),
         "failed" => match &role.why {

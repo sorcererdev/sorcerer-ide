@@ -365,17 +365,34 @@ text = """
 What moves in the window (the text, and the four corners of the cursor) is kept as a distance from where the frame has
 it, in `window/src/moving.rs`, and a spring closes that distance. A new frame changes the places, and the distance takes
 up the difference. An animation with a start and an end, or a second place that keeps where something is drawn, is a
-finding. The text slides by the change of `Frame::scrolled` alone: code of the view that counts an edit, a push, a new
+finding, but for the three of the rule `an-agent-at-work-is-seen`. The text slides by the change of `Frame::scrolled` alone:
+code of the view that counts an edit, a push, a new
 height or width or an open list in it is a finding, and so is code of the window that works out from the rows how far to
 slide. What was
 not on the screen has no distance, so a panel, over the text or beside it, a list, the first row and the status row are
 drawn in place. A frame asked
 for while everything is at rest is a finding, and so is anything that keeps a typed letter out of the first paint, or a
-click that goes to another line than the one drawn under the pointer. The one thing that moves by itself is the stars:
+click that goes to another line than the one drawn under the pointer. Two things move by themselves: the stars, and what
+shows an agent at work. For the stars
 one timer gives the view one input per step (`STAR_STEP`), only while a star was painted last, the window is the
-active one and movement is on. A second such timer, or a step at any other time, is a finding. A length or a limit of the
+active one and movement is on. For the clocks one timer goes off with each second (`A_SECOND`), only while a header or a status
+row that counts was painted last and the window is the active one. Any other such timer, or a step at any other time, is a
+finding. A length or a limit of the
 movement outside `window/src/timings.rs` is one too, and so is code outside `window/src/start.rs` that sets
 `reduce_motion`, but for the tests."""
+
+[[rule]]
+id = "an-agent-at-work-is-seen"
+text = """
+While an agent works, its header glows with a light that goes over it, and one line below its question says what it does, or the
+words that it has written so far. These are rows of no block (`view/src/below.rs`): code that puts a cursor there, copies them,
+or makes a block of them before the core does is a finding. So is one that lays out the words in another way than the block that
+comes (`text_of_words`), as rows would move then, and a push of an agent that moves the row of the cursor or, with that out of
+sight, the first row seen. The light, the line that is pushed out and the glow that fades ask for frames only while they are
+seen, the window is the active one and movement is on, and what was not painted before neither pushes nor fades. In the core
+the news of an agent's words goes out at most 10 times in a second (`news_due`), and the end of a task at once. What a tool was
+called with and the words are in no log and no store, and of a call no argument but the file, the name or the text that is looked
+for is read."""
 
 [[rule]]
 id = "nothing-is-said-of-a-short-wait"

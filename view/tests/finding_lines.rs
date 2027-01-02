@@ -34,7 +34,7 @@ fn count_of_marks(view: &View) -> usize {
     let rows = view.frame().rows.into_iter();
     rows.map(|row| match row {
         Row::Line { found, .. } => found.len(),
-        Row::Gap | Row::Header { .. } => 0,
+        Row::Gap | Row::Doing { .. } | Row::Header { .. } => 0,
     })
     .sum()
 }

@@ -26,7 +26,13 @@ const NODES: &str = "mcp__sorcerer__nodes";
 fn with_version_a() -> (WatchedCore, WireBlock) {
     let core = WatchedCore::in_memory();
     let document = "main".to_string();
-    answer(&core.protocol, Request::Watch { document });
+    answer(
+        &core.protocol,
+        Request::Watch {
+            document,
+            progress: true,
+        },
+    );
     let the_file = Request::Nodes {
         file: A_PATH.to_string(),
         kind: Some("file".to_string()),
@@ -146,18 +152,22 @@ fn a_task_in_json() {
     let session = connects(&core.agents, ticket_of(&core.programs, 0)).unwrap();
     core.programs.prints(0, says("Hm.") + &calls(NODES));
 
-    let expected = |state: &str, tool: Value, words: &str, session: Value| {
+    let expected = |state: &str, doing: Value, tool: Value, words: &str, session: Value| {
         json!({"number": 1, "title": "make now monotonic", "file": A_PATH, "lines": [35, 37],
             "instruction": "make now monotonic", "given_at": 0, "state": state, "tool": tool,
-            "why": null, "words": words, "session": session, "noted": true, "in_block": 1})
+            "doing": doing, "why": null, "words": words, "session": session, "noted": true,
+            "in_block": 1})
     };
     let reply = Reply::Ok(Answer::TaskGiven { task });
-    let starting = expected("starting", Value::Null, "", Value::Null);
+    let thinks = json!({"is": "thinks"});
+    let starting = expected("starting", thinks, Value::Null, "", Value::Null);
     let in_json = json!({"ok": {"task_given": {"task": starting}}});
     assert_eq!(serde_json::to_value(reply).unwrap(), in_json);
 
     let push = core.while_serving(|| next_after_a_watch(&core));
-    let working = expected("working", json!("nodes"), "Hm.", json!(session.get()));
+    let calls_it = json!({"is": "calls", "tool": "nodes"});
+    let session = json!(session.get());
+    let working = expected("working", calls_it, json!("nodes"), "Hm.", session);
     let in_json = json!({"push": "tasks", "working": 1, "tasks": [working]});
     assert_eq!(serde_json::to_value(push).unwrap(), in_json);
 }
