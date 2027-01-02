@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::json;
 use sorcerer_ide::agents::commands::claim_session::{ClaimSessionRequest, claim_session};
@@ -39,14 +40,24 @@ impl TaskCore {
     }
 
     pub fn over(core: Core) -> TaskCore {
+        TaskCore::with(core, |tasks| tasks)
+    }
+
+    /// One that tells news of a task `apart` from the news before, by its clock.
+    pub fn with_news_apart(apart: Duration) -> TaskCore {
+        let core = Core::with_at_and_now();
+        TaskCore::with(core, |tasks| tasks.with_news_apart(apart))
+    }
+
+    fn with(core: Core, set_up: impl FnOnce(Tasks) -> Tasks) -> TaskCore {
         let clock = Arc::new(MovedClock::at_seconds(1_000));
         let (agents, programs) = Agents::in_memory_with_programs(Arc::clone(&clock) as Arc<_>);
         let agents = Arc::new(agents);
-        let tasks = Tasks::in_memory(
+        let tasks = set_up(Tasks::in_memory(
             Arc::clone(&core.documents),
             Arc::clone(&agents),
             Arc::clone(&clock) as Arc<dyn Clock>,
-        );
+        ));
         TaskCore {
             core,
             agents,

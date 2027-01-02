@@ -5,7 +5,9 @@
 pub mod asked;
 pub mod held_tasks;
 pub mod instruction;
+pub mod pace;
 pub mod refusal;
+pub mod saying;
 pub mod shared_tasks;
 pub mod task;
 // spellbook:end files-of-a-folder

@@ -17,7 +17,7 @@ use crate::tasks::internals::domain::held_tasks::ToolsAtTheEnd;
 use crate::tasks::internals::domain::instruction::{BeginsWith, Context, GivenAt, Instruction};
 use crate::tasks::internals::domain::refusal::TasksRefusal;
 use crate::tasks::internals::domain::shared_tasks::SharedTasks;
-use crate::tasks::internals::domain::task::{Changes, Noted, State, Task, TaskNumber};
+use crate::tasks::internals::domain::task::{Changes, Doing, Noted, State, Task, TaskNumber};
 use crate::tasks::main::Tasks;
 use crate::workspace::SessionNumber;
 
@@ -116,6 +116,7 @@ impl<'a> Slot<'a> {
             given_at,
             told_bytes,
             state: State::Starting,
+            doing: Doing::Thinks,
             words: String::new(),
             session: None,
             noted: Noted::No,
@@ -193,7 +194,14 @@ impl Hearing {
         let number = self.number;
         let session = session_of_ticket(&self.agents, &self.ticket);
         match said {
-            ProgramSaid::Thinks | ProgramSaid::BeginsToSpeak | ProgramSaid::Piece(_) => {}
+            ProgramSaid::Thinks => self.shared.change(|held| held.thinks(number, session)),
+            ProgramSaid::BeginsToSpeak => {
+                self.shared
+                    .change(|held| held.begins_to_speak(number, session));
+            }
+            ProgramSaid::Piece(piece) => {
+                self.shared.change(|held| held.speaks_on(number, piece));
+            }
             ProgramSaid::Words(words) => {
                 self.shared.change(|held| held.said(number, words, session));
             }

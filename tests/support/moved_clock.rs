@@ -5,35 +5,43 @@ use std::time::{Duration, SystemTime};
 
 use sorcerer_ide::platform::ports::clock::Clock;
 
-/// Tells a time held as seconds since the start of 1970, which `forward` and `back` change.
+/// Tells a time held as milliseconds since the start of 1970, which `forward`, `forward_by` and `back` change.
 ///
 /// `MovedClock::at_seconds(1_000)` says 1,000 seconds; after `forward(185)` it says 1,185.
 #[derive(Debug)]
 pub struct MovedClock {
-    seconds: AtomicU64,
+    milliseconds: AtomicU64,
 }
 
 impl MovedClock {
     /// A clock that says `seconds` after the start of 1970.
     pub fn at_seconds(seconds: u64) -> Self {
         Self {
-            seconds: AtomicU64::new(seconds),
+            milliseconds: AtomicU64::new(seconds * 1_000),
         }
     }
 
     /// Moves the clock on by `seconds`.
     pub fn forward(&self, seconds: u64) {
-        self.seconds.fetch_add(seconds, Ordering::SeqCst);
+        self.forward_by(Duration::from_secs(seconds));
+    }
+
+    /// Moves the clock on by `time`, in whole milliseconds.
+    pub fn forward_by(&self, time: Duration) {
+        let milliseconds = u64::try_from(time.as_millis()).unwrap();
+        self.milliseconds.fetch_add(milliseconds, Ordering::SeqCst);
     }
 
     /// Moves the clock back by `seconds`, as when the operating system corrects it.
     pub fn back(&self, seconds: u64) {
-        self.seconds.fetch_sub(seconds, Ordering::SeqCst);
+        self.milliseconds
+            .fetch_sub(seconds * 1_000, Ordering::SeqCst);
     }
 }
 
 impl Clock for MovedClock {
     fn now(&self) -> SystemTime {
-        SystemTime::UNIX_EPOCH + Duration::from_secs(self.seconds.load(Ordering::SeqCst))
+        let milliseconds = self.milliseconds.load(Ordering::SeqCst);
+        SystemTime::UNIX_EPOCH + Duration::from_millis(milliseconds)
     }
 }

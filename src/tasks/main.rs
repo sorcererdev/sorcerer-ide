@@ -7,6 +7,7 @@
 //! [`Tasks::in_memory`]. This is the only file of the feature that names an adapter.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::agents::main::{Agents, StartedProgram};
 use crate::documents::main::Documents;
@@ -14,6 +15,9 @@ use crate::platform::adapters::system_clock::SystemClock;
 use crate::platform::ports::clock::Clock;
 use crate::tasks::internals::domain::asked::ToolsOfTasks;
 use crate::tasks::internals::domain::shared_tasks::SharedTasks;
+
+/// An agent that writes has news with each word, and a window has enough of it 10 times in a second.
+const NEWS_APART: Duration = Duration::from_millis(100);
 
 pub struct Tasks {
     /// The documents that a place is named in.
@@ -24,6 +28,8 @@ pub struct Tasks {
     pub(super) tools: ToolsOfTasks,
     /// The tasks of this run. Whatever hears a program holds on to them too.
     pub(super) shared: Arc<SharedTasks<StartedProgram>>,
+    /// How long after the last news of a task the next one is told.
+    pub(super) news_apart: Duration,
     // The ports, each filled by `real` and `in_memory` below.
     pub(super) clock: Arc<dyn Clock>,
 }
@@ -38,6 +44,7 @@ impl Tasks {
             agents,
             tools,
             shared: Arc::default(),
+            news_apart: NEWS_APART,
             // Each port's real adapter.
             clock: Arc::new(SystemClock),
         }
@@ -60,8 +67,15 @@ impl Tasks {
                 reading: names(&["nodes", "add_blocks"]),
             },
             shared: Arc::default(),
+            news_apart: Duration::ZERO,
             // Each port's in-memory double.
             clock,
         }
+    }
+
+    /// The same with this time between two pieces of news. One in memory has none until this is called, so it tells each
+    /// at once.
+    pub fn with_news_apart(self, news_apart: Duration) -> Self {
+        Self { news_apart, ..self }
     }
 }

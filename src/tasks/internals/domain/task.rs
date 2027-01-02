@@ -37,6 +37,7 @@ pub struct Task {
     /// How many bytes its program was given: how to work, what the person has in the editor, and the instruction.
     pub told_bytes: usize,
     pub state: State,
+    pub doing: Doing,
     /// The last that the agent said, 8 KiB of it at most. A question to the person is here.
     pub words: String,
     /// The agent's session, once it is known.
@@ -109,6 +110,18 @@ impl State {
     pub fn is_over(&self) -> bool {
         matches!(self, State::Done | State::Stopped | State::Failed(_))
     }
+}
+
+/// What the agent of a task does now, or did last.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Doing {
+    /// It thinks. So it is from the start.
+    Thinks,
+    /// It calls `tool`. `about` is the file, the name or the text that the call names, once the whole call is there. It is
+    /// shown to the person, and goes in no log and no store.
+    Calls { tool: String, about: Option<String> },
+    /// It writes, and the words of the task are what is there so far.
+    Says,
 }
 
 /// Why a task failed.
